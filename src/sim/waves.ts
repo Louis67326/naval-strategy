@@ -57,6 +57,9 @@ export class WaveField {
   }
 
   /** Water surface at a fixed world position. */
+  /** No water is ever higher than this. */
+  get crest(): number { return this.gain * this.components.reduce((a, c) => a + c.amplitude, 0); }
+
   sample(x: number, z: number, t: number): WaterSample {
     // Find the rest position that is displaced onto (x, z).
     let x0 = x;

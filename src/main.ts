@@ -11,7 +11,8 @@ import { Chart } from './ui/chart';
 import { Controls } from './ui/controls';
 import { DamagePanel } from './ui/damagePanel';
 import { byId } from './ui/dom';
-import { Hud, PortLabels } from './ui/hud';
+import { Hud, PortLabels, ShipLabels } from './ui/hud';
+import { RaidPanel } from './ui/raidPanel';
 import { PortPanel } from './ui/portPanel';
 import { clearSave, downloadSave, pickSaveFile, readSave, writeSave } from './ui/storage';
 
@@ -25,6 +26,9 @@ const STEP_BUDGET_MS = 8;
 const practice = location.hash === '#practice';
 window.addEventListener('hashchange', () => location.reload());
 
+/** A different sea full of ships every time. */
+const newSeed = (): number => 1 + Math.floor(Math.random() * 1e6);
+
 function openWorld(): { world: World; notice: string | null } {
   if (practice) return { world: createMilestoneOne().world, notice: 'Gun practice: tap the freighter, then hold Fire.' };
   const saved = readSave();
@@ -34,10 +38,10 @@ function openWorld(): { world: World; notice: string | null } {
     } catch (error) {
       console.error(error);
       writeBroken(saved);
-      return { world: createTradingGame(), notice: 'Your saved game could not be read, so a new one was started.' };
+      return { world: createTradingGame(newSeed(), true), notice: 'Your saved game could not be read, so a new one was started.' };
     }
   }
-  return { world: createTradingGame(), notice: 'Buy grain here, then sell it where the price is higher.' };
+  return { world: createTradingGame(newSeed(), true), notice: 'Buy grain here, then sell it where the price is higher.' };
 }
 /** Keep an unreadable save aside rather than writing over it. */
 function writeBroken(text: string): void {
@@ -49,7 +53,8 @@ function start(): void {
   const view = new View(byId<HTMLCanvasElement>('scene'), world);
   const hud = new Hud();
   const labels = new PortLabels(world);
-  let controlled: Ship = world.ships.find((s) => s.id === world.focusId) ?? world.ships[0]!;
+  const shipLabels = world.trade ? new ShipLabels(world) : null;
+  let controlled: Ship = world.mine.find((s) => s.id === world.focusId) ?? world.mine[0]!;
   if (world.trade) world.focusId = controlled.id;
   let warp = 1;
   let paused = false;
@@ -60,8 +65,9 @@ function start(): void {
   const damagePanel = new DamagePanel(world);
   /** The next ship still afloat, going round the fleet. */
   const nextShip = (): Ship | null => {
-    const at = world.ships.indexOf(controlled);
-    const order = [...world.ships.slice(at + 1), ...world.ships.slice(0, Math.max(0, at))];
+    const { mine } = world;
+    const at = mine.indexOf(controlled);
+    const order = [...mine.slice(at + 1), ...mine.slice(0, Math.max(0, at))];
     return order.find((s) => !s.lost) ?? null;
   };
 
@@ -72,10 +78,15 @@ function start(): void {
     sent: (ship, message) => { if (ship === controlled) { chart!.hide(); notify(message); } },
     ordered: (ship) => { if (ship === controlled) controls.sync(controlled.throttleOrder, 0); },
   }) : null;
-  const portPanel = world.trade ? new PortPanel(world, () => { save(); }, () => openChart()) : null;
+  const portPanel = world.trade ? new PortPanel(world, () => { save(); }, () => openChart(),
+    () => { const next = nextShip(); if (next) sail(next); }) : null;
   const notify = (message: string): void => {
     if (portPanel?.open) portPanel.say(message); else if (chart?.open) chart.say(message); else hud.toast(message);
   };
+  const raidPanel = world.trade ? new RaidPanel(world, {
+    done: (result) => { notify(result.message); save(); },
+    captured: () => { if (view.scoped) view.toggleScope(); },
+  }) : null;
   const openChart = (): void => { portPanel?.hide(); damagePanel.hide(); chart?.show(controlled); };
 
   /** Working a route or escorting by itself. */
@@ -108,10 +119,13 @@ function start(): void {
     tap: (x, y) => {
       if (!world.weapons(controlled.id)) return;
       const aim = view.pick(x, y, controlled);
-      if (aim) world.setAim(controlled.id, aim);
+      if (!aim) return;
+      world.setAim(controlled.id, aim);
+      // Holes at the waterline sink a merchant, and its cargo with it.
+      if (aim.kind === 'ship' && world.ship(aim.shipId).foreign?.role === 'merchant') world.setAimHeight(controlled.id, 'deck');
     },
     helm: (throttle, rudder) => {
-      if (onDuty(controlled)) notify(`You have the helm. The ${controlled.duty!.kind === 'route' ? 'route' : 'escort'} is interrupted.`);
+      if (onDuty(controlled)) notify(`You have the helm. The ${{ route: 'route', escort: 'escort', raid: 'chase' }[controlled.duty!.kind]} is interrupted.`);
       else if (controlled.destination !== null) notify('You have the helm. Course cancelled.');
       world.setHelm(controlled.id, throttle, rudder);
       if (throttle !== 0) portPanel?.hide();
@@ -183,6 +197,24 @@ function start(): void {
   };
 
   const report = (event: SimEvent): void => {
+    // What happens to other people's ships is their business, unless it is news.
+    const own = (id: number): boolean => world.ships.some((s) => s.id === id && !s.foreign);
+    if (event.type === 'news') {
+      notify(event.message);
+      if (event.urgent) warp = 1;
+      return;
+    }
+    if (event.type === 'alongside') {
+      if (!own(event.shipId)) return;
+      warp = 1;
+      const raider = world.ship(event.shipId);
+      notify(raider === controlled ? 'Alongside. Choose what to take.' : `${raider.name} is alongside its prey. Switch to it to choose what to take.`);
+      return;
+    }
+    if ((event.type === 'docked' || event.type === 'aground' || event.type === 'lost') && !own(event.shipId)) return;
+    if ((event.type === 'sold' || event.type === 'delivered') && !own(event.shipId)) return;
+    if (event.type === 'collision' && ![event.shipId, event.otherId].every((id) => world.ships.some((s) => s.id === id))) return;
+    if (event.type === 'collision' && !own(event.shipId) && !own(event.otherId)) return;
     if (event.type === 'docked' && onDuty(world.ship(event.shipId))) {
       if (event.shipId === controlled.id) controls.sync(0, 0);
     } else if (event.type === 'sold') {
@@ -218,7 +250,7 @@ function start(): void {
       save();
     } else if (event.type === 'sunk') {
       if (practice) replaceTarget(event.shipId);
-      if (event.shipId === controlled.id) { const next = nextShip() ?? world.ships[0]; if (next) sail(next); }
+      if (event.shipId === controlled.id) { const next = nextShip() ?? (world.trade ? world.mine[0] : world.ships[0]); if (next) sail(next); }
     } else if (event.type === 'delivered') {
       notify(`${world.ship(event.shipId).name} is ready at ${world.land!.ports[event.portId]!.name}.`);
       save();
@@ -259,11 +291,15 @@ function start(): void {
     const at = view.aimPoint(aim);
     hud.reticle(at && view.project(at));
     labels.update(controlled, (x, y, z) => view.project(new Vector3(x, y, z)));
+    shipLabels?.update(controlled, (x, y, z) => view.project(new Vector3(x, y, z)));
     const refreshed = hud.update(dt, {
       world, ship: controlled, next: nextShip(), scoped: view.scoped, warp, paused,
       aimRange: at && Math.hypot(at.x - controlled.position.x, at.z - controlled.position.z),
     });
-    if (refreshed) { damagePanel.refresh(); chart?.refresh(); portPanel?.refresh(); }
+    if (refreshed) {
+      raidPanel?.refresh(controlled, chart!.open || portPanel!.open || damagePanel.open);
+      damagePanel.refresh(); chart?.refresh(); portPanel?.refresh();
+    }
     if (now - lastSave > SAVE_EVERY_MS) { lastSave = now; save(); }
   };
   requestAnimationFrame(frame);

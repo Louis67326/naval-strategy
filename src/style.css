@@ -152,3 +152,12 @@ select { font: inherit; color: var(--ink); background: #1d3341; border: 1px soli
   .chart-body canvas { width: min(100%, 52dvh); align-self: center; }
   #status { max-width: calc(100% - 40px); bottom: calc(max(24px, env(safe-area-inset-bottom)) + 250px); }
 }
+
+/* Other people's ships */
+#wanted { font-size: 15px; font-weight: 650; color: #ff9f80; }
+#raid-panel { z-index: 1; left: max(20px, env(safe-area-inset-left)); top: calc(max(16px, env(safe-area-inset-top)) + 176px); width: 280px; display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; background: rgb(12 27 38 / 88%); }
+#raid-panel p { margin: 0; font-size: 14px; }
+#raid-panel .say { color: #ffd28a; }
+.ship-label { font-size: 13px; }
+.ship-label.hostile { color: #ff9f80; }
+.fine { display: flex; flex-direction: column; gap: 6px; }

@@ -2,16 +2,18 @@
 
 A modern naval strategy game for iPad Safari. You start with a cargo ship, buy goods at
 one port, sell them for more at another, and use the profit to build a bigger merchant
-fleet and the warships that protect it.
+fleet. Warships let you rob other companies' ships, if you can live with the consequences.
 
-**Status:** milestones 1 to 4 are built. Everything else here is a design, and its numbers are
+**Status:** milestones 1 to 5 are built. Everything else here is a design, and its numbers are
 starting values to tune by playing.
 
 ## 1. Principles
 
 - **One currency: money.** No premium currency, research points, crew points or materials.
-- **Trade pays for everything.** Selling cargo is the normal source of income. Warships
-  cost money to buy, arm and repair; they earn nothing except by keeping trade alive.
+- **Two ways to earn.** Trade is steady and safe. Raiding other people's ships pays more
+  at once, but costs shells, damage, fines and trouble with the navy.
+- **Nobody starts on you.** There are no pirates or raiders. Nobody attacks a player who
+  has done nothing wrong; any fight is one the player picked.
 - **Real physics, readable controls.** Ships have weight and momentum, but every action
   works with one thumb or one tap.
 - **60 fps on iPad.** Visual quality gives way before the frame rate does.
@@ -81,12 +83,17 @@ homing. They explode under the keel: few hits, severe flooding. Countered by noi
 turning away and speed.
 
 ### Radar
-- Range is limited by the horizon: `4.12 * (sqrt(antenna height) + sqrt(target height))`
-  km, heights in metres. Tall ships see and are seen further.
-- Detection depends on range, target size and sea state.
-- Transmitting reveals you: passive receivers hear a radar well beyond its own range.
-- Results are **tracks** with position error and age, not perfect knowledge. Unidentified
-  contacts must be classified before you know whether they are merchants.
+Built:
+- Warships see an average ship at about 9 km and cargo ships at 5 km. Large ships show up
+  further off, small ones less far. Rough seas shorten the range. Land blocks the view.
+  These ranges are far shorter than real ones because the map is small.
+- All your ships share one picture. Other people's ships appear on the map where they were
+  last seen, and fade away after four minutes out of sight.
+- A contact is "unknown" until one of your ships has been within 4 km.
+- Escorts and the navy are bound by the same rule: they chase only what they can see.
+
+Later, with missiles: passive receivers that hear a radar beyond its own range, and
+contacts with position errors.
 
 ### Sonar
 - Passive: silent, gives a bearing only. Crossing bearings over time gives a position.
@@ -121,8 +128,7 @@ turning away and speed.
 4. **Sell** at a port where the price is higher, and keep the difference.
 5. Buy a bigger or faster ship and repeat.
 
-You own the cargo you carry. If the ship sinks, the cargo and the money in it are gone;
-that is what makes escorts worth buying.
+You own the cargo you carry. If the ship sinks, the cargo and the money in it are gone.
 
 ### Ports
 Eight ports on six islands, on a map about 20 km across. The first idea of 60 km made every
@@ -199,21 +205,41 @@ Built in milestone 4, on the fleet map:
 - Time can be paused or run at 5x, 15x or 30x. Ships nobody is watching are worked out ten times a
   second with simple physics.
 
-## 7. Enemy AI
+## 7. Other people's ships, piracy and the navy
 
-Three layers, each only using what its sensors detected. **The AI never cheats.**
+There are **no hostile pirates or raiders**. The player is the only pirate.
 
-1. **Strategic (every 30 s):** the enemy navy earns money from its own trade and chooses
-   between raiding, patrolling, escorting and attacking ports, based on where it has
-   recently seen valuable traffic.
-2. **Group (every 2 s):** picks formation, search pattern and who transmits radar. Engages
-   when expected gain beats expected loss; withdraws otherwise.
-3. **Ship (every tick, cheap):** steering, collision avoidance, evading torpedoes, choosing
-   weapons, damage control.
+### Traffic
+Eight merchant ships of four companies carry real cargo between the same ports. Large ones
+often have an escort. They use the same ships, autopilot and physics as the player's fleet.
 
-Roles: pirates in fast boats who board lone merchants near the coast; commerce raiders;
-submarines on choke points; surface groups. Difficulty changes enemy budget, reaction time
-and accuracy, never hidden information.
+### Robbing a ship
+1. **Find** a merchant on the map or by eye. Its card shows its cargo once it is identified.
+2. **Catch it** with a warship. Steer yourself, or order a chase from the map or the card.
+3. **Make it surrender.** Order it to stop from within 3 km. Nervous captains obey; others
+   need shells close by or hits. Captains with a warship near them are much braver.
+4. **Come alongside** and choose:
+   - *Take the money:* 30% of the cargo's value plus 1% of the ship's price, and it sails on.
+   - *Take the ship:* it joins your fleet with its cargo. Sail it to a port, sell the cargo
+     for pure profit, then keep the ship or sell it at a shipyard for up to 25% of its price.
+
+Sinking a merchant earns nothing: the cargo goes down with it.
+
+### Consequences
+- Every threat, hit, robbery and sinking raises a **wanted level** from 0 to 5.
+- **Escorts** of the victim, and any others close by, open fire on the ship that did it.
+- **From level 1 the navy sends ships**, more and larger at higher levels, to where you were
+  last seen. They hunt only your warships that broke the law, never your traders, and do
+  not fire into harbours.
+- The level falls by one every 25 minutes out of trouble, or at once by **paying a fine** in
+  any port ($100,000 at level 1, rising to about $1.1 million at level 5).
+- Your other warships and escorts shoot back by themselves when the navy is near.
+
+### AI layers
+1. **Traffic and navy (twice a second):** which voyages to make, when to surrender, how many
+   navy ships to send.
+2. **Ship's captain (every tick):** passages round land, keeping station, closing to gun
+   range and circling so that all guns bear, going home when badly damaged.
 
 ## 8. Controls
 
@@ -236,7 +262,8 @@ strategic map can be paused or sped up.
 | Physics | Floats at design draft, rights itself after a knock, reaches rated speed, turning circle in range |
 | Combat | Solver hits still and moving targets; later flooding, radar horizon, interception odds |
 | Economy | No profit within one port; buying raises price; money is conserved; no endless money route |
-| AI | Uses only detected contacts; 1-hour battles with no stuck ships |
+| AI | Uses only detected contacts; two hours of traffic with no accidents; no attack without a crime |
+| Piracy | Robbing pays once; a taken ship can be sailed home and sold; sinking loses the cargo; the navy comes and goes |
 | Whole game | Same seed gives the same state; save then load changes nothing |
 
 Tests run on every push. Only a passing build is published.
@@ -249,7 +276,7 @@ Tests run on every push. Only a passing build is published.
 | **2. Trade** (built) | Map with land, 8 ports, autopilot, time speed-up, docking, goods, prices, buying and selling, buying ships, saving | You can go from the starter ship to a second ship by trading |
 | **3. Damage** (built) | Compartments, flooding, fire, repair, sinking, more guns | Ships sink believably and can be saved |
 | **4. Fleet** (built) | Strategic map, several ships, automatic routes, escorts, time controls | A 10-ship fleet runs itself |
-| **5. Enemies** | Pirates, raiders, radar and contacts, AI layers | Unescorted rich routes get attacked; escorts pay off |
+| **5. Piracy** (built) | Other companies' ships, radar and contacts, raiding for profit, escorts, wanted level and navy | A merchant can be caught, robbed or taken and sold at a profit, and the navy answers |
 | **6. Full combat** | Missiles, torpedoes, sonar, submarines, countermeasures | Every weapon has a counter that works |
 | **7. Finish** | Sound, tutorial, balance, weather, offline play | A new player trades in the first five minutes without help |
 

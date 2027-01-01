@@ -1,8 +1,8 @@
 import type { ShipClass } from './catalog';
 import { GOODS, type Market } from './market';
-import { approach, clamp } from './math';
 import type { Port } from './land';
 import type { Point } from './navigation';
+import type { RaidDuty } from './piracy';
 import type { Ship } from './ship';
 import type { Result, Trade } from './trade';
 import type { World } from './world';
@@ -57,11 +57,9 @@ export interface EscortDuty {
   target: Protected;
   /** Ship being guarded now. */
   guarding: number | null;
-  path: Point[] | null;
-  planAt: number;
   paused: boolean;
 }
-export type Duty = RouteDuty | EscortDuty;
+export type Duty = RouteDuty | EscortDuty | RaidDuty;
 
 export interface FleetState { routes: Route[]; nextRouteId: number; reserve: number }
 
@@ -70,8 +68,6 @@ const SLOTS = 6;
 const TURNAROUND = 25; // seconds alongside
 const RETRY = 5;
 const CHUNKS = 40;
-/** Escorts this far from their station find their own way round land. */
-const FAR = 1500;
 const STANDOFF = 850;
 const ENTRANCE = 2000;
 export const MAX_STOPS = 8;
@@ -207,7 +203,7 @@ export class Fleet {
 
   /** Free a ship from its duty. A ship bound for a port still goes there. */
   release(ship: Ship): void {
-    if (ship.duty?.kind === 'escort' && !ship.duty.paused) { ship.throttleOrder = 0; ship.rudderOrder = 0; }
+    if (ship.duty && ship.duty.kind !== 'route' && !ship.duty.paused) { ship.throttleOrder = 0; ship.rudderOrder = 0; }
     ship.duty = null;
   }
 
@@ -245,7 +241,7 @@ export class Fleet {
     }
     ship.waypoints = null;
     ship.destination = null;
-    ship.duty = { kind: 'escort', target: { ...target }, guarding: null, path: null, planAt: 0, paused: false };
+    ship.duty = { kind: 'escort', target: { ...target }, guarding: null, paused: false };
     return ok(`${ship.name} will escort ${name}.`);
   }
 
@@ -257,7 +253,8 @@ export class Fleet {
     duty.paused = false;
     ship.waypoints = null;
     ship.destination = null;
-    if (duty.kind === 'route') duty.ready = null; else duty.planAt = 0;
+    ship.course = null;
+    if (duty.kind === 'route') duty.ready = null;
   }
 
   // ---- Accounts -----------------------------------------------------------------
@@ -266,7 +263,7 @@ export class Fleet {
   record(ship: Ship, amount: number): void {
     const { duty } = ship;
     if (!duty || duty.paused) return;
-    const id = duty.kind === 'route' ? duty.routeId : duty.target.kind === 'route' ? duty.target.id : -1;
+    const id = duty.kind === 'route' ? duty.routeId : duty.kind === 'escort' && duty.target.kind === 'route' ? duty.target.id : -1;
     const route = this.route(id);
     if (!route) return;
     route.since ??= this.world.time;
@@ -293,6 +290,10 @@ export class Fleet {
 
   shipLost(ship: Ship): void {
     if (ship.duty?.kind === 'route') { const r = this.route(ship.duty.routeId); if (r) r.shipsLost++; }
+    this.leave(ship);
+  }
+  /** A ship is no longer ours to order about. */
+  leave(ship: Ship): void {
     ship.duty = null;
     for (const s of this.escortsOf({ kind: 'ship', id: ship.id })) this.release(s);
   }
@@ -437,44 +438,17 @@ export class Fleet {
 
   stepEscort(ship: Ship, dt: number): void {
     const duty = ship.duty;
-    if (duty?.kind !== 'escort' || duty.paused || ship.lost) return;
+    if (duty?.kind !== 'escort' || duty.paused || ship.lost || ship.foreign?.prey != null) return;
     const charge = this.charge(ship, duty);
     duty.guarding = charge?.id ?? null;
     if (!charge) { ship.throttleOrder = 0; ship.rudderOrder = 0; return; }
-    const away = (p: Point): number => Math.hypot(p.x - ship.position.x, p.z - ship.position.z);
     // Both tied up in the same harbour: stay until the other leaves.
     if (ship.dockedAt !== null) {
       if (charge.dockedAt === ship.dockedAt) return;
       ship.dockedAt = null;
-      duty.planAt = 0;
+      ship.course = null;
     }
     const { point, moving } = this.station(ship, charge);
-    const distance = away(point);
-    if (distance > FAR) {
-      if (this.world.time >= duty.planAt) {
-        duty.path = this.world.passage(ship.position, point, []);
-        duty.planAt = this.world.time + 45;
-      }
-      const path = duty.path;
-      if (path && path.length > 1 && away(path[0]!) < ship.spec.length * 1.5) path.shift();
-      const error = this.world.steerTowards(ship, path && path.length > 1 ? path[0]! : point, this.world.avoidance(ship));
-      ship.throttleOrder = Math.abs(error) > 0.6 ? 0.4 : 1;
-      return;
-    }
-    duty.path = null;
-    duty.planAt = 0;
-    const v = moving ? charge.velocity : { x: 0, z: 0 };
-    if (!moving && distance < 150) {
-      ship.rudderOrder = 0;
-      ship.throttleOrder = approach(ship.throttleOrder, clamp(-0.3 * ship.speed, -0.4, 0), dt);
-      return;
-    }
-    // Aim at where the station will be, so the ship settles on a parallel course.
-    const lead = moving ? 45 : 0;
-    const error = this.world.steerTowards(ship, { x: point.x + v.x * lead, z: point.z + v.z * lead }, this.world.avoidance(ship));
-    const f = ship.forward;
-    const behind = (point.x - ship.position.x) * f.x + (point.z - ship.position.z) * f.z;
-    const wanted = moving ? Math.hypot(v.x, v.z) + 0.015 * behind : 0.012 * distance;
-    ship.throttleOrder = clamp(wanted / ship.spec.maxSpeed, Math.abs(error) > 1 ? 0.25 : 0.1, 1);
+    this.world.captain.keepStation(ship, point, moving ? charge.velocity : null, dt);
   }
 }

@@ -26,7 +26,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     summary: 'Carries crude oil only.' },
   { id: 'container', spec: CONTAINER_SHIP, capacity: 40000, price: 2_500_000, buildTime: 480, fuel: 1100, refuses: ['oil'],
     summary: 'Fast, with a huge hold. Needs a deep port.' },
-  { id: 'patrol', spec: PATROL_SHIP, capacity: 0, price: 500_000, buildTime: 240, fuel: 350, refuses: [],
+  { id: 'patrol', spec: PATROL_SHIP, capacity: 0, price: 300_000, buildTime: 240, fuel: 350, refuses: [],
     summary: 'Small warship with a fast-firing 76 mm gun.' },
   { id: 'frigate', spec: FRIGATE, capacity: 0, price: 1_800_000, buildTime: 420, fuel: 900, refuses: [],
     summary: 'Warship with a 127 mm gun and a well-drilled crew.' },

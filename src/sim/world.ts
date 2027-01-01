@@ -1,7 +1,11 @@
 import { collideShips } from './collision';
 import { Gun, flyShell, solveFiring, type Shell } from './gunnery';
-import { KNOT, Rng, add, approach, bearingOf, clamp, scale, sub, unrotate, vec, wrapAngle, type Vec3 } from './math';
+import { KNOT, Rng, add, approach, bearingOf, clamp, quatFromHeading, scale, sub, unrotate, vec, wrapAngle, type Vec3 } from './math';
 import { shipClass, SHIP_CLASSES, type ShipClass } from './catalog';
+import { Captain } from './captain';
+import { Contacts } from './sensors';
+import { Piracy, type PiracyState } from './piracy';
+import { Traffic, type Foreign, type TrafficState } from './traffic';
 import { Fleet, type Duty, type FleetState } from './fleet';
 import { HARBOUR_RADIUS, Land, type Port } from './land';
 import { Navigator, type Point } from './navigation';
@@ -12,6 +16,8 @@ import { CARGO_SHIP, WARSHIP, insideShip, type ShipSpec } from './shipSpec';
 import { WaveField } from './waves';
 
 export const TICK = 1 / 60;
+/** Ships longer than this, in metres, need tugs to turn in the approaches. */
+const LARGE = 120;
 const SOLVE_EVERY = 6;
 const SEA_FADE_SECONDS = 5;
 /** Fastest a ship may be moving when it ties up. */
@@ -45,6 +51,9 @@ export type SimEvent =
   | { type: 'delivered'; shipId: number; portId: number }
   | { type: 'sold'; shipId: number; portId: number; profit: number; message: string }
   | { type: 'advance' }
+  | { type: 'news'; message: string; urgent: boolean }
+  | { type: 'alongside'; shipId: number; targetId: number }
+  | { type: 'removed'; shipId: number }
   | { type: 'collision'; shipId: number; otherId: number }
   | { type: 'lost'; shipId: number; name: string; replacementId: number | null }
   | { type: 'sunk'; shipId: number };
@@ -58,6 +67,9 @@ export interface Armament {
   height: AimHeight;
   /** Where along the target the gunners are laying, as a share of its length. Moves after each shot. */
   spread: number;
+  /** Typical error in laying the guns, radians, and where that puts the aim at the moment. */
+  scatter: number;
+  error: Point;
 }
 
 /** Slower bumps than this leave no mark. */
@@ -76,7 +88,7 @@ export class World {
   shells: Shell[] = [];
   private readonly armament = new Map<number, Armament>();
   private events: SimEvent[] = [];
-  private readonly rng: Rng;
+  readonly rng: Rng;
   private nextId = 1;
   /**
    * Ship the player is watching: it and its neighbours get full physics. Null means all do; an id no ship has
@@ -86,6 +98,10 @@ export class World {
   /** Present only in the trading game. */
   readonly trade: Trade | null;
   readonly fleet: Fleet | null;
+  readonly traffic: Traffic | null;
+  readonly piracy: Piracy | null;
+  readonly contacts: Contacts | null;
+  readonly captain = new Captain(this);
   /** Use simple physics for the watched ship too, for time running very fast. */
   coarse = false;
   private navigator: Navigator | null = null;
@@ -94,6 +110,9 @@ export class World {
     this.land = trading ? new Land() : null;
     this.trade = this.land ? new Trade(this.land, saved) : null;
     this.fleet = this.trade ? new Fleet(this, this.trade) : null;
+    this.traffic = this.trade ? new Traffic(this) : null;
+    this.piracy = this.trade ? new Piracy(this, this.trade) : null;
+    this.contacts = this.trade ? new Contacts(this) : null;
     this.rng = new Rng(seed);
     this.seaState = seaState;
     this.waves = this.makeSea(seaState);
@@ -128,10 +147,14 @@ export class World {
     if (spec.guns) {
       this.armament.set(ship.id, {
         guns: spec.guns.map((g, i) => new Gun(g, `gun${i}`)), aim: null, trigger: false, shell: 'HE', height: 'waterline', spread: 0,
+        scatter: 0, error: { x: 0, z: 0 },
       });
     }
     return ship;
   }
+
+  /** The player's own ships. */
+  get mine(): Ship[] { return this.ships.filter((s) => !s.foreign); }
 
   ship(id: number): Ship {
     const found = this.ships.find((s) => s.id === id);
@@ -266,7 +289,7 @@ export class World {
     return this.atPort(shipId, (trade, portId) => trade.sell(shipId, portId, good, tonnes));
   }
   orderShip(shipId: number, classId: string): Result {
-    return this.atPort(shipId, (trade, portId) => trade.order(classId, portId, this.time, this.ships.length));
+    return this.atPort(shipId, (trade, portId) => trade.order(classId, portId, this.time, this.mine.length));
   }
 
   setAim(shipId: number, aim: Aim | null): void {
@@ -285,9 +308,13 @@ export class World {
     const arm = this.armament.get(shipId);
     if (arm) arm.shell = shell;
   }
+  setScatter(shipId: number, scatter: number): void {
+    const arm = this.armament.get(shipId);
+    if (arm) arm.scatter = scatter;
+  }
   setAimHeight(shipId: number, height: AimHeight): void {
     const arm = this.armament.get(shipId);
-    if (arm) { arm.height = height; this.solve(this.ship(shipId), arm); }
+    if (arm && arm.height !== height) { arm.height = height; this.solve(this.ship(shipId), arm); }
   }
 
   /** Orders to the damage-control teams. Tapping the same compartment again clears it. */
@@ -307,6 +334,25 @@ export class World {
       const at = vec(x, this.rng.range(-2.5, 1), (side * spec.beam) / 2);
       damage.shellHit(at, vec(0, -0.02, -side), 127, 'HE', this.rng);
     }
+  }
+
+  /** What a shipyard would give for a ship, or why it cannot be sold. */
+  salePrice(shipId: number): number | string {
+    const ship = this.ship(shipId);
+    if (!this.trade || ship.dockedAt === null || !this.land!.ports[ship.dockedAt]!.shipyard) return 'Ships are sold at a shipyard.';
+    if (this.trade.loaded(shipId) > 0) return 'Sell the cargo first.';
+    if (this.mine.filter((s) => !s.lost).length < 2) return 'This is your only ship.';
+    return this.trade.resale(this.classOf(ship), ship.damage.repairShare);
+  }
+  sellShip(shipId: number): Result {
+    const price = this.salePrice(shipId);
+    if (typeof price === 'string') return { ok: false, message: price };
+    const ship = this.ship(shipId);
+    this.trade!.money += price;
+    this.fleet!.leave(ship);
+    this.trade!.forget(shipId);
+    this.removeShip(ship);
+    return { ok: true, message: `${ship.name} sold for $${price.toLocaleString('en-US')}.` };
   }
 
   repairCost(shipId: number): number {
@@ -348,8 +394,10 @@ export class World {
       }
       const dt = detail ? TICK : TICK * COARSE;
       this.assistInHarbour(ship, dt);
-      this.steerToWaypoint(ship);
-      this.fleet?.stepEscort(ship, dt);
+      if (!this.backOff(ship, dt)) {
+        this.steerToWaypoint(ship);
+        if (!this.piracy?.steer(ship, dt)) this.fleet?.stepEscort(ship, dt);
+      }
       ship.step(dt, detail ? this.waves : null, this.time);
       this.moor(ship, dt);
       this.keepOffLand(ship, dt);
@@ -378,25 +426,32 @@ export class World {
     ship.destination = null;
     ship.dockedAt = null;
     ship.throttleOrder = 0;
+    this.piracy?.onSunk(ship);
     this.fleet?.shipLost(ship);
     this.trade?.forget(ship.id);
     // A player left with no ship at all is given a coaster, so the game can always go on.
     let replacementId: number | null = null;
-    if (this.trade && this.ships.every((s) => s.lost)) {
+    if (this.trade && !ship.foreign && this.mine.every((s) => s.lost)) {
       this.deliver('coaster', START_PORT);
       replacementId = this.ships.at(-1)!.id;
     }
     this.events.push({ type: 'lost', shipId: ship.id, name: ship.name, replacementId });
   }
 
+  /** Take a ship out of the world, and out of everyone's sights. */
+  removeShip(ship: Ship): void {
+    this.ships.splice(this.ships.indexOf(ship), 1);
+    this.armament.delete(ship.id);
+    for (const arm of this.armament.values()) {
+      if (arm.aim?.kind === 'ship' && arm.aim.shipId === ship.id) { arm.aim = null; for (const g of arm.guns) g.solution = null; }
+    }
+    this.events.push({ type: 'removed', shipId: ship.id });
+  }
+
   /** Removes ships that have gone down. */
   private clearWrecks(): void {
     for (const ship of this.ships.filter((s) => s.lost && s.sinkingFor > SINKING_SECONDS)) {
-      this.ships.splice(this.ships.indexOf(ship), 1);
-      this.armament.delete(ship.id);
-      for (const arm of this.armament.values()) {
-        if (arm.aim?.kind === 'ship' && arm.aim.shipId === ship.id) { arm.aim = null; for (const g of arm.guns) g.solution = null; }
-      }
+      this.removeShip(ship);
       this.events.push({ type: 'sunk', shipId: ship.id });
     }
   }
@@ -421,7 +476,7 @@ export class World {
 
   /** Steered by its own officers, not by the player. */
   private onAutopilot(ship: Ship): boolean {
-    return ship.dockedAt !== null || ship.destination !== null || (ship.duty !== null && !ship.duty.paused);
+    return ship.foreign !== null || ship.dockedAt !== null || ship.destination !== null || (ship.duty !== null && !ship.duty.paused);
   }
 
   private freeBerth(port: Port, near: Point): number {
@@ -462,7 +517,9 @@ export class World {
       return;
     }
     const slow = Math.abs(ship.speed) < 3;
-    const helped = slow && this.land?.harbourAt(ship.position.x, ship.position.z);
+    // Large ships bound for a port, or leaving one, get a hand in the approaches too.
+    const helped = slow && this.land?.ports.some((p) =>
+      Math.hypot(ship.position.x - p.centre.x, ship.position.z - p.centre.z) < HARBOUR_RADIUS * (ship.destination !== null && ship.spec.length > LARGE ? 2.5 : 1));
     ship.tugTurn = approach(ship.tugTurn, helped ? 0.02 * ship.rudderOrder : 0, 0.005 * dt);
   }
 
@@ -505,6 +562,7 @@ export class World {
   private burnFuel(ship: Ship, dt: number): void {
     if (!this.trade || ship.dockedAt !== null || ship.throttle === 0) return;
     const cost = (this.classOf(ship).fuel * Math.hypot(ship.velocity.x, ship.velocity.z) * dt) / 1000;
+    if (ship.foreign) return;
     this.trade.payRunning(cost);
     this.fleet!.record(ship, -cost);
   }
@@ -512,25 +570,45 @@ export class World {
   private stepTrade(): void {
     const trade = this.trade;
     if (!trade) return;
-    if (this.tick % ROUTES_EVERY === 0) for (const ship of this.ships) this.fleet!.stepRoute(ship);
+    if (this.tick % ROUTES_EVERY === 0) {
+      for (const ship of this.ships) this.fleet!.stepRoute(ship);
+      this.traffic!.step();
+      this.piracy!.step(ROUTES_EVERY * TICK);
+    }
     if (this.tick % MARKET_EVERY === 0) {
       trade.recover(MARKET_EVERY * TICK);
-      for (const ship of this.ships) if (ship.dockedAt !== null) trade.visit(ship.dockedAt, this.time);
+      for (const ship of this.mine) if (ship.dockedAt !== null) trade.visit(ship.dockedAt, this.time);
+      this.contacts!.update();
     }
     for (const order of trade.takeDeliveries(this.time)) this.deliver(order.classId, order.portId);
   }
 
-  private deliver(classId: string, portId: number): void {
+  /** A new ship, tied up in port. */
+  berthNew(spec: ShipSpec, portId: number): Ship {
     const port = this.land!.ports[portId]!;
-    const spec = shipClass(classId).spec;
     const n = this.freeBerth(port, port.centre);
     const berth = berthAt(port, n);
     const ship = this.addShip(spec, berth.x, berth.z, bearingOf(port.seaward.x, port.seaward.z));
+    ship.dockedAt = portId;
+    ship.berth = n;
+    return ship;
+  }
+
+  /** Move a ship, pointing it at somewhere. */
+  place(ship: Ship, x: number, z: number, towards: Point): void {
+    ship.position = vec(x, ship.position.y, z);
+    ship.orientation = quatFromHeading(bearingOf(towards.x - x, towards.z - z));
+    ship.prevPosition = ship.position;
+    ship.prevOrientation = ship.orientation;
+    ship.dockedAt = null;
+  }
+
+  private deliver(classId: string, portId: number): void {
+    const spec = shipClass(classId).spec;
+    const ship = this.berthNew(spec, portId);
     let number = 1;
     while (this.ships.some((s) => s.name === `${spec.name} ${number}`)) number++;
     ship.name = `${spec.name} ${number}`;
-    ship.dockedAt = portId;
-    ship.berth = n;
     this.events.push({ type: 'delivered', shipId: ship.id, portId });
   }
 
@@ -547,6 +625,43 @@ export class World {
         this.waves.gain = 0;
       }
     }
+  }
+
+  /** A ship under autopilot that has run aground goes astern, then plans a new way. */
+  private backOff(ship: Ship, dt: number): boolean {
+    if (!this.land || ship.lost) return false;
+    const auto = ship.destination !== null || ship.foreign !== null || (ship.duty !== null && !ship.duty.paused);
+    if (!auto || ship.dockedAt !== null) { ship.backing = 0; return false; }
+    if (ship.aground && ship.backing <= 0) ship.backing = 120;
+    if (ship.backing <= 0) return false;
+    const room = this.land.shoreDistance(ship.position.x, ship.position.z);
+    ship.backing = room > 320 ? 0 : ship.backing - dt;
+    ship.throttleOrder = -0.4;
+    ship.rudderOrder = 0;
+    if (ship.backing <= 0) {
+      ship.course = null;
+      if (ship.destination !== null) this.goRound(ship);
+    }
+    return true;
+  }
+
+  /** True if the coast lies across the next kilometre of a ship's track. */
+  private landAhead(ship: Ship, goal: Point): boolean {
+    const { x, z } = ship.position;
+    const far = Math.hypot(goal.x - x, goal.z - z);
+    for (let d = 100; d < Math.min(far, 1100); d += 100) {
+      const p = { x: x + ((goal.x - x) * d) / far, z: z + ((goal.z - z) * d) / far };
+      if (this.land!.ports.some((q) => Math.hypot(q.centre.x - p.x, q.centre.z - p.z) < 700)) continue;
+      if (this.land!.shoreDistance(p.x, p.z) < 150) return true;
+    }
+    return false;
+  }
+
+  /** Find a new way to the next waypoint, keeping the rest of the passage. */
+  private goRound(ship: Ship): void {
+    const rest = ship.waypoints!.slice(ship.waypointIndex);
+    const path = this.navigator!.route(ship.position, rest[0]!);
+    if (path) { ship.waypoints = [...path, ...rest]; ship.waypointIndex = 0; }
   }
 
   private steerToWaypoint(ship: Ship): void {
@@ -582,6 +697,8 @@ export class World {
       if (other.dockedAt !== null && ship.duty?.kind !== 'escort' && (inHarbour || other.dockedAt === ship.destination)) continue;
       // Escorts keep clear of the ship they guard.
       if (other.duty?.kind === 'escort' && other.duty.guarding === ship.id) continue;
+      // A raider means to come close.
+      if (ship.duty?.kind === 'raid' && ship.duty.targetId === other.id) continue;
       const rx = other.position.x - ship.position.x;
       const rz = other.position.z - ship.position.z;
       if (Math.hypot(rx, rz) > 3500) continue;
@@ -600,9 +717,9 @@ export class World {
     if (soonest === 240) return 0;
     for (const turn of [0.7, -0.7]) {
       const h = ship.heading + turn;
-      const reach = 600;
-      const room = this.land!.shoreDistance(ship.position.x + Math.sin(h) * reach, ship.position.z - Math.cos(h) * reach);
-      if (room > 250) return turn;
+      const clear = (reach: number): boolean =>
+        this.land!.shoreDistance(ship.position.x + Math.sin(h) * reach, ship.position.z - Math.cos(h) * reach) > 250;
+      if (clear(600)) return turn;
     }
     return 0;
   }
@@ -612,6 +729,11 @@ export class World {
     const distance = (p: Point): number => Math.hypot(p.x - ship.position.x, p.z - ship.position.z);
     if (ship.waypointIndex < points.length - 1 && distance(points[ship.waypointIndex]!) < ship.spec.length * 1.5) {
       ship.waypointIndex++;
+    }
+    // Giving way to others can leave a ship where the straight line on is no longer safe.
+    if ((this.tick + ship.id) % 600 === 0 && this.landAhead(ship, points[ship.waypointIndex]!)) {
+      this.goRound(ship);
+      points = ship.waypoints!;
     }
     const error = this.steerTowards(ship, points[ship.waypointIndex]!, this.avoidance(ship));
     // Pushed wide of a turning point while avoiding someone: go straight to the next if there is water.
@@ -630,7 +752,9 @@ export class World {
     let throttle = clamp((left - HARBOUR_RADIUS * 0.6) / coast, 0.12, 1);
     if (Math.abs(error) > 0.5) {
       const inHarbour = this.land!.harbourAt(ship.position.x, ship.position.z);
-      throttle = Math.min(throttle, inHarbour ? 0 : 0.5);
+      // Turning round in the approaches: slow enough for the tugs to take hold.
+      const tugs = Math.abs(error) > 1 && ship.spec.length > LARGE && this.land!.ports.some((p) => distance(p.centre) < 2.5 * HARBOUR_RADIUS);
+      throttle = Math.min(throttle, inHarbour ? 0 : tugs ? 0.15 : 0.5);
     }
     ship.throttleOrder = throttle;
   }
@@ -648,13 +772,15 @@ export class World {
     } else {
       target = vec(aim.x, 0, aim.z);
     }
+    target = add(target, vec(arm.error.x, 0, arm.error.z));
     for (const gun of arm.guns) gun.solution = solveFiring(gun.spec, gun.muzzle(ship), ship.velocity, target, velocity);
   }
 
   private stepGun(ship: Ship): void {
     const arm = this.armament.get(ship.id);
     if (!arm) return;
-    if (this.tick % SOLVE_EVERY === 0) this.solve(ship, arm);
+    const every = this.trade && ship.id !== this.focusId ? 3 * SOLVE_EVERY : SOLVE_EVERY;
+    if ((this.tick + ship.id) % every === 0 || arm.aim && arm.guns.every((g) => !g.solution) && this.tick % SOLVE_EVERY === 0) this.solve(ship, arm);
     for (const gun of arm.guns) {
       gun.step(TICK, ship, arm.aim !== null);
       if (!arm.trigger) continue;
@@ -662,8 +788,11 @@ export class World {
       if (!shell) continue;
       this.nextId++;
       arm.spread = this.rng.range(-0.38, 0.38);
+      const at = arm.scatter && arm.aim?.kind === 'ship' ? this.ship(arm.aim.shipId).position : null;
+      const miss = at ? arm.scatter * Math.hypot(at.x - ship.position.x, at.z - ship.position.z) : 0;
+      arm.error = miss ? { x: miss * this.rng.gaussian(), z: miss * this.rng.gaussian() } : { x: 0, z: 0 };
       this.shells.push(shell);
-      this.trade?.payRunning(gun.spec.shellCost);
+      if (!ship.foreign) this.trade?.payRunning(gun.spec.shellCost);
       const v = shell.velocity;
       this.events.push({
         type: 'fired', shipId: ship.id, position: shell.position,
@@ -678,6 +807,8 @@ export class World {
     ship.hitsTaken++;
     ship.damage.shellHit(ship.toDesign(at), direction, shell.calibre, shell.kind, this.rng);
     this.events.push({ type: 'hit', shipId: ship.id, position: at });
+    const shooter = this.ships.find((s) => s.id === shell.ownerId);
+    if (shooter && !shooter.foreign && ship.foreign) this.piracy?.onHit(shooter, ship);
   }
 
   /** Returns false once the shell has landed. */
@@ -698,9 +829,15 @@ export class World {
       this.events.push({ type: 'landfall', position: next.position });
       return false;
     }
-    const samples = 12;
     const near = this.ships.filter((s) => s.id !== shell.ownerId
       && Math.hypot(s.position.x - from.x, s.position.z - from.z) < s.spec.length);
+    const crest = this.waves.crest;
+    if (!near.length && next.position.y > crest) return true;
+    // The sea hardly bends in so short a distance: sample both ends and draw a line between.
+    const sea0 = this.waves.sample(from.x, from.z, this.time).height;
+    const sea1 = this.waves.sample(next.position.x, next.position.z, this.time).height;
+    if (!near.length && from.y > sea0 && next.position.y > sea1) return true;
+    const samples = 12;
     for (let i = 1; i <= samples; i++) {
       const p = add(from, scale(path, i / samples));
       for (const ship of near) {
@@ -708,8 +845,8 @@ export class World {
         this.strike(shell, ship, p);
         return false;
       }
-      if (p.y < 15) {
-        const water = this.waves.sample(p.x, p.z, this.time).height;
+      if (p.y <= crest) {
+        const water = sea0 + ((sea1 - sea0) * i) / samples;
         if (p.y <= water) {
           if (shell.kind === 'AP') {
             const ahead = scale(path, 1 / Math.hypot(path.x, path.y, path.z));
@@ -720,6 +857,8 @@ export class World {
             }
           }
           this.events.push({ type: 'splash', position: vec(p.x, water, p.z) });
+          const shooter = this.ships.find((s) => s.id === shell.ownerId);
+          if (shooter && !shooter.foreign) this.piracy?.onSplash(shooter, p.x, p.z);
           return false;
         }
       }
@@ -750,23 +889,24 @@ export function createMilestoneOne(seed = 1): { world: World; warship: Ship; car
 
 export const START_PORT = 7;
 
-/** The main game: one coaster, a little money, eight ports. */
-export function createTradingGame(seed = 1): World {
+/** The main game: one coaster, a little money, eight ports and, if wanted, other people's ships. */
+export function createTradingGame(seed = 1, traffic = false): World {
   const world = new World(seed, 0, true);
   const port = world.land!.ports[START_PORT]!;
   const ship = world.addShip(shipClass('coaster').spec, port.centre.x, port.centre.z,
     bearingOf(port.seaward.x, port.seaward.z));
   ship.name = 'Coaster 1';
   ship.dockedAt = port.id;
+  if (traffic) world.traffic!.populate();
   return world;
 }
 
 // ---- Saving -----------------------------------------------------------------
 
-const SAVE_VERSION = 3;
+const SAVE_VERSION = 4;
 const SHIP_FIELDS = [
   'position', 'orientation', 'velocity', 'angularVelocity', 'throttleOrder', 'rudderOrder', 'throttle', 'rudder',
-  'hitsTaken', 'waypoints', 'waypointIndex', 'destination', 'dockedAt', 'tugTurn', 'aground', 'name',
+  'hitsTaken', 'waypoints', 'waypointIndex', 'destination', 'dockedAt', 'tugTurn', 'aground', 'name', 'backing',
 ] as const;
 
 /** Whole game as text. Shells in flight and gun targets are not kept. */
@@ -777,8 +917,11 @@ export function saveGame(world: World): string {
     ...world.saveCore(),
     trade: world.trade.save(),
     fleet: world.fleet!.save(),
+    traffic: world.traffic!.save(),
+    piracy: world.piracy!.save(),
     ships: world.ships.filter((ship) => !ship.lost).map((ship) => ({
       id: ship.id, classId: world.classOf(ship).id, damage: ship.damage.save(), duty: ship.duty, berth: ship.berth,
+      foreign: ship.foreign, course: ship.course,
       ...Object.fromEntries(SHIP_FIELDS.map((f) => [f, ship[f]])),
     })),
   });
@@ -787,11 +930,13 @@ export function saveGame(world: World): string {
 /** Rebuilds a saved game. Throws if the text is not a save this version understands. */
 export function loadGame(text: string): World {
   const data = JSON.parse(text) as ReturnType<World['saveCore']> & {
-    version: number; trade: TradeState; fleet?: FleetState;
-    ships: ({ id: number; classId: string; damage?: DamageState; duty?: Duty | null; berth?: number | null } & Record<string, unknown>)[];
+    version: number; trade: TradeState; fleet?: FleetState; traffic?: TrafficState; piracy?: PiracyState;
+    ships: ({ id: number; classId: string; damage?: DamageState; duty?: Duty | null; berth?: number | null;
+      foreign?: Foreign | null; course?: Ship['course'] } & Record<string, unknown>)[];
   };
-  // Version 1 had no damage, and version 2 no routes or escorts; otherwise they are the same.
-  if (![1, 2, SAVE_VERSION].includes(data?.version)) throw new Error('This save is from a different version of the game');
+  // Version 1 had no damage, version 2 no routes or escorts, and version 3 no other
+  // people's ships; otherwise they are the same.
+  if (![1, 2, 3, SAVE_VERSION].includes(data?.version)) throw new Error('This save is from a different version of the game');
   if (!Array.isArray(data.ships) || data.ships.length === 0 || !Number.isFinite(data.trade?.money)) {
     throw new Error('This save is damaged');
   }
@@ -804,14 +949,19 @@ export function loadGame(text: string): World {
     }
     ship.duty = saved.duty ?? null;
     ship.berth = saved.berth ?? null;
+    ship.backing ??= 0;
+    ship.foreign = saved.foreign ?? null;
+    ship.course = saved.course ?? null;
     if (saved.damage) ship.damage.restore(saved.damage);
     ship.prevPosition = ship.position;
     ship.prevOrientation = ship.orientation;
   }
+  if (data.piracy) world.piracy!.restore(data.piracy);
   if (data.fleet) world.fleet!.restore(data.fleet);
   for (const { duty } of world.ships) {
     if (duty?.kind === 'route' && !world.fleet!.route(duty.routeId)?.stops[duty.stop]) throw new Error('This save is damaged');
   }
   world.loadCore(data);
+  if (data.traffic) world.traffic!.restore(data.traffic); else world.traffic!.populate();
   return world;
 }
