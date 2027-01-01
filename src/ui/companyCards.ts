@@ -4,8 +4,9 @@ import { shipClass } from '../sim/catalog';
 import { moneyText, type Result } from '../sim/trade';
 import type { World } from '../sim/world';
 import { make } from './dom';
+import { PoliticsCards } from './politicsCards';
 
-interface Desk {
+export interface Desk {
   /** Carry out an order, say how it went and show the result. */
   act(result: Result): void;
   /** Show the cards again after a choice that changes nothing in the world. */
@@ -15,14 +16,14 @@ interface Desk {
 
 const ENTRIES: readonly [Entry, string][] = [
   ['cargo', 'Cargo, sold less bought'], ['property', 'Factories and harbours'], ['dues', 'Harbour dues'], ['dividendsIn', 'Dividends received'],
-  ['crew', 'Crews and upkeep'], ['fuel', 'Fuel'], ['repairs', 'Repairs and munitions'], ['duty', 'Duty to the navy'], ['robbery', 'Robbed'],
+  ['crew', 'Crews and upkeep'], ['fuel', 'Fuel'], ['repairs', 'Repairs and munitions'], ['duty', 'Duty to the navy'], ['robbery', 'Robbed'], ['politics', 'Deals with you and others'],
   ['ships', 'Ships bought and sold'], ['building', 'Property bought and sold'], ['shares', 'Shares bought and sold'], ['dividends', 'Dividends paid'],
 ];
 const POLICY: Record<Policy, string> = { ships: 'More and larger ships', property: 'Factories and harbours', payout: 'High dividends' };
 const PARCELS = [10, 50, 250];
 const signed = (n: number): string => `${n < 0 ? '−' : '+'}${moneyText(Math.abs(n))}`;
 const owes = (n: number): string => (n < 0 ? `−${moneyText(-n)}` : moneyText(n));
-const fact = (label: string, value: string, tone = ''): HTMLElement =>
+export const fact = (label: string, value: string, tone = ''): HTMLElement =>
   make('p', { class: 'fact' }, make('small', { text: label }), make('b', { class: `live${tone ? ` ${tone}` : ''}`, text: value }));
 
 /** The price of a share over the last six hours. Press it to read a price. */
@@ -63,19 +64,26 @@ function priceChart(history: readonly number[]): HTMLElement {
   return box;
 }
 
+type Page = 'companies' | 'council' | 'contracts' | 'news';
+const PAGES: readonly [Page, string][] = [['companies', 'Shares'], ['council', 'Council'], ['contracts', 'Contracts'], ['news', 'News']];
+
 /** The Companies tab of the fleet map. */
 export class CompanyCards {
   /** The company being looked at, or null for the list. */
   private open: string | null = null;
   private accounts = false;
+  private page: Page = 'companies';
+  private readonly politics: PoliticsCards;
 
-  constructor(private readonly world: World, private readonly desk: Desk) {}
+  constructor(private readonly world: World, private readonly desk: Desk) { this.politics = new PoliticsCards(world, desk); }
 
   cards(): HTMLElement[] {
     const companies = this.world.companies!;
     const c = this.open === null ? undefined : companies.find(this.open);
     if (!c) this.open = null;
-    return c ? this.company(c) : this.list();
+    if (c) return this.company(c);
+    const pages = make('div', { class: 'tabs' }, ...PAGES.map(([id, text]) => make('button', { class: this.page === id ? 'on' : '', text, on: () => { this.page = id; this.desk.redraw(); } })));
+    return [pages, ...(this.page === 'companies' ? this.list() : this.politics[this.page]())];
   }
 
   private go(name: string | null): void { this.open = name; this.accounts = false; this.desk.redraw(); }
@@ -100,7 +108,7 @@ export class CompanyCards {
       const moved = Math.abs(change) < 0.5 ? 'steady' : `${change > 0 ? 'up' : 'down'} ${Math.abs(change).toFixed(0)}% in an hour`;
       out.push(make('button', { class: 'item', on: () => this.go(c.name) }, make('b', { text: c.name }),
         make('small', { class: change > 0.5 ? 'good' : change < -0.5 ? 'bad' : '', text: `${moneyText(companies.price(c))} a share, ${moved}` }),
-        make('small', { text: c.mine ? `You own ${(c.mine / SHARES) * 100}%` : MANNERS[c.character].text })));
+        make('small', { text: `${c.mine ? `You own ${+((c.mine / SHARES) * 100).toFixed(1)}%. ` : ''}${this.politics.relationText(c)}` })));
     }
     if (!companies.list.length) out.push(make('p', { text: 'There are no other companies at the moment.' }));
     out.push(make('p', { text: 'A share pays dividends every hour. A tenth of a company makes its harbours cheaper, a quarter gives you a vote, and more than half puts you in charge.' }));
@@ -146,6 +154,7 @@ export class CompanyCards {
         ['No preference', ...POLICIES.map((p) => POLICY[p])], c.wish ? POLICIES.indexOf(c.wish) + 1 : 0, (i) => desk.act(companies.vote(name, POLICIES[i - 1] ?? null))));
     }
     if (companies.controls(c)) out.push(...this.orders(c));
+    out.push(...this.politics.relations(c));
 
     const owners = [c.mine && `You ${part(c.mine)}`, ...Object.entries(c.holders).map(([who, n]) => `${who} ${part(n)}`), companies.loose(c) && `The public ${part(companies.loose(c))}`];
     out.push(make('h3', { text: 'What it has' }), fact('Money', owes(c.money), c.money < 0 ? 'bad' : ''),

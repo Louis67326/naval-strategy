@@ -206,7 +206,7 @@ export class PortPanel {
     const note = make('div', { class: 'note' });
     const describe = (): void => {
       const n = this.amount;
-      const total = buying ? market.costOf(this.good, n) : market.valueOf(this.good, n);
+      const total = buying ? market.costOf(this.good, n) : trade.valueAt(ship.id, portId, this.good, n);
       go.disabled = n <= 0;
       go.textContent = n > 0 ? `${buying ? 'Buy' : 'Sell'} ${tonnes(n)} for ${moneyText(total)}` : buying ? 'Buy' : 'Sell';
       if (n <= 0) {
@@ -217,8 +217,9 @@ export class PortPanel {
         note.textContent = `Average ${perTonne(total / n)} per tonne. Buying more raises the price.${bulk > 1 ? ` Bulky: 1 t takes the room of ${bulk} t.` : ''}${g.spoils ? ` ${Math.round(g.spoils * 100)}% spoils every minute at sea.` : ''}`;
       } else {
         const lot = trade.hold(ship.id).find((l) => l.good === this.good)!;
+        const extra = Math.round(total - market.valueOf(this.good, n));
         const profit = Math.round(total - (lot.paid * n) / lot.tonnes);
-        note.textContent = `You paid ${perTonne(lot.paid / lot.tonnes)} per tonne. ${profit >= 0 ? 'Profit' : 'Loss'} ${moneyText(Math.abs(profit))}.`;
+        note.textContent = `You paid ${perTonne(lot.paid / lot.tonnes)} per tonne. ${profit >= 0 ? 'Profit' : 'Loss'} ${moneyText(Math.abs(profit))}.${extra > 0 ? ` ${moneyText(extra)} of it is extra pay.` : extra < 0 ? ` The price war costs you ${moneyText(-extra)}.` : ''}`;
       }
     };
     const slider = make('input');

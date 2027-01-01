@@ -1,4 +1,4 @@
-import { PREMIUM } from './companies';
+import { YOU } from './politics';
 import { ISLANDS, type Island, type Port, type PortDefinition } from './land';
 import { PORT_TRADE, type GoodId } from './market';
 import type { Ship } from './ship';
@@ -137,8 +137,8 @@ export class Estate {
     for (const p of [...this.projects]) if (p.owner === company) { if (to) delete p.owner; else this.projects.splice(this.projects.indexOf(p), 1); }
   }
   /** What the player has to pay. A company wants more than the usual price for something it is using. */
-  plantCost(plant: Plant): number { return PLANTS[plant.kind].price * (plant.owner ? PREMIUM : 1); }
-  harbourCost(port: Port): number { return this.harbourPrice(port) * (this.held.has(port.id) ? PREMIUM : 1); }
+  plantCost(plant: Plant): number { return PLANTS[plant.kind].price * (plant.owner ? this.world.politics!.premium(plant.owner) : 1); }
+  harbourCost(port: Port): number { return this.harbourPrice(port) * (this.held.has(port.id) ? this.world.politics!.premium(this.held.get(port.id)!) : 1); }
 
   ownsIsland(index: number): boolean { return this.islands.has(index); }
   plantsAt(portId: number): Plant[] { return this.plants.filter((p) => p.portId === portId); }
@@ -168,7 +168,7 @@ export class Estate {
   /** Steady income in an hour. Harbour dues from visiting ships come on top. */
   get income(): number {
     let total = 0;
-    for (const p of this.plants) if (p.mine) total += PLANTS[p.kind].income;
+    for (const p of this.plants) if (p.mine) total += PLANTS[p.kind].income * (this.world.politics?.plantShare(YOU) ?? 1);
     for (const id of this.harbours) total += this.harbourIncome(this.land.ports[id]!);
     for (const i of this.islands) total += this.islandIncome(i);
     return total;
@@ -331,8 +331,9 @@ export class Estate {
     const companies = this.world.companies!;
     if (ship.foreign) {
       if (ship.foreign.role !== 'merchant' || !owner && !this.harbours.has(portId) || owner === ship.foreign.company) return 0;
-      companies.charge(ship.foreign.company, 'dues', due);
-      if (owner) companies.charge(owner, 'dues', -due); else this.trade.money += due;
+      const asked = Math.round(due * this.world.politics!.dues(ship.foreign.company, owner ?? YOU));
+      companies.charge(ship.foreign.company, 'dues', asked);
+      if (owner) companies.charge(owner, 'dues', -asked); else this.trade.money += asked;
       return 0;
     }
     if (!owner) return 0;
@@ -340,6 +341,7 @@ export class Estate {
     const paid = Math.min(this.trade.money, Math.round(due * companies.duesShare(portId)));
     this.trade.money -= paid;
     companies.charge(owner, 'dues', -paid);
+    if (paid) this.world.politics!.change(YOU, owner, 0.5, 'Your ships pay dues in its harbours');
     return paid;
   }
 

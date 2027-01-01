@@ -297,6 +297,23 @@ export class Chart {
       g.fillStyle = '#ffd28a';
       g.fillText(w.name, x, y + 22);
     }
+    // Ships of others that are waiting for the player's help.
+    const wards = this.world.politics!.contracts.flatMap((c) => (c.kind === 'escort' && c.taken ? [c.shipId] : []));
+    for (const s of this.world.ships) {
+      if (!s.foreign || s.lost || !wards.includes(s.id) && (s.foreign.broken === undefined || ship?.spec.work !== 'tow')) continue;
+      const [x, y] = at(s.position);
+      g.beginPath();
+      g.arc(x, y, 11, 0, 7);
+      g.strokeStyle = '#ffd28a';
+      g.lineWidth = 2;
+      g.stroke();
+      g.textAlign = 'center';
+      g.lineWidth = 3;
+      g.strokeStyle = '#0b1c28';
+      g.strokeText(s.name, x, y + 27);
+      g.fillStyle = '#ffd28a';
+      g.fillText(s.name, x, y + 27);
+    }
     // Helicopters, and how far they see.
     for (const h of this.world.air.aloft) {
       const [x, y] = at(h.position);
@@ -525,7 +542,7 @@ export class Chart {
         if (i === 0) { fleet.release(ship); this.act({ ok: true, message: `${ship.name} waits for orders.` }, ship); }
         else this.act(support.assign(ship.id, options[i - 1]!.targetId), ship);
       }));
-      if (!options.length) out.push(make('p', {}, make('small', { text: ship.spec.work === 'salvage' ? 'No wrecks are known now. They appear on this map when found.' : 'None of your ships at sea can use it now.' })));
+      if (!options.length) out.push(make('p', {}, make('small', { text: ship.spec.work === 'salvage' ? 'No wrecks are known now. They appear on this map when found.' : 'No ship at sea can use it now.' })));
     } else if (trades(this.world.classOf(ship))) {
       const at = duty?.kind === 'route' ? fleet.routes.findIndex((r) => r.id === duty.routeId) + 1 : 0;
       out.push(choose('Route', ['None', ...fleet.routes.map((r) => r.name)], at, (i) => {
@@ -538,6 +555,11 @@ export class Chart {
         ...fleet.routes.map((r): [string, Protected] => [`Route: ${r.name}`, { kind: 'route', id: r.id }]),
         ...this.world.mine.filter((s) => s !== ship && !s.lost && s.duty?.kind !== 'escort')
           .map((s): [string, Protected] => [s.name, { kind: 'ship', id: s.id }]),
+        // Ships of others that the player has promised to look after.
+        ...this.world.politics!.contracts.flatMap((c): [string, Protected][] => {
+          const ward = c.kind === 'escort' && c.taken ? this.world.ships.find((s) => s.id === c.shipId && !s.lost) : undefined;
+          return ward ? [[`${ward.name} of ${c.company}`, { kind: 'ship', id: ward.id }]] : [];
+        }),
       ];
       const at = duty?.kind === 'escort' ? targets.findIndex(([, t]) => t.kind === duty.target.kind && t.id === duty.target.id) + 1 : 0;
       out.push(choose('Escort', ['Nobody', ...targets.map(([name]) => name)], at, (i) => {

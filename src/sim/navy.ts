@@ -24,8 +24,6 @@ export interface NavyState {
   orders: { classId: string; portId: number; readyAt: number }[];
 }
 
-/** Share of every cargo landed by other companies. This is all the navy lives on, apart from fines. */
-export const DUTY = 0.1;
 const START_MONEY = 1_500_000;
 /** What it does not spend goes back to the companies. */
 const MOST_MONEY = 10_000_000;
@@ -41,7 +39,7 @@ const FOUNDED: [classId: string, portId: number][] = [['patrol', 7], ['patrol', 
 export const fullShells = (spec: ShipSpec): number => (spec.guns ?? []).reduce((a, g) => a + g.barrels * Math.round(FIRE_TIME / g.reload), 0);
 const shellPrice = (spec: ShipSpec): number => spec.guns?.[0]?.shellCost ?? 0;
 
-/** The navy's money and ships. It sends out nothing that it has not bought, and fires nothing it has not paid for. */
+/** The navy's money and ships. It lives on the duty that companies pay on cargo, set by the council, and on fines. It sends out nothing that it has not bought, and fires nothing it has not paid for. */
 export class Navy {
   money = START_MONEY;
   hulls: Hull[] = [];
@@ -146,7 +144,9 @@ export class Navy {
     for (const h of this.hulls) if (!this.fitOut(h)) return; // first things first
     // Losses are made good one ship at a time.
     if (this.orders.length) return;
-    const next = ESTABLISHMENT.find(([id, n]) => this.count(id) < n);
+    // The council decides how large a navy it wants. Ships it has already are kept.
+    const size = this.world.politics!.laws.navy;
+    const next = ESTABLISHMENT.find(([id, n]) => this.count(id) < (size === 2 ? n + 1 : size === 0 ? Math.floor(n * 0.7) : n));
     if (!next) return;
     const type = shipClass(next[0]);
     if (!this.pay(type.price)) return;

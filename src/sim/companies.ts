@@ -5,17 +5,18 @@ import { clamp } from './math';
 import { STORE_PRICE } from './ordnance';
 import type { Ship } from './ship';
 import type { StoreKind } from './shipSpec';
+import { YOU } from './politics';
 import { MAX_FLEET, moneyText, type Result } from './trade';
 import type { World } from './world';
 
 /** Where a company's money comes from and goes to. */
 export type Entry = 'cargo' | 'property' | 'dues' | 'crew' | 'fuel' | 'repairs' | 'duty' | 'robbery' | 'dividendsIn'
-  | 'ships' | 'building' | 'shares' | 'dividends';
+  | 'ships' | 'building' | 'shares' | 'dividends' | 'politics';
 /** Everyday business. The rest is buying, selling and sharing out what the business made. */
-const BUSINESS: readonly Entry[] = ['cargo', 'property', 'dues', 'crew', 'fuel', 'repairs', 'duty', 'robbery', 'dividendsIn'];
+const BUSINESS: readonly Entry[] = ['cargo', 'property', 'dues', 'crew', 'fuel', 'repairs', 'duty', 'robbery', 'dividendsIn', 'politics'];
 export type Books = Record<Entry, number>;
 const emptyBooks = (): Books => ({
-  cargo: 0, property: 0, dues: 0, crew: 0, fuel: 0, repairs: 0, duty: 0, robbery: 0, dividendsIn: 0, ships: 0, building: 0, shares: 0, dividends: 0,
+  cargo: 0, property: 0, dues: 0, crew: 0, fuel: 0, repairs: 0, duty: 0, robbery: 0, dividendsIn: 0, ships: 0, building: 0, shares: 0, dividends: 0, politics: 0,
 });
 
 export type Policy = 'ships' | 'property' | 'payout';
@@ -124,8 +125,6 @@ const MOST_INVESTED = 200;
 const PARCEL = 50;
 const AUCTION_TIME = 900;
 const REFOUND_AFTER = 900;
-/** What a company asks for property it did not mean to sell. */
-export const PREMIUM = 1.25;
 /** What sails with the most valuable ships. Others make do with a patrol ship. */
 const GUARDS: Record<string, string> = { giant: 'frigate', container: 'frigate', supertanker: 'corvette', gas: 'corvette' };
 const WORTH_GUARDING = 900_000;
@@ -148,10 +147,17 @@ export class Companies {
   constructor(private readonly world: World) {}
 
   save(): CompaniesState { return copy({ list: this.list, lots: this.lots, refoundAt: this.refoundAt }); }
-  restore(s: CompaniesState): void { const c = copy(s); this.list = c.list; this.lots = c.lots; this.refoundAt = c.refoundAt; }
+  restore(s: CompaniesState): void {
+    const c = copy(s);
+    // Older games have no politics in their books.
+    for (const x of c.list) for (const b of [x.books, x.mark, x.lastHour]) if (b) b.politics ??= 0;
+    this.list = c.list;
+    this.lots = c.lots;
+    this.refoundAt = c.refoundAt;
+  }
 
   find(name: string): Company | undefined { return this.list.find((c) => c.name === name); }
-  private news(message: string): void { this.world.report({ type: 'news', message, urgent: false }); }
+  private news(message: string): void { this.world.politics!.note(message, { tell: true }); }
 
   // ---- What a company has ------------------------------------------------------------
 
@@ -266,6 +272,7 @@ export class Companies {
     const before = c.mine;
     c.mine += n;
     c.push += (DEPTH * n) / SHARES;
+    this.world.politics!.bought(c, before);
     const gained = before < CONTROL_AT && c.mine >= CONTROL_AT ? ` You control ${c.name} now.`
       : before < VOTE_AT && c.mine >= VOTE_AT ? ' You have a vote on what it does.' : '';
     return ok(`Bought ${n} shares for ${moneyText(cost)}.${gained}`);
@@ -292,7 +299,7 @@ export class Companies {
   /** The part of the normal harbour dues the player pays there. */
   duesShare(portId: number): number {
     const c = this.find(this.world.estate!.harbourOwner(portId) ?? '');
-    return !c ? 0 : this.controls(c) ? 0 : c.mine >= DISCOUNT_AT ? 0.9 : 1;
+    return !c || this.controls(c) ? 0 : (c.mine >= DISCOUNT_AT ? 0.9 : 1) * this.world.politics!.dues(YOU, c.name);
   }
 
   // ---- Having a say -------------------------------------------------------------------------
@@ -380,6 +387,7 @@ export class Companies {
 
   private remove(c: Company): void {
     this.list.splice(this.list.indexOf(c), 1);
+    this.world.politics!.forget(c.name);
     this.refoundAt.push(this.world.time + REFOUND_AFTER);
   }
 
@@ -659,7 +667,8 @@ export class Companies {
       }
       let income = 0;
       let upkeep = 0;
-      for (const p of this.plants(c)) { income += PLANTS[p.kind].income; upkeep += PLANT_UPKEEP * PLANTS[p.kind].price; }
+      const boycott = world.politics!.plantShare(c.name);
+      for (const p of this.plants(c)) { income += PLANTS[p.kind].income * boycott; upkeep += PLANT_UPKEEP * PLANTS[p.kind].price; }
       for (const id of this.harbours(c)) income += world.estate!.harbourIncome(world.land!.ports[id]!);
       for (const s of this.ships(c)) upkeep += SHIP_UPKEEP * world.classOf(s).price;
       if (income) this.enter(c, 'property', (income * dt) / HOUR);
