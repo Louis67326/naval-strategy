@@ -80,7 +80,7 @@ export class FoamMap {
       const bow = ship.toWorld(vec(ship.spec.length * 0.47, 0, 0));
       const last = trail[trail.length - 1];
       if (last && Math.hypot(bow.x - last.x, bow.z - last.z) < TRAIL_SPACING) continue;
-      trail.push({ x: bow.x, z: bow.z, time, strength: Math.min(1, Math.abs(ship.speed) / 9) });
+      trail.push({ x: bow.x, z: bow.z, time, strength: ship.submerged ? 0 : Math.min(1, Math.abs(ship.speed) / 9) });
       if (trail.length >= TRAIL_POINTS) trail.shift();
     }
   }
@@ -125,7 +125,7 @@ export class FoamMap {
 
   private writeTrail(ship: Ship, time: number, quad: number): number {
     const bow = ship.toWorld(vec(ship.spec.length * 0.47, 0, 0));
-    const points = [...(this.trails.get(ship) ?? []), { x: bow.x, z: bow.z, time, strength: Math.min(1, Math.abs(ship.speed) / 9) }];
+    const points = [...(this.trails.get(ship) ?? []), { x: bow.x, z: bow.z, time, strength: ship.submerged ? 0 : Math.min(1, Math.abs(ship.speed) / 9) }];
     let previous: { lx: number; lz: number; rx: number; rz: number; s: number } | null = null;
     for (let i = 0; i < points.length; i++) {
       const p = points[i]!;

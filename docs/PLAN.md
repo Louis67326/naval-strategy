@@ -4,7 +4,7 @@ A modern naval strategy game for iPad Safari. You start with a cargo ship, buy g
 one port, sell them for more at another, and use the profit to build a bigger merchant
 fleet. Warships let you rob other companies' ships, if you can live with the consequences.
 
-**Status:** milestones 1 to 5 are built. Everything else here is a design, and its numbers are
+**Status:** milestones 1 to 6 are built. Everything else here is a design, and its numbers are
 starting values to tune by playing.
 
 ## 1. Principles
@@ -73,32 +73,63 @@ air drag. Later: several turrets, shell types (high explosive, armour piercing,
 anti-aircraft) and close-in guns that shoot at missiles.
 
 ### Missiles
-Launch on a bearing or a radar track, cruise low, then switch on a seeker. The defender
-has layers: long-range interceptor, close-in gun, decoys, jamming. Salvo size against
-interceptor count is the main decision. Missiles are costly, so firing them matters.
+Built. Range 1.2 to 9 km. A missile flies 10 m above the sea at 290 m/s, is kept up to date by
+the ship that fired it, and switches to its own seeker 4 km out. One hit cripples a ship with
+fire, wreckage and a hole at the waterline, but seldom sinks it. Each costs $80,000. The
+defender has layers, and the outcome depends on how many missiles come at once:
+
+| Defence | Works |
+|---|---|
+| Interceptors (frigate, destroyer) | By themselves, out to 6.5 km. Each has a 45% chance, one launch every 3.5 s |
+| Close-in gun (frigate, destroyer) | By itself, in the last 1.5 km, one missile at a time |
+| Foil | Dropped with the Decoys button. Each cloud gets one chance to fool each missile, best for small ships |
+
+In trials a frigate stopped nearly all of 2 missiles, but 8 at once got one or two through.
 
 ### Torpedoes
-Run at a set depth and speed on a limited battery. Wire-guided until the wire breaks, then
-homing. They explode under the keel: few hits, severe flooding. Countered by noisemakers,
-turning away and speed.
+Built. Range 0.35 to 5 km at 45 knots for four minutes. Steered by wire while the firing ship can
+still detect the target, then they home on noise within 1 km. They explode under the keel and
+flood two or three compartments: one usually sinks a coaster, two a frigate. Counters:
+
+- **Noise decoys**, which a torpedo circles until they run down.
+- **Running away** at speed, if it was fired from more than about 2.5 km.
+- **Being quiet:** it homes on the loudest ship, so slow ships are harder to find.
+
+They are also the only weapon that reaches a submarine under water. They do not tell friend from
+bystander among ships the firing side may attack.
 
 ### Radar
-Built:
 - Warships see an average ship at about 9 km and cargo ships at 5 km. Large ships show up
   further off, small ones less far. Rough seas shorten the range. Land blocks the view.
   These ranges are far shorter than real ones because the map is small.
 - All your ships share one picture. Other people's ships appear on the map where they were
   last seen, and fade away after four minutes out of sight.
 - A contact is "unknown" until one of your ships has been within 4 km.
-- Escorts and the navy are bound by the same rule: they chase only what they can see.
+- Escorts and the navy are bound by the same rule: they chase only what they can detect.
+- A warship's radar is heard by other warships at 13.5 km, with a rough position only. The map
+  draws a circle round such a contact. Weapons need a better position than that.
 
-Later, with missiles: passive receivers that hear a radar beyond its own range, and
-contacts with position errors.
+Radar jamming was planned and left out: foil, interceptors and the close-in gun are enough layers.
 
 ### Sonar
-- Passive: silent, gives a bearing only. Crossing bearings over time gives a position.
-- Active: gives range, but tells everyone where you are.
-- Own speed deafens it. A temperature layer hides submarines below it.
+- Warships always listen. How far depends on the noise of the other ship, its depth and your own
+  speed: above about 20 knots you hear nothing. What is heard has a position error that shrinks as
+  bearings taken over time cross.
+- Pinging finds quiet submarines within about 3.5 km with a good position, but any ship with
+  sonar hears the ping 9 km away.
+- A boundary between warm and cold water at 60 m hides what is on the other side of it.
+
+### Submarines
+Built. $3 million, 10 torpedoes, no gun. Under water, radar, shells and missiles cannot touch it.
+
+| Depth | Good for |
+|---|---|
+| Surface | Full use of radar, boarding, docking |
+| 15 m | Periscope: sees 4.5 km, hard to find |
+| 40 m | Deepest it can fire from |
+| 100 m | Below the boundary, hardest to hear, but blind |
+
+It is found by going fast, by pinging and by a ship that pings. Serious flooding forces it up.
 
 ### Damage and flooding
 - Each ship has 6 to 12 watertight compartments and systems inside them (engine, rudder,
@@ -173,13 +204,12 @@ Ships are bought at shipyards with money and delivered after a build time.
 | Freighter | 12,000 t | 16 kn | 400,000 |
 | Tanker | 25,000 t oil | 15 kn | 900,000 |
 | Container ship | 40,000 t | 22 kn | 2,500,000 |
-| Patrol ship | none | 26 kn | 500,000 |
+| Patrol ship | none | 26 kn | 300,000 |
 | Frigate | none | 29 kn | 1,800,000 |
 | Destroyer | none | 32 kn | 4,000,000 |
-| Submarine | none | 24 kn | 3,500,000 |
+| Submarine | none | 20 kn | 3,000,000 |
 
-The submarine arrives with the full combat milestone; the rest can be bought
-now. Running costs are fuel, later repairs and ammunition, all paid in money. Fuel never puts
+All of them can be bought now. Running costs are fuel, repairs and ammunition, all paid in money. Fuel never puts
 you in debt. A player who docks with almost no money, no cargo and no order gets a $20,000
 advance, so the game cannot be lost for good.
 
@@ -230,7 +260,8 @@ Sinking a merchant earns nothing: the cargo goes down with it.
 - **Escorts** of the victim, and any others close by, open fire on the ship that did it.
 - **From level 1 the navy sends ships**, more and larger at higher levels, to where you were
   last seen. They hunt only your warships that broke the law, never your traders, and do
-  not fire into harbours.
+  not fire into harbours. From level 3 they use missiles and torpedoes, and from level 4 a
+  submarine comes too. Their weapons pass your other ships by. They ping for your submarines.
 - The level falls by one every 25 minutes out of trouble, or at once by **paying a fine** in
   any port ($100,000 at level 1, rising to about $1.1 million at level 5).
 - Your other warships and escorts shoot back by themselves when the navy is near.
@@ -260,7 +291,7 @@ strategic map can be paused or sped up.
 | Area | Examples |
 |---|---|
 | Physics | Floats at design draft, rights itself after a knock, reaches rated speed, turning circle in range |
-| Combat | Solver hits still and moving targets; later flooding, radar horizon, interception odds |
+| Combat | Solver hits still and moving targets; each missile defence lowers the hits and a large salvo beats them; torpedoes can be outrun and decoyed; submarines are found only by sonar |
 | Economy | No profit within one port; buying raises price; money is conserved; no endless money route |
 | AI | Uses only detected contacts; two hours of traffic with no accidents; no attack without a crime |
 | Piracy | Robbing pays once; a taken ship can be sailed home and sold; sinking loses the cargo; the navy comes and goes |
@@ -277,7 +308,7 @@ Tests run on every push. Only a passing build is published.
 | **3. Damage** (built) | Compartments, flooding, fire, repair, sinking, more guns | Ships sink believably and can be saved |
 | **4. Fleet** (built) | Strategic map, several ships, automatic routes, escorts, time controls | A 10-ship fleet runs itself |
 | **5. Piracy** (built) | Other companies' ships, radar and contacts, raiding for profit, escorts, wanted level and navy | A merchant can be caught, robbed or taken and sold at a profit, and the navy answers |
-| **6. Full combat** | Missiles, torpedoes, sonar, submarines, countermeasures | Every weapon has a counter that works |
+| **6. Full combat** (built) | Missiles, torpedoes, sonar, submarines, countermeasures | Every weapon has a counter that works |
 | **7. Finish** | Sound, tutorial, balance, weather, offline play | A new player trades in the first five minutes without help |
 
 Trade comes second because it is the heart of the game and everything else is paid for by it.

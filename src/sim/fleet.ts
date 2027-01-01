@@ -225,6 +225,7 @@ export class Fleet {
 
   assignEscort(shipId: number, target: Protected): Result {
     const ship = this.world.ship(shipId);
+    if (ship.spec.submarine) return fail('Submarines hunt alone.');
     if (!ship.spec.guns) return fail(`${ship.name} is not a warship.`);
     if (ship.lost) return fail(`${ship.name} is sinking.`);
     let name: string;

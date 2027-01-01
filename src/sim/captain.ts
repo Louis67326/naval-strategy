@@ -1,7 +1,8 @@
 import { approach, bearingOf, clamp } from './math';
 import type { Point } from './navigation';
-import { inSight } from './sensors';
+import { PERISCOPE_DEPTH, detects, inSight } from './sensors';
 import type { Ship } from './ship';
+import { armed } from './shipSpec';
 import type { World } from './world';
 
 /** Further than this from where it should be, a ship plans a way round land. */
@@ -64,12 +65,39 @@ export class Captain {
       if (clear > room) { room = clear; best = h; }
     }
     this.world.steerTowards(ship, { x: ship.position.x + Math.sin(best) * 1000, z: ship.position.z - Math.cos(best) * 1000 }, this.world.avoidance(ship));
-    ship.throttleOrder = 0.85;
+    ship.throttleOrder = foe.submerged ? 0.55 : 0.85; // slow enough to go on hearing it
+  }
+
+  /** Submarine tactics: creep up under water, fire, then slip away deep while the torpedoes run. */
+  stalk(ship: Ship, foe: Ship): void {
+    const range = this.away(ship, foe.position);
+    const running = this.world.ordnance.items.some((m) => m.kind === 'torpedo' && m.ownerId === ship.id);
+    if (!running && range > 1800) {
+      ship.depthOrder = PERISCOPE_DEPTH;
+      this.travel(ship, foe.position);
+      ship.throttleOrder = Math.min(ship.throttleOrder, range > 4000 ? 1 : 0.5);
+      return;
+    }
+    ship.depthOrder = running ? 100 : PERISCOPE_DEPTH;
+    const far = { x: 2 * ship.position.x - foe.position.x, z: 2 * ship.position.z - foe.position.z };
+    if (this.world.land!.shoreDistance(far.x, far.z) > 400) { ship.course = null; this.world.steerTowards(ship, far, this.world.avoidance(ship)); } else this.travel(ship, foe.position);
+    ship.throttleOrder = 0.4;
+  }
+
+  /** Missiles from a distance, torpedoes closer in, no more than two of each at a time. */
+  launch(ship: Ship, foe: Ship | null, missiles: boolean): void {
+    if (!foe || !ship.stores) return;
+    const { ordnance } = this.world;
+    const range = this.away(ship, foe.position);
+    const running = (kind: string): number => ordnance.items.filter((m) => m.kind === kind && m.ownerId === ship.id).length;
+    if (missiles && range > 2000 && running('missile') < 2 && !ordnance.problem(ship, 'missiles', foe) && detects(this.world, ship, foe)) ordnance.launch(ship.id, 'missiles', foe.id);
+    // Lay off long shots: a ship that turns and runs can outlast a torpedo.
+    if (range < 2800 && running('torpedo') < 2 && !ordnance.problem(ship, 'torpedoes', foe) && detects(this.world, ship, foe)) ordnance.launch(ship.id, 'torpedoes', foe.id);
   }
 
   /** Can this ship fire on another now? Nobody shoots into a harbour. */
   canEngage(ship: Ship, foe: Ship): boolean {
-    return !foe.lost && this.away(ship, foe.position) < GUN_RANGE
+    return !foe.lost && !foe.submerged && this.away(ship, foe.position) < GUN_RANGE
       && !this.world.land!.harbourAt(foe.position.x, foe.position.z)
       && !this.world.land!.harbourAt(ship.position.x, ship.position.z)
       && inSight(this.world.land!, ship.position, foe.position);
@@ -82,7 +110,7 @@ export class Captain {
     const target = foe && this.canEngage(ship, foe) ? foe : null;
     if (!target) { if (arm.trigger) this.world.setTrigger(ship.id, false); return; }
     if (arm.aim?.kind !== 'ship' || arm.aim.shipId !== target.id) this.world.setAim(ship.id, { kind: 'ship', shipId: target.id });
-    this.world.setAimHeight(ship.id, target.spec.guns ? 'waterline' : 'deck');
+    this.world.setAimHeight(ship.id, armed(target.spec) ? 'waterline' : 'deck');
     this.world.setScatter(ship.id, scatter);
     this.world.setTrigger(ship.id, true);
   }

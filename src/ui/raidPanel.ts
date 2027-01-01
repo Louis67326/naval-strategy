@@ -1,5 +1,6 @@
 import { GOODS } from '../sim/market';
 import type { Ship } from '../sim/ship';
+import { armed } from '../sim/shipSpec';
 import { moneyText, type Result } from '../sim/trade';
 import { cargoValue } from '../sim/traffic';
 import type { World } from '../sim/world';
@@ -15,6 +16,8 @@ export interface RaidActions {
 export function describeShip(world: World, target: Ship): { title: string; facts: string[] } {
   const f = target.foreign!;
   const known = world.contacts!.list.get(target.id)?.identified ?? false;
+  const contact = world.contacts!.list.get(target.id);
+  if (!known && contact?.submerged) return { title: 'Submarine', facts: ['Under water. Only torpedoes can reach it.'] };
   if (!known) return { title: 'Unknown ship', facts: ['Get within 4 km to read its name.'] };
   const facts = [`${f.company}  ·  ${target.spec.name}`];
   if (f.role === 'merchant') {
@@ -45,7 +48,7 @@ export class RaidPanel {
     const aim = this.world.aim(ship.id);
     const id = ship.duty?.kind === 'raid' ? ship.duty.targetId : aim?.kind === 'ship' ? aim.shipId : -1;
     const target = this.world.ships.find((s) => s.id === id && s.foreign && !s.lost);
-    this.panel.hidden = hidden || !target || ship.lost || !ship.spec.guns;
+    this.panel.hidden = hidden || !target || ship.lost || !armed(ship.spec);
     if (this.panel.hidden) { this.shown = ''; return; }
     if (this.pressed) return;
     const next = this.card(ship, target!);
@@ -81,6 +84,7 @@ export class RaidPanel {
       const far = Math.hypot(ship.position.x - target.position.x, ship.position.z - target.position.z) > 3000;
       out.push(button(far ? 'Order it to stop (within 3 km)' : 'Order it to stop', () => piracy.demand(ship.id, target.id), false, far));
     }
+    if (ship.spec.submarine) return out;
     if (chasing && f.surrendered && !piracy.boardingProblem(ship.id, target.id)) return out;
     if (chasing) out.push(make('p', { class: 'say', text: f.surrendered ? 'Coming alongside by itself' : 'Chasing it by itself' }));
     else if (!f.surrendered || piracy.boardingProblem(ship.id, target.id)) {

@@ -1,6 +1,7 @@
 import { shipClass } from './catalog';
 import { GOODS, PORT_TRADE, goodIndex } from './market';
 import type { Ship } from './ship';
+import { armed } from './shipSpec';
 import type { Lot } from './trade';
 import type { World } from './world';
 
@@ -156,7 +157,7 @@ export class Traffic {
     if (f.surrendered) {
       ship.throttleOrder = Math.max(-0.4, Math.min(0, -0.3 * ship.speed));
       ship.rudderOrder = 0;
-      if (this.world.mine.some((s) => s.spec.guns && !s.lost
+      if (this.world.mine.some((s) => armed(s.spec) && !s.submerged && !s.lost
         && Math.hypot(s.position.x - ship.position.x, s.position.z - ship.position.z) < 4000)) f.nextAt = time + 90;
       if (time < f.nextAt) return;
       f.surrendered = false;
