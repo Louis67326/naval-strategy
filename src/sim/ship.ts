@@ -1,0 +1,199 @@
+import {
+  GRAVITY, SEA_DENSITY, add, approach, bearingOf, clamp, cross, dot, integrateQuat,
+  quatFromHeading, rotate, sub, unrotate, vec, type Quat, type Vec3,
+} from './math';
+import { halfBreadth, type ShipSpec } from './shipSpec';
+import type { WaveField } from './waves';
+
+/** Vertical slice of hull. `x`, `z` are relative to the centre of gravity. */
+interface Column { x: number; z: number; area: number }
+
+const STATIONS = 14;
+const ROWS = 4;
+/** Water dragged along vertically, as a fraction of ship mass. */
+const HEAVE_ADDED_MASS = 0.8;
+const HEAVE_DAMPING_RATIO = 0.35;
+const ROLL_DAMPING_RATIO = 0.1;
+/** Bilge keels: extra roll damping that grows with roll speed, per rad/s. */
+const BILGE_KEEL = 12;
+/** Sideways resistance per ship length travelled. */
+const SIDE_GRIP = 2.6;
+
+export class Ship {
+  /** World position of the centre of gravity. */
+  position: Vec3;
+  orientation: Quat;
+  velocity = vec();
+  /** World-space, rad/s. */
+  angularVelocity = vec();
+  prevPosition: Vec3;
+  prevOrientation: Quat;
+
+  /** Orders from the bridge. Throttle is the ordered fraction of top speed. */
+  throttleOrder = 0;
+  rudderOrder = 0;
+  /** What the machinery is doing now. */
+  throttle = 0;
+  rudder = 0;
+  hitsTaken = 0;
+  /** When set, the ship steers itself round these points. */
+  waypoints: { x: number; z: number }[] | null = null;
+  waypointIndex = 0;
+
+  readonly mass: number;
+  /** Centre of gravity in design space. */
+  readonly centreOfGravity: Vec3;
+  private readonly columns: Column[] = [];
+  private readonly inertia: Vec3;
+  private readonly heaveDampingPerArea: number;
+  private readonly rollDamping: number;
+
+  constructor(readonly id: number, readonly spec: ShipSpec, x: number, z: number, heading: number) {
+    const dx = spec.length / STATIONS;
+    let area = 0;
+    let moment = 0;
+    let secondMoment = 0;
+    for (let i = 0; i < STATIONS; i++) {
+      const cx = -spec.length / 2 + (i + 0.5) * dx;
+      const width = (2 * halfBreadth(spec, cx)) / ROWS;
+      for (let j = 0; j < ROWS; j++) {
+        const column = { x: cx, z: (j + 0.5 - ROWS / 2) * width, area: dx * width };
+        this.columns.push(column);
+        area += column.area;
+        moment += column.area * cx;
+        secondMoment += column.area * column.z ** 2;
+      }
+    }
+    // Put the weight directly above the centre of buoyancy so the ship floats level.
+    const cgX = moment / area;
+    for (const c of this.columns) c.x -= cgX;
+    this.centreOfGravity = vec(cgX, spec.kg - spec.draft, 0);
+
+    this.mass = SEA_DENSITY * area * spec.draft;
+    this.inertia = vec(
+      this.mass * (0.4 * spec.beam) ** 2,
+      this.mass * (0.27 * spec.length) ** 2,
+      this.mass * (0.33 * spec.length) ** 2,
+    );
+    const heaveMass = this.mass * (1 + HEAVE_ADDED_MASS);
+    const heaveStiffness = SEA_DENSITY * GRAVITY * area;
+    this.heaveDampingPerArea = (2 * HEAVE_DAMPING_RATIO * Math.sqrt(heaveStiffness * heaveMass)) / area;
+    const rollStiffness = this.mass * GRAVITY * this.metacentricHeight(secondMoment / (area * spec.draft));
+    this.rollDamping = 2 * ROLL_DAMPING_RATIO * Math.sqrt(rollStiffness * this.inertia.x);
+
+    this.position = vec(x, this.centreOfGravity.y, z);
+    this.orientation = quatFromHeading(heading);
+    this.prevPosition = this.position;
+    this.prevOrientation = this.orientation;
+  }
+
+  private metacentricHeight(bm: number): number {
+    const gm = this.spec.draft / 2 + bm - this.spec.kg;
+    if (gm <= 0) throw new Error(`${this.spec.name} is unstable: GM ${gm.toFixed(2)} m`);
+    return gm;
+  }
+
+  get forward(): Vec3 { return rotate(this.orientation, vec(1, 0, 0)); }
+  get heading(): number { const f = this.forward; return bearingOf(f.x, f.z); }
+  /** Speed through the water along the bow, m/s. */
+  get speed(): number {
+    const f = this.forward;
+    return (this.velocity.x * f.x + this.velocity.z * f.z) / Math.hypot(f.x, f.z);
+  }
+  /** Radians, positive when leaning to starboard. */
+  get roll(): number { return -Math.asin(clamp(rotate(this.orientation, vec(0, 0, 1)).y, -1, 1)); }
+  /** Radians, positive bow up. */
+  get pitch(): number { return Math.asin(clamp(this.forward.y, -1, 1)); }
+
+  toWorld(designPoint: Vec3): Vec3 {
+    return add(this.position, rotate(this.orientation, sub(designPoint, this.centreOfGravity)));
+  }
+  toDesign(worldPoint: Vec3): Vec3 {
+    return add(this.centreOfGravity, unrotate(this.orientation, sub(worldPoint, this.position)));
+  }
+  velocityAt(worldPoint: Vec3): Vec3 {
+    return add(this.velocity, cross(this.angularVelocity, sub(worldPoint, this.position)));
+  }
+
+  step(dt: number, waves: WaveField, time: number): void {
+    this.prevPosition = this.position;
+    this.prevOrientation = this.orientation;
+    const { spec, mass } = this;
+
+    this.throttle = approach(this.throttle, clamp(this.throttleOrder, -0.4, 1), dt / spec.engineLag);
+    this.rudder = approach(this.rudder, clamp(this.rudderOrder, -1, 1) * spec.maxRudder, spec.rudderRate * dt);
+
+    // Buoyancy: every column pushes up with the weight of the water it displaces.
+    let lift = 0;
+    let torque = vec();
+    const depth = spec.draft + spec.freeboard;
+    for (const c of this.columns) {
+      const bottom = rotate(this.orientation, vec(c.x, -spec.kg, c.z));
+      const water = waves.sample(this.position.x + bottom.x, this.position.z + bottom.z, time);
+      const wet = clamp(water.height - (this.position.y + bottom.y), 0, depth);
+      if (wet === 0) continue;
+      const buoyancy = SEA_DENSITY * GRAVITY * c.area * wet;
+      const centre = rotate(this.orientation, vec(c.x, -spec.kg + wet / 2, c.z));
+      torque = add(torque, cross(centre, vec(0, buoyancy, 0)));
+
+      // Heave and pitch damping act on the centreline; roll has its own, much weaker term.
+      const spine = rotate(this.orientation, vec(c.x, 0, 0));
+      const rise = this.velocity.y + cross(this.angularVelocity, spine).y;
+      const damping = this.heaveDampingPerArea * c.area * (water.verticalVelocity - rise);
+      torque = add(torque, cross(spine, vec(0, damping, 0)));
+      lift += buoyancy + damping;
+    }
+
+    // Horizontal motion in the ship's own axes.
+    const f = this.forward;
+    const n = 1 / Math.hypot(f.x, f.z);
+    const ahead = vec(f.x * n, 0, f.z * n);
+    const abeam = vec(-ahead.z, 0, ahead.x);
+    const u = dot(this.velocity, ahead);
+    const v = dot(this.velocity, abeam);
+    const surge = spec.acceleration
+      * (this.throttle * Math.abs(this.throttle) - (u * Math.abs(u)) / spec.maxSpeed ** 2);
+    const sway = (-v * SIDE_GRIP * (Math.abs(u) + 2 * Math.abs(v) + 0.5)) / spec.length;
+    // Side force acts on the underwater hull, below the centre of gravity: heels the ship.
+    const sideArm = vec(0, spec.draft / 2 - spec.kg, 0);
+    torque = add(torque, cross(sideArm, vec(abeam.x * sway * mass, 0, abeam.z * sway * mass)));
+
+    // Steering (first-order Nomoto). Propeller wash gives a little control at low speed.
+    const flow = u + 1.5 * Math.max(0, this.throttle);
+    const turnRate = -this.angularVelocity.y; // clockwise positive
+    const wanted = (spec.turnGain * this.rudder * flow) / spec.length;
+    const lag = (spec.turnLag * spec.length) / (Math.abs(flow) + 1.5);
+
+    const local = unrotate(this.orientation, torque);
+    const spin = unrotate(this.orientation, this.angularVelocity);
+    const angularAcceleration = rotate(this.orientation, vec(
+      (local.x - this.rollDamping * (1 + BILGE_KEEL * Math.abs(spin.x)) * spin.x) / this.inertia.x,
+      local.y / this.inertia.y - (wanted - turnRate) / lag,
+      local.z / this.inertia.z,
+    ));
+
+    this.velocity = vec(
+      this.velocity.x + (ahead.x * surge + abeam.x * sway) * dt,
+      this.velocity.y + ((lift - mass * GRAVITY) / (mass * (1 + HEAVE_ADDED_MASS))) * dt,
+      this.velocity.z + (ahead.z * surge + abeam.z * sway) * dt,
+    );
+    this.angularVelocity = add(this.angularVelocity, vec(
+      angularAcceleration.x * dt, angularAcceleration.y * dt, angularAcceleration.z * dt));
+    this.position = vec(
+      this.position.x + this.velocity.x * dt,
+      this.position.y + this.velocity.y * dt,
+      this.position.z + this.velocity.z * dt,
+    );
+    this.orientation = integrateQuat(this.orientation, this.angularVelocity, dt);
+  }
+
+  /** Instant change of momentum at a world point, horizontal only (used by collisions). */
+  applyImpulse(impulse: Vec3, at: Vec3): void {
+    this.velocity = vec(
+      this.velocity.x + impulse.x / this.mass, this.velocity.y, this.velocity.z + impulse.z / this.mass);
+    const spin = cross(sub(at, this.position), impulse).y / this.inertia.y;
+    this.angularVelocity = add(this.angularVelocity, vec(0, spin, 0));
+  }
+
+  get yawInertia(): number { return this.inertia.y; }
+}

@@ -1,0 +1,64 @@
+import { add, clamp, scale, sub, vec, type Vec3 } from './math';
+import type { Ship } from './ship';
+
+/** Ship seen from above as a rounded bar: a centreline segment with a radius. */
+function spine(ship: Ship): { a: Vec3; b: Vec3; radius: number } {
+  const radius = ship.spec.beam / 2;
+  const f = ship.forward;
+  const reach = ship.spec.length / 2 - radius;
+  const midships = ship.toWorld(vec()); // not the centre of gravity, which sits further aft
+  const c = vec(midships.x, 0, midships.z);
+  return { a: add(c, vec(-f.x * reach, 0, -f.z * reach)), b: add(c, vec(f.x * reach, 0, f.z * reach)), radius };
+}
+
+const along = (a: Vec3, b: Vec3, t: number): Vec3 => add(a, scale(sub(b, a), t));
+const flatDot = (a: Vec3, b: Vec3): number => a.x * b.x + a.z * b.z;
+
+function closestPoints(p: { a: Vec3; b: Vec3 }, q: { a: Vec3; b: Vec3 }): [Vec3, Vec3] {
+  const d1 = sub(p.b, p.a);
+  const d2 = sub(q.b, q.a);
+  const r = sub(p.a, q.a);
+  const a = flatDot(d1, d1);
+  const e = flatDot(d2, d2);
+  const b = flatDot(d1, d2);
+  const c = flatDot(d1, r);
+  const f = flatDot(d2, r);
+  const denom = a * e - b * b;
+  let s = denom > 1e-6 ? clamp((b * f - c * e) / denom, 0, 1) : 0.5;
+  const t = clamp((b * s + f) / e, 0, 1);
+  s = clamp((b * t - c) / a, 0, 1);
+  return [along(p.a, p.b, s), along(q.a, q.b, t)];
+}
+
+/** Push two overlapping ships apart and stop them closing. Returns true on contact. */
+export function collideShips(a: Ship, b: Ship): boolean {
+  const pa = spine(a);
+  const pb = spine(b);
+  const [ca, cb] = closestPoints(pa, pb);
+  const gap = sub(cb, ca);
+  const distance = Math.hypot(gap.x, gap.z);
+  const overlap = pa.radius + pb.radius - distance;
+  if (overlap <= 0) return false;
+
+  // Centrelines crossing gives no direction; fall back to the line between centres.
+  const axis = distance > 0.01 ? gap : sub(b.position, a.position);
+  const size = Math.hypot(axis.x, axis.z) || 1;
+  const normal = vec(axis.x / size, 0, axis.z / size);
+
+  const total = a.mass + b.mass;
+  a.position = sub(a.position, scale(normal, (overlap * b.mass) / total));
+  b.position = add(b.position, scale(normal, (overlap * a.mass) / total));
+
+  const contact = scale(add(ca, cb), 0.5);
+  const closing = flatDot(sub(a.velocityAt(contact), b.velocityAt(contact)), normal);
+  if (closing > 0) {
+    const lever = (s: Ship): number => {
+      const r = sub(contact, s.position);
+      return (r.z * normal.x - r.x * normal.z) ** 2 / s.yawInertia;
+    };
+    const impulse = (1.1 * closing) / (1 / a.mass + 1 / b.mass + lever(a) + lever(b));
+    a.applyImpulse(scale(normal, -impulse), contact);
+    b.applyImpulse(scale(normal, impulse), contact);
+  }
+  return true;
+}
