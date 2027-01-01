@@ -135,7 +135,11 @@ function start(): void {
       const port = world.land!.ports[event.portId]!;
       const ship = world.ship(event.shipId);
       warp = 1;
-      if (ship === controlled) { chart?.hide(); portPanel!.show(ship); }
+      if (ship === controlled) {
+        controls.sync(0, 0); // or the next touch of the rudder would repeat the old speed
+        chart?.hide();
+        portPanel!.show(ship);
+      }
       notify(`${ship.name} docked at ${port.name}.`);
       save();
     } else if (event.type === 'aground') {
