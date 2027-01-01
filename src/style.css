@@ -116,9 +116,9 @@ input[type='range'] { width: 100%; height: 40px; margin: 0; accent-color: var(--
 #chart-panel { top: max(14px, env(safe-area-inset-top)); bottom: max(20px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); width: min(1120px, calc(100% - 28px)); display: flex; flex-direction: column; gap: 12px; }
 #chart-panel header { flex-wrap: wrap; }
 .chart-body { display: flex; gap: 18px; flex: 1; min-height: 0; }
-.chart-body canvas { width: min(60%, calc(100dvh - 130px)); aspect-ratio: 1; border-radius: 8px; touch-action: none; flex: none; align-self: flex-start; }
+.chart-body canvas { width: min(60%, calc(100dvh - 130px - var(--guide, 0px))); aspect-ratio: 1; border-radius: 8px; touch-action: none; flex: none; align-self: flex-start; }
 .side { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
-.side .tabs button { flex: 1; padding: 0 6px; }
+.side .tabs button { flex: 1; padding: 0 4px; white-space: nowrap; }
 .details { flex: 1; display: flex; flex-direction: column; gap: 8px; font-variant-numeric: tabular-nums; }
 .details > * { flex: none; }
 .details button, .details select { width: 100%; }
@@ -176,3 +176,24 @@ select { font: inherit; color: var(--ink); background: #1d3341; border: 1px soli
 .fine { display: flex; flex-direction: column; gap: 6px; }
 .hostile { color: #ff9f80; }
 #status.danger { color: #ff9f80; font-weight: 700; font-size: 17px; }
+
+/* The guide: under the top bar at sea, and below the panels when one is open. */
+#weather { font-size: 13px; opacity: .9; }
+#weather:empty { display: none; }
+#guide { z-index: 4; left: 50%; transform: translateX(-50%); top: calc(max(16px, env(safe-area-inset-top)) + 62px); width: min(620px, calc(100% - 28px)); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 14px; border-color: var(--accent); }
+#guide p { flex: 1 1 300px; margin: 0; font-size: 16px; }
+body:has(#guide:not([hidden])) #toast { top: calc(max(16px, env(safe-area-inset-top)) + 140px); }
+body:has(#guide:not([hidden])):has(#port-panel:not([hidden]), #chart-panel:not([hidden])) #guide { top: auto; bottom: max(14px, env(safe-area-inset-bottom)); }
+body:has(#guide:not([hidden])) :is(#port-panel, #chart-panel) { bottom: calc(max(20px, env(safe-area-inset-bottom)) + 84px); }
+body:has(#guide:not([hidden])) { --guide: 64px; }
+body[data-guide='done']:has(#guide:not([hidden])) :is(#port-panel, #chart-panel) { bottom: calc(max(20px, env(safe-area-inset-bottom)) + 124px); }
+[data-guide='buy'] .deal .primary, [data-guide='sell'] .deal .primary, [data-guide='leave'] .leave, [data-guide='map'] #chart,
+[data-guide='send'] .details .primary, [data-guide='time'] #warp, [data-guide='open'] #port { animation: beckon .7s infinite alternate; }
+@keyframes beckon { to { box-shadow: 0 0 0 5px rgb(255 179 71 / 65%); } }
+@media (max-width: 1000px) {
+  #guide { top: calc(max(16px, env(safe-area-inset-top)) + 176px); }
+  body:has(#guide:not([hidden])) #toast { top: calc(max(16px, env(safe-area-inset-top)) + 254px); }
+  .side .tabs button { font-size: 14px; }
+}
+.details .stop p { margin: 0; font-size: 14px; }
+.building small { color: #ffd28a; }

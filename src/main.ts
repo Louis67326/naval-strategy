@@ -6,12 +6,14 @@ import {
   FREIGHTER_LOOP, SEA_STATES, TICK, createMilestoneOne, createTradingGame, loadGame, saveGame,
   type SimEvent, type World,
 } from './sim/world';
+import { Sound } from './audio/sound';
 import { View } from './render/view';
 import { Chart } from './ui/chart';
 import { Controls } from './ui/controls';
 import { DamagePanel } from './ui/damagePanel';
 import { byId } from './ui/dom';
 import { ArmsPanel } from './ui/armsPanel';
+import { Guide } from './ui/guide';
 import { Hud, PortLabels, ShipLabels, ThreatMarks } from './ui/hud';
 import { RaidPanel } from './ui/raidPanel';
 import { PortPanel } from './ui/portPanel';
@@ -30,7 +32,7 @@ window.addEventListener('hashchange', () => location.reload());
 /** A different sea full of ships every time. */
 const newSeed = (): number => 1 + Math.floor(Math.random() * 1e6);
 
-function openWorld(): { world: World; notice: string | null } {
+function openWorld(): { world: World; notice: string | null; fresh?: boolean } {
   if (practice) {
     const { world } = createMilestoneOne();
     world.addShip(SUBMARINE, -900, 700, 0.6);
@@ -46,7 +48,7 @@ function openWorld(): { world: World; notice: string | null } {
       return { world: createTradingGame(newSeed(), true), notice: 'Your saved game could not be read, so a new one was started.' };
     }
   }
-  return { world: createTradingGame(newSeed(), true), notice: 'Buy grain here, then sell it where the price is higher.' };
+  return { world: createTradingGame(newSeed(), true), notice: Guide.finished ? 'Buy grain here, then sell it where the price is higher.' : null, fresh: true };
 }
 /** Keep an unreadable save aside rather than writing over it. */
 function writeBroken(text: string): void {
@@ -54,9 +56,12 @@ function writeBroken(text: string): void {
 }
 
 function start(): void {
-  const { world, notice } = openWorld();
+  const { world, notice, fresh } = openWorld();
   const view = new View(byId<HTMLCanvasElement>('scene'), world);
   const hud = new Hud();
+  const sound = new Sound();
+  const guide = world.trade ? new Guide(world) : null;
+  if (Guide.going || (fresh && !Guide.finished)) guide?.start();
   const labels = new PortLabels(world);
   const shipLabels = world.trade ? new ShipLabels(world) : null;
   const marks = new ThreatMarks(world);
@@ -85,7 +90,7 @@ function start(): void {
     ordered: (ship) => { if (ship === controlled) controls.sync(controlled.throttleOrder, 0); },
   }) : null;
   const portPanel = world.trade ? new PortPanel(world, () => { save(); }, () => openChart(),
-    () => { const next = nextShip(); if (next) sail(next); }) : null;
+    () => { const next = nextShip(); if (next) sail(next); }, () => sound.coins()) : null;
   const notify = (message: string): void => {
     if (portPanel?.open) portPanel.say(message); else if (chart?.open) chart.say(message); else hud.toast(message);
   };
@@ -176,6 +181,11 @@ function start(): void {
     portPanel?.show(controlled);
   });
   tap('menu', () => { byId('menu-panel').hidden = !byId('menu-panel').hidden; });
+  const soundText = (): void => { byId('sound').textContent = `Sound: ${sound.on ? 'on' : 'off'}`; };
+  soundText();
+  tap('sound', () => { sound.toggle(); soundText(); });
+  tap('weather-mode', () => { world.weather!.setChanging(!world.weather!.changing); save(); });
+  tap('show-guide', () => { byId('menu-panel').hidden = true; guide!.start(); });
   tap('mode', () => { save(); location.hash = practice ? '' : '#practice'; });
   tap('export', () => downloadSave(saveGame(world)));
   tap('import', () => void pickSaveFile().then((text) => {
@@ -309,6 +319,9 @@ function start(): void {
     }
     const events = world.drainEvents();
     events.forEach(report);
+    const ears = view.camera.position;
+    for (const e of events) sound.handle(e, ears, (id) => world.ships.some((s) => s.id === id && !s.foreign));
+    sound.update(world, controlled, 1 / (1 + Math.max(0, ears.distanceTo(new Vector3(controlled.position.x, 0, controlled.position.z)) - 150) / 300), paused);
     if (controlled.destination !== null || onDuty(controlled)) controls.sync(controlled.throttleOrder, 0);
 
     const aim = world.aim(controlled.id);
@@ -325,12 +338,18 @@ function start(): void {
     if (refreshed) {
       arms.refresh(controlled);
       raidPanel?.refresh(controlled, chart!.open || portPanel!.open || damagePanel.open);
+      if (guide && chart) chart.hint = guide.refresh(controlled, { port: portPanel!.open, map: chart.open, chosen: chart.chosen, warp });
       damagePanel.refresh(); chart?.refresh(); portPanel?.refresh();
     }
     if (now - lastSave > SAVE_EVERY_MS) { lastSave = now; save(); }
   };
   requestAnimationFrame(frame);
   if (import.meta.env.DEV) Object.assign(window, { game: { world, view } });
+}
+
+// Keeps a copy of the game on the device, so that it starts without a connection.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => { /* plays online only */ }); });
 }
 
 try {

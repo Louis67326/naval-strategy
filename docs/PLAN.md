@@ -4,8 +4,8 @@ A modern naval strategy game for iPad Safari. You start with a cargo ship, buy g
 one port, sell them for more at another, and use the profit to build a bigger merchant
 fleet. Warships let you rob other companies' ships, if you can live with the consequences.
 
-**Status:** milestones 1 to 6 are built. Everything else here is a design, and its numbers are
-starting values to tune by playing.
+**Status:** all seven milestones are built. Passages marked "Later" are ideas, and all numbers can
+still be tuned by playing.
 
 ## 1. Principles
 
@@ -24,6 +24,8 @@ starting values to tune by playing.
 src/sim/      Rules and physics. Plain TypeScript: no Three.js, no browser APIs.
 src/render/   Three.js. Reads simulation state, never changes it.
 src/ui/       Touch input and HUD. Sends commands to the simulation.
+src/audio/    Sounds, all made in code. Listens to the simulation's events.
+src/offline/  Service worker that stores the game for playing without a connection.
 src/main.ts   Fixed-step loop that connects them.
 tests/        Vitest. Runs the simulation with no browser.
 ```
@@ -60,6 +62,11 @@ is animated.
 **Movement.** Thrust against quadratic drag gives top speed and stopping distance. The
 rudder uses the Nomoto steering model: weak at low speed, slow to start and stop a turn.
 Water pushes the hull sideways in a turn, which slows it and heels it outward.
+
+**Weather.** Fine, cloudy, rain, fog and storm follow each other at random, each lasting a while.
+It is the same everywhere on the map. It changes the waves gradually, and fog and rain shorten
+the range at which lookouts and periscopes see; radar sees through fog. It can be set to always
+fine in the menu.
 
 **Later:** weather that changes by region, currents, shallow water and grounding, harbour
 tugs, and a cargo load that changes draft and handling.
@@ -162,7 +169,7 @@ It is found by going fast, by pinging and by a ship that pings. Serious flooding
 You own the cargo you carry. If the ship sinks, the cargo and the money in it are gone.
 
 ### Ports
-Eight ports on six islands, on a map about 20 km across. The first idea of 60 km made every
+Eight ports on eight islands at the start, on a map about 20 km across. The first idea of 60 km made every
 trip over an hour; now a coaster's trip is about 20 minutes, or under 2 at 15x time. Each
 port has goods it produces (cheap), goods it consumes (dear) and a berth size limit; three
 have shipyards. Docking means being inside the ring of buoys below 3 knots. Ships in harbour
@@ -213,6 +220,25 @@ All of them can be bought now. Running costs are fuel, repairs and ammunition, a
 you in debt. A player who docks with almost no money, no cargo and no order gets a $20,000
 advance, so the game cannot be lost for good.
 
+### Property
+Everything on the map can be owned. It is bought, built and sold on the Property tab of the fleet
+map. Property earns money by itself, and selling it returns 60%.
+
+| Property | Buy or build | What it does |
+|---|---|---|
+| Farm, mine, steelworks, car works, machine works, electronics factory | $0.3 to 1.5 million | Income, and more of its goods in that port |
+| Oil field | $1.2 million | Income, and **fuel is free** for your whole fleet |
+| Munitions factory | $1.5 million | Income, and **shells, missiles, torpedoes and decoys are free** |
+| Shipyard | $2.5 million | Ships there cost 20% less and repairs are free |
+| Harbour | $1.2 to 3 million | Income from its trade, and dues from every visiting ship |
+| Island | $0.5 to 4 million, or $1.5 million to raise a new one | Rent. Building on it costs a quarter less. Only its owner may add harbours |
+
+- One oil field or one munitions factory anywhere is enough. Without one, the normal price is paid.
+- Factories take 5 minutes to build, harbours and new islands 10. New harbours and islands are
+  placed by tapping the map, and the game says why a spot will not do.
+- Up to 16 harbours and 12 islands. Most property pays for itself in about five hours, slower than
+  ships do, so it is for players who already have a fleet.
+
 ## 6. Cargo routes
 
 Built in milestone 2: pick a port on the chart and the ship finds its own way round the land,
@@ -258,10 +284,18 @@ Sinking a merchant earns nothing: the cargo goes down with it.
 ### Consequences
 - Every threat, hit, robbery and sinking raises a **wanted level** from 0 to 5.
 - **Escorts** of the victim, and any others close by, open fire on the ship that did it.
-- **From level 1 the navy sends ships**, more and larger at higher levels, to where you were
+- **From level 1 the navy sends ships**, more and larger at higher levels as far as it has them, to where you were
   last seen. They hunt only your warships that broke the law, never your traders, and do
   not fire into harbours. From level 3 they use missiles and torpedoes, and from level 4 a
   submarine comes too. Their weapons pass your other ships by. They ping for your submarines.
+- **The navy has a budget.** It owns real ships: at the start 2 patrol ships, 2 frigates, a
+  destroyer and a submarine. Its only income is a 10% duty on the cargo that merchants land, and
+  your fines. From that it pays for new ships, which take time to build, and for repairs, fuel,
+  shells, missiles and torpedoes. What you sink is gone until it can pay for another, and a navy
+  ship out of ammunition goes home. Robbing merchants also cuts its income. The Ships tab shows
+  what it has left.
+- Shells, missiles and torpedoes of other people's ships can only ever hit your ships that broke
+  the law. Stray ones do no harm to the rest.
 - The level falls by one every 25 minutes out of trouble, or at once by **paying a fine** in
   any port ($100,000 at level 1, rising to about $1.1 million at level 5).
 - Your other warships and escorts shoot back by themselves when the navy is near.
@@ -282,9 +316,18 @@ Sinking a merchant earns nothing: the cargo goes down with it.
 | Speed / rudder | Sliders under the left thumb |
 | Fire | Hold button under the right thumb |
 | Fleet map | Fleet map button; tap a ship, then a port. Routes are made by tapping ports in order |
+| Property | Fleet map, Property tab; tap a port or island |
 
 Buttons are at least 44 pt and clear of the iPad's rounded corners and home bar. The
 strategic map can be paused or sped up.
+
+**Guide.** A new player gets one short instruction at a time, with the button to press
+highlighted, until the first cargo is sold. It can be skipped, and restarted from the menu.
+
+**Sound.** Engine, sea, rain, guns, explosions, warnings and money. Safari allows sound only after
+the first tap. It can be switched off in the menu.
+
+**Offline.** After one visit with a connection, the game starts and runs without one.
 
 ## 9. Testing
 
@@ -295,6 +338,8 @@ strategic map can be paused or sped up.
 | Economy | No profit within one port; buying raises price; money is conserved; no endless money route |
 | AI | Uses only detected contacts; two hours of traffic with no accidents; no attack without a crime |
 | Piracy | Robbing pays once; a taken ship can be sailed home and sold; sinking loses the cargo; the navy comes and goes |
+| Property and navy | Free supplies only with the right property; building costs and takes time; the navy never has more ships or ammunition than it paid for |
+| Guide | Following it gives a first profit within five minutes |
 | Whole game | Same seed gives the same state; save then load changes nothing |
 
 Tests run on every push. Only a passing build is published.
@@ -309,7 +354,7 @@ Tests run on every push. Only a passing build is published.
 | **4. Fleet** (built) | Strategic map, several ships, automatic routes, escorts, time controls | A 10-ship fleet runs itself |
 | **5. Piracy** (built) | Other companies' ships, radar and contacts, raiding for profit, escorts, wanted level and navy | A merchant can be caught, robbed or taken and sold at a profit, and the navy answers |
 | **6. Full combat** (built) | Missiles, torpedoes, sonar, submarines, countermeasures | Every weapon has a counter that works |
-| **7. Finish** | Sound, tutorial, balance, weather, offline play | A new player trades in the first five minutes without help |
+| **7. Finish** (built) | Sound, tutorial, balance, weather, offline play | A new player trades in the first five minutes without help |
 
 Trade comes second because it is the heart of the game and everything else is paid for by it.
 

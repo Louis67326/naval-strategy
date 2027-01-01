@@ -1,17 +1,18 @@
+import { PORT_TRADE, type GoodId } from './market';
 import { clamp, vec, type Vec3 } from './math';
 
 /** Terrain, coastline and harbours. Heights in metres, sea level 0, deterministic. */
-interface Island { x: number; z: number; rx: number; rz: number; peak: number; twist: number }
+export interface Island { name: string; x: number; z: number; rx: number; rz: number; peak: number; twist: number }
 
-const ISLANDS: Island[] = [
-  { x: -8000, z: -800, rx: 2700, rz: 5000, peak: 420, twist: 0.4 },
-  { x: 6000, z: -6000, rx: 2500, rz: 1800, peak: 260, twist: 2.1 },
-  { x: 300, z: 400, rx: 1300, rz: 1000, peak: 150, twist: 3.7 },
-  { x: 6800, z: 4600, rx: 2000, rz: 2700, peak: 330, twist: 5.2 },
-  { x: -900, z: -7800, rx: 1900, rz: 1200, peak: 210, twist: 1.3 },
-  { x: -1300, z: 7600, rx: 2200, rz: 1300, peak: 190, twist: 4.4 },
-  { x: 3400, z: -1500, rx: 420, rz: 560, peak: 70, twist: 0.9 },
-  { x: -3600, z: 3700, rx: 520, rz: 380, peak: 60, twist: 2.8 },
+export const ISLANDS: Island[] = [
+  { name: 'Calder Island', x: -8000, z: -800, rx: 2700, rz: 5000, peak: 420, twist: 0.4 },
+  { name: 'Reach Island', x: 6000, z: -6000, rx: 2500, rz: 1800, peak: 260, twist: 2.1 },
+  { name: 'Midway', x: 300, z: 400, rx: 1300, rz: 1000, peak: 150, twist: 3.7 },
+  { name: 'Sable Island', x: 6800, z: 4600, rx: 2000, rz: 2700, peak: 330, twist: 5.2 },
+  { name: 'Skerry', x: -900, z: -7800, rx: 1900, rz: 1200, peak: 210, twist: 1.3 },
+  { name: 'Tarn Island', x: -1300, z: 7600, rx: 2200, rz: 1300, peak: 190, twist: 4.4 },
+  { name: 'Gull Rock', x: 3400, z: -1500, rx: 420, rz: 560, peak: 70, twist: 0.9 },
+  { name: 'Seal Rock', x: -3600, z: 3700, rx: 520, rz: 380, peak: 60, twist: 2.8 },
 ];
 
 export interface PortDefinition {
@@ -21,12 +22,17 @@ export interface PortDefinition {
   shipyard: boolean;
   /** Longest ship the berth takes. */
   maxLength: number;
+  /** Goods this port makes (twice for two factories) and goods it is short of. */
+  makes: GoodId[];
+  needs: GoodId[];
 }
+/** Islands and harbours that have been built since the start of the game. */
+export interface LandState { islands: Island[]; ports: PortDefinition[] }
 
 const DEG = Math.PI / 180;
 
 /** Order matters: markets and saved games refer to ports by position in this list. */
-export const PORT_DEFINITIONS: PortDefinition[] = [
+export const PORT_DEFINITIONS: Omit<PortDefinition, 'makes' | 'needs'>[] = [
   { name: 'Westhaven', island: 0, angle: -32 * DEG, shipyard: true, maxLength: 400 },
   { name: 'Port Calder', island: 0, angle: 30 * DEG, shipyard: false, maxLength: 400 },
   { name: 'Skerry Point', island: 4, angle: 75 * DEG, shipyard: false, maxLength: 120 },
@@ -83,44 +89,68 @@ function inland(i: Island, x: number, z: number): number {
 }
 
 export class Land {
-  readonly islands: readonly Island[] = ISLANDS;
-  readonly ports: Port[];
+  readonly islands: Island[] = [...ISLANDS];
+  readonly ports: Port[] = [];
 
-  constructor() {
-    this.ports = PORT_DEFINITIONS.map((definition, id) => {
-      const island = ISLANDS[definition.island]!;
-      const dx = Math.cos(definition.angle);
-      const dz = Math.sin(definition.angle);
-      let near = 0;
-      let far = 2 * Math.max(island.rx, island.rz);
-      for (let i = 0; i < 40; i++) {
-        const mid = (near + far) / 2;
-        if (inland(island, island.x + dx * mid, island.z + dz * mid) > 0) near = mid; else far = mid;
-      }
-      const quay = { x: island.x + dx * near, z: island.z + dz * near };
-      const gx = this.shoreDistance(quay.x + 20, quay.z) - this.shoreDistance(quay.x - 20, quay.z);
-      const gz = this.shoreDistance(quay.x, quay.z + 20) - this.shoreDistance(quay.x, quay.z - 20);
-      const size = Math.hypot(gx, gz);
-      const seaward = { x: gx / size, z: gz / size };
-      return {
-        ...definition, id, quay, seaward,
-        centre: { x: quay.x + seaward.x * HARBOUR_OFFSET, z: quay.z + seaward.z * HARBOUR_OFFSET },
-      };
+  constructor(built?: LandState) {
+    PORT_DEFINITIONS.forEach((definition, id) => {
+      const trade = PORT_TRADE[id]!;
+      this.addPort({ ...definition, makes: [...trade.makes], needs: [...trade.needs] });
     });
+    for (const island of built?.islands ?? []) this.addIsland(island);
+    for (const port of built?.ports ?? []) this.addPort(port);
+  }
+
+  /** What has been added to the map, to go in a saved game. */
+  save(): LandState {
+    return {
+      islands: this.islands.slice(ISLANDS.length).map((i) => ({ ...i })),
+      ports: this.ports.slice(PORT_DEFINITIONS.length).map(({ name, island, angle, shipyard, maxLength, makes, needs }) =>
+        ({ name, island, angle, shipyard, maxLength, makes: [...makes], needs: [...needs] })),
+    };
+  }
+
+  addIsland(island: Island): number { return this.islands.push({ ...island }) - 1; }
+  addPort(definition: PortDefinition): Port {
+    const port = this.survey(definition);
+    this.ports.push(port);
+    return port;
+  }
+
+  /** Where a harbour would lie if it were built here. */
+  survey(definition: PortDefinition): Port {
+    const island = this.islands[definition.island]!;
+    const dx = Math.cos(definition.angle);
+    const dz = Math.sin(definition.angle);
+    let near = 0;
+    let far = 2 * Math.max(island.rx, island.rz);
+    for (let i = 0; i < 40; i++) {
+      const mid = (near + far) / 2;
+      if (inland(island, island.x + dx * mid, island.z + dz * mid) > 0) near = mid; else far = mid;
+    }
+    const quay = { x: island.x + dx * near, z: island.z + dz * near };
+    const gx = this.shoreDistance(quay.x + 20, quay.z) - this.shoreDistance(quay.x - 20, quay.z);
+    const gz = this.shoreDistance(quay.x, quay.z + 20) - this.shoreDistance(quay.x, quay.z - 20);
+    const size = Math.hypot(gx, gz);
+    const seaward = { x: gx / size, z: gz / size };
+    return {
+      ...definition, id: this.ports.length, quay, seaward,
+      centre: { x: quay.x + seaward.x * HARBOUR_OFFSET, z: quay.z + seaward.z * HARBOUR_OFFSET },
+    };
   }
 
   /** Approximate distance to the nearest coast: positive at sea, negative ashore. */
   shoreDistance(x: number, z: number): number {
     let best = Infinity;
-    for (const i of ISLANDS) best = Math.min(best, -inland(i, x, z));
+    for (const i of this.islands) best = Math.min(best, -inland(i, x, z));
     return best;
   }
 
   /** Ground height; the sea bed is negative. */
   height(x: number, z: number): number {
     let s = -Infinity;
-    let owner = ISLANDS[0]!;
-    for (const i of ISLANDS) {
+    let owner = this.islands[0]!;
+    for (const i of this.islands) {
       const d = inland(i, x, z);
       if (d > s) { s = d; owner = i; }
     }

@@ -1,5 +1,5 @@
 import { shipClass } from './catalog';
-import { GOODS, PORT_TRADE, goodIndex } from './market';
+import { GOODS, goodIndex } from './market';
 import type { Ship } from './ship';
 import { armed } from './shipSpec';
 import type { Lot } from './trade';
@@ -26,6 +26,8 @@ export interface Foreign {
   prey: number | null;
   /** Leaving for good at the next port. */
   retiring: boolean;
+  /** Shells left in the magazines. Only the navy counts them. */
+  shells?: number;
 }
 
 export interface TrafficState { enabled: boolean; nextAt: number }
@@ -85,7 +87,7 @@ export class Traffic {
     const { world } = this;
     const type = shipClass(this.pick(CLASSES));
     const ports = world.land!.ports.filter((p) => p.maxLength >= type.spec.length
-      && PORT_TRADE[p.id]!.makes.some((g) => !type.refuses.includes(g)));
+      && p.makes.some((g) => !type.refuses.includes(g)));
     const port = this.pick(ports);
     const ship = world.berthNew(type.spec, port.id);
     const taken = world.ships.map((s) => s.name);
@@ -111,12 +113,12 @@ export class Traffic {
     const type = world.classOf(ship);
     const from = ship.dockedAt!;
     const options = world.land!.ports.filter((p) => p.id !== from && p.maxLength >= ship.spec.length);
-    const makes = PORT_TRADE[from]!.makes.filter((g) => !type.refuses.includes(g));
-    const wanted = options.filter((p) => PORT_TRADE[p.id]!.needs.some((g) => makes.includes(g)));
+    const makes = world.land!.ports[from]!.makes.filter((g) => !type.refuses.includes(g));
+    const wanted = options.filter((p) => p.needs.some((g) => makes.includes(g)));
     // With nothing to load here, go to where there is.
-    const source = options.filter((p) => PORT_TRADE[p.id]!.makes.some((g) => !type.refuses.includes(g)));
+    const source = options.filter((p) => p.makes.some((g) => !type.refuses.includes(g)));
     const to = this.pick(wanted.length ? wanted : makes.length || !source.length ? options : source);
-    const needs = PORT_TRADE[to.id]!.needs;
+    const needs = to.needs;
     let space = type.capacity;
     const f = ship.foreign!;
     f.cargo = [];
@@ -171,6 +173,8 @@ export class Traffic {
       return;
     }
     if (f.bound === ship.dockedAt) { // just arrived
+      this.world.navy!.tax(f.cargo);
+      this.world.estate!.dues(ship);
       f.cargo = [];
       f.bound = null;
       f.fear = 0;
@@ -186,7 +190,11 @@ export class Traffic {
 
   /** Sail to the nearest port and leave the game there. */
   private retire(ship: Ship): void {
-    if (ship.dockedAt !== null) { this.world.removeShip(ship); return; }
+    if (ship.dockedAt !== null) {
+      if (ship.foreign!.role === 'navy') this.world.navy!.takeIn(ship);
+      this.world.removeShip(ship);
+      return;
+    }
     if (ship.destination !== null) return;
     const ports = this.world.land!.ports.filter((p) => p.maxLength >= ship.spec.length);
     const away = (p: { centre: { x: number; z: number } }): number => Math.hypot(p.centre.x - ship.position.x, p.centre.z - ship.position.z);

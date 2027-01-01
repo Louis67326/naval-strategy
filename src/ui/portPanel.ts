@@ -31,6 +31,7 @@ export class PortPanel {
     private readonly onDeal: () => void,
     private readonly onLeave: () => void,
     private readonly onSold: () => void,
+    private readonly onMoney: () => void,
   ) {
     // Replacing a button under a finger would lose the tap.
     this.panel.addEventListener('pointerdown', () => { this.touching = true; });
@@ -72,11 +73,12 @@ export class PortPanel {
     if (port === null) return '';
     const minute = (t: number): number => Math.round(t / 60);
     return JSON.stringify([
-      SHIP_CLASSES.map((c) => c.price <= trade.money), Math.round((50 * this.limit()) / (this.world.classOf(this.ship!).capacity || 1)),
+      Math.round((50 * this.limit()) / (this.world.classOf(this.ship!).capacity || 1)),
       trade.orders.map((o) => minute(o.readyAt - this.world.time)),
+      SHIP_CLASSES.map((c) => this.world.estate!.shipPrice(c.price, port) <= trade.money),
       this.world.piracy!.wanted > 0, this.tab === 'law' && [this.world.piracy!.fine, this.world.piracy!.fine <= trade.money],
       this.tab === 'yard' && this.world.salePrice(this.ship!.id),
-      this.ship!.damage.damaged, this.world.ordnance.rearmCost(this.ship!.id), this.tab === 'repair' && [this.world.repairCost(this.ship!.id), this.world.repairCost(this.ship!.id) <= trade.money],
+      this.ship!.damage.damaged, this.world.ordnance.rearmCost(this.ship!.id), this.world.estate!.income, this.tab === 'repair' && [this.world.repairCost(this.ship!.id), this.world.repairCost(this.ship!.id) <= trade.money],
       this.tab === 'market' && trade.markets[port]!.stock.map((_, i) => perTonne(trade.markets[port]!.quote(i).buy)),
       this.tab === 'market' && trade.reports.map((r) => minute(this.world.time - r.time)),
     ]);
@@ -201,6 +203,7 @@ export class PortPanel {
         : this.world.sellGoods(ship.id, this.good, this.amount);
       this.result = result.message;
       this.onDeal();
+      if (result.ok) this.onMoney();
       if (result.ok && !buying) {
         // Move on to the next lot to sell, or to buying.
         const next = trade.hold(ship.id)[0];
@@ -214,7 +217,7 @@ export class PortPanel {
     return [list, make('div', { class: 'deal' },
       make('div', { class: 'line' }, make('strong', { text: g.name }), sides),
       slider, note,
-      make('div', { class: 'line' }, go, make('button', { text: 'Choose destination', on: () => { this.hide(); this.onLeave(); } })))];
+      make('div', { class: 'line' }, go, make('button', { class: 'leave', text: 'Choose destination', on: () => { this.hide(); this.onLeave(); } })))];
   }
 
   private law(): HTMLElement {
@@ -222,18 +225,19 @@ export class PortPanel {
     const { fine } = piracy;
     return make('div', { class: 'scroll yard' }, make('div', { class: 'ship' },
       make('div', {}, make('strong', { text: 'Clear your name' }),
-        make('p', { text: 'Pay the fine and the navy goes home. Or stay out of sight: it forgets a little every minute.' })),
+        make('p', { text: 'Pay the fine and the navy goes home. Or stay out of sight: it forgets a little every minute.' }),
+        make('small', { text: `The navy has ${this.world.navy!.strength}. It can only send ships it has paid for, and your fine helps to pay for more.` })),
       make('button', { class: 'primary', disabled: fine > this.world.trade!.money, text: `Pay ${moneyText(fine)}`,
         on: () => { this.result = piracy.payFine().message; this.onDeal(); this.draw(); } })));
   }
 
   private arms(ship: Ship): HTMLElement {
-    const cost = this.world.ordnance.rearmCost(ship.id);
+    const cost = this.world.rearmCost(ship.id);
     const full = ship.spec.stores!;
     const facts = (Object.keys(full) as StoreKind[]).filter((k) => full[k]).map((k) => `${STORE_NAME[k]} ${ship.stores![k]} of ${full[k]}`);
     return make('div', { class: 'scroll yard' }, make('div', { class: 'ship' },
       make('div', {}, make('strong', { text: `Load ${ship.name}` }), make('p', { text: facts.join('  ·  ') })),
-      make('button', { class: 'primary', disabled: cost > this.world.trade!.money, text: `Fill up for ${moneyText(cost)}`,
+      make('button', { class: 'primary', disabled: cost > this.world.trade!.money, text: cost ? `Fill up for ${moneyText(cost)}` : 'Fill up for free',
         on: () => { this.result = this.world.rearm(ship.id).message; this.onDeal(); this.draw(); } })));
   }
 
@@ -246,7 +250,7 @@ export class PortPanel {
     return make('div', { class: 'scroll yard' }, make('div', { class: 'ship' },
       make('div', {}, make('strong', { text: `Repair ${ship.name}` }), make('p', { text: facts.join('  ·  ') || 'Minor damage' }),
         make('small', { text: 'Harbour crews pump the ship out and close holes free of charge.' })),
-      make('button', { class: 'primary', disabled: cost > this.world.trade!.money, text: `Repair for ${moneyText(cost)}`,
+      make('button', { class: 'primary', disabled: cost > this.world.trade!.money, text: cost ? `Repair for ${moneyText(cost)}` : 'Repair for free',
         on: () => { this.result = this.world.repair(ship.id).message; this.onDeal(); this.draw(); } })));
   }
 
@@ -270,13 +274,14 @@ export class PortPanel {
           if (result.ok) { this.hide(); this.onSold(); } else { this.result = result.message; this.draw(); }
         } })));
     for (const c of SHIP_CLASSES) {
-      const short = c.price - trade.money;
+      const cost = this.world.estate!.shipPrice(c.price, portId);
+      const short = cost - trade.money;
       const facts = [c.capacity ? tonnes(c.capacity) : 'No cargo', `${Math.round(c.spec.maxSpeed / KNOT)} kn`,
         `${c.spec.length} m`, `fuel ${moneyText(c.fuel)}/km`, `${Math.ceil(c.buildTime / 60)} min to build`].join('  ·  ');
       list.append(make('div', { class: 'ship' },
         make('div', {}, make('strong', { text: c.spec.name }), make('p', { text: c.summary }), make('small', { text: facts })),
         make('button', { class: 'primary', disabled: short > 0 || c.spec.length > trade.port(portId).maxLength,
-          text: short > 0 ? `${moneyText(c.price)}` : `Buy for ${moneyText(c.price)}`,
+          text: short > 0 ? moneyText(cost) : `Buy for ${moneyText(cost)}`,
           on: () => {
             this.result = this.world.orderShip(ship.id, c.id).message;
             this.onDeal();

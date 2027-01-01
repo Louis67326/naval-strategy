@@ -6,7 +6,7 @@ import type { Shell } from '../sim/gunnery';
 import type { Munition } from '../sim/ordnance';
 import type { Vec3 } from '../sim/math';
 import type { SimEvent } from '../sim/world';
-import { FOG_DENSITY, HAZE } from './glsl';
+import { AIR } from './glsl';
 
 const MAX_PARTICLES = 900;
 const MAX_SHELLS = 16;
@@ -28,7 +28,7 @@ export class Effects {
   private readonly colour = new Float32Array(MAX_PARTICLES * 4);
   private readonly size = new Float32Array(MAX_PARTICLES);
   private readonly geometry = new BufferGeometry();
-  private readonly uniforms = { uScale: { value: 1 }, uFog: { value: HAZE } };
+  private readonly uniforms = { uScale: { value: 1 }, uFog: AIR.uHaze, uFogDensity: AIR.uFogDensity };
   private readonly shells: InstancedMesh;
   private readonly munitions: InstancedMesh;
   private trail = 0;
@@ -40,7 +40,7 @@ export class Effects {
     const points = new Points(this.geometry, new ShaderMaterial({
       uniforms: this.uniforms, transparent: true, depthWrite: false,
       vertexShader: /* glsl */ `
-        uniform float uScale;
+        uniform float uScale, uFogDensity;
         attribute vec4 tint;
         attribute float size;
         varying vec4 vTint;
@@ -48,7 +48,7 @@ export class Effects {
         void main() {
           vTint = tint;
           vec4 p = modelViewMatrix * vec4(position, 1.0);
-          float f = length(p.xyz) * ${FOG_DENSITY};
+          float f = length(p.xyz) * uFogDensity;
           vFog = 1.0 - exp(-f * f);
           gl_Position = projectionMatrix * p;
           gl_PointSize = clamp(size * uScale / max(-p.z, 1.0), 0.0, 500.0);

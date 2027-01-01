@@ -36,7 +36,7 @@ export class Trade {
 
   constructor(readonly land: Land, saved?: TradeState) {
     this.money = saved?.money ?? STARTING_MONEY;
-    this.markets = land.ports.map((p) => new Market(p.id, saved?.stocks[p.id]));
+    this.markets = land.ports.map((p) => new Market(p.id, saved?.stocks[p.id], p));
     this.reports = saved ? structuredCloneOf(saved.reports) : this.markets.map((m) => ({ time: 0, quotes: quotesOf(m) }));
     this.orders = saved ? structuredCloneOf(saved.orders) : [];
     this.holds = new Map(saved ? structuredCloneOf(saved.holds) : []);
@@ -47,6 +47,13 @@ export class Trade {
       money: this.money, stocks: this.markets.map((m) => m.stock), reports: this.reports,
       holds: [...this.holds], orders: this.orders,
     });
+  }
+
+  /** A new harbour opens its market. */
+  openPort(port: Port, time: number): void {
+    const market = new Market(port.id, undefined, port);
+    this.markets.push(market);
+    this.reports.push({ time, quotes: quotesOf(market) });
   }
 
   port(id: number): Port { return this.land.ports[id]!; }
@@ -103,13 +110,13 @@ export class Trade {
     };
   }
 
-  order(classId: string, portId: number, time: number, fleetSize: number): Result {
+  order(classId: string, portId: number, time: number, fleetSize: number, price = shipClass(classId).price): Result {
     const type = shipClass(classId);
     if (!this.port(portId).shipyard) return fail('There is no shipyard here.');
     if (type.spec.length > this.port(portId).maxLength) return fail('This yard is too small for that ship.');
     if (fleetSize + this.orders.length >= MAX_FLEET) return fail(`Your fleet is limited to ${MAX_FLEET} ships.`);
-    if (type.price > this.money) return fail('You cannot afford that ship yet.');
-    this.money -= type.price;
+    if (price > this.money) return fail('You cannot afford that ship yet.');
+    this.money -= price;
     this.orders.push({ classId, portId, readyAt: time + type.buildTime });
     return { ok: true, message: `${type.spec.name} ordered. Ready in ${Math.ceil(type.buildTime / 60)} min.` };
   }

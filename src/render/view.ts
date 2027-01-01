@@ -13,6 +13,7 @@ import { ResolutionGovernor } from './resolution';
 import { LandView } from './landView';
 import { buildShip, type ShipModel } from './shipModel';
 import { Sky } from './sky';
+import { WeatherView } from './weatherView';
 
 interface ShipView {
   ship: Ship; group: Group; model: ShipModel; ghost: boolean; smoke: number; burning: number; bubbles: number; scars: InstancedMesh | null;
@@ -40,6 +41,7 @@ export class View {
   private readonly effects: Effects;
   private readonly sun = new DirectionalLight(0xffe2bd, 3.1);
   private readonly ships: ShipView[] = [];
+  private readonly weather: WeatherView;
   private readonly land: LandView | null;
   private readonly governor: ResolutionGovernor;
   private readonly focus = new Vector3();
@@ -57,7 +59,9 @@ export class View {
     this.governor = new ResolutionGovernor(levels, levels.filter((r) => r <= 1.5).length - 1);
 
     this.scene.fog = new FogExp2(HAZE, FOG_DENSITY);
-    this.scene.add(new HemisphereLight(0xb9d4ef, 0x2b4452, 2.5), this.sun, this.sun.target);
+    const skylight = new HemisphereLight(0xb9d4ef, 0x2b4452, 2.5);
+    this.scene.add(skylight, this.sun, this.sun.target);
+    this.weather = new WeatherView(this.scene, this.sun, skylight);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(1024, 1024);
     Object.assign(this.sun.shadow.camera, { left: -140, right: 140, top: 140, bottom: -140, near: 10, far: 800 });
@@ -70,7 +74,7 @@ export class View {
     this.effects = new Effects(this.scene);
     this.scene.add(this.ocean.mesh, this.sky.mesh);
 
-    this.land = world.land ? new LandView(this.scene, world.land) : null;
+    this.land = world.land ? new LandView(this.scene, world) : null;
     this.resize();
   }
 
@@ -124,6 +128,7 @@ export class View {
     this.ocean.update(this.world.waves, time, this.camera.position, this.foam.centre);
     this.land?.update(this.world.waves, time, this.groupOf(followed).position);
     this.sky.update(time);
+    this.weather.update(this.world.weather?.kind ?? 'fine', dt);
     const lit = this.scoped && aim?.kind === 'ship' ? this.world.ship(aim.shipId) : followed;
     this.sun.target.position.copy(this.groupOf(lit).position);
     this.sun.position.copy(this.sun.target.position).addScaledVector(SUN_DIRECTION, 350);

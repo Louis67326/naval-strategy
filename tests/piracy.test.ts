@@ -116,6 +116,22 @@ describe('consequences', () => {
     expect(trader.hitsTaken).toBe(0);
   });
 
+  it('never harms an innocent ship of ours that is in the line of fire', () => {
+    const { world, raider, prey } = scene(9, 'frigate', true);
+    const trader = world.mine.find((s) => s !== raider)!;
+    world.piracy!.demand(raider.id, prey.id);
+    const guard = world.ships.find((s) => s.foreign?.role === 'escort' && s.foreign.prey !== null)!;
+    run(world, 600, () => {
+      // Always right in front of the escort's guns.
+      const dx = raider.position.x - guard.position.x, dz = raider.position.z - guard.position.z;
+      const far = Math.hypot(dx, dz);
+      world.place(trader, guard.position.x + (dx / far) * 120, guard.position.z + (dz / far) * 120, { x: guard.position.x + dz, z: guard.position.z - dx });
+      return raider.hitsTaken > 0;
+    });
+    expect(raider.hitsTaken).toBeGreaterThan(0);
+    expect(trader.hitsTaken).toBe(0);
+  });
+
   it('sends the navy, which gives up when the trail goes cold or the fine is paid', () => {
     for (const pay of [true, false]) {
       const { world, raider, prey } = scene(0.4);
@@ -132,7 +148,7 @@ describe('consequences', () => {
         expect(world.piracy!.payFine().ok).toBe(true);
         expect(world.trade!.money).toBe(1e6 - fine);
       }
-      expect(run(world, pay ? 1500 : 5500, () => world.piracy!.wanted === 0 && !world.ships.some((s) => s.foreign?.role === 'navy'))).toBe(true);
+      expect(run(world, pay ? 1500 : 6500, () => world.piracy!.wanted === 0 && !world.ships.some((s) => s.foreign?.role === 'navy'))).toBe(true);
     }
   });
 

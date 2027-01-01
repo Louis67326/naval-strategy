@@ -1,4 +1,3 @@
-import { shipClass } from './catalog';
 import { clamp } from './math';
 import { PERISCOPE_DEPTH, detects } from './sensors';
 import type { Ship } from './ship';
@@ -240,6 +239,7 @@ export class Piracy {
     if (cost === 0) return fail('You are not wanted for anything.');
     if (cost > this.trade.money) return fail('You cannot afford the fine yet.');
     this.trade.money -= cost;
+    this.world.navy!.receive(cost);
     this.pardon();
     return ok(`Fine paid. Nobody is looking for you now.`);
   }
@@ -272,7 +272,7 @@ export class Piracy {
     for (const ship of world.ships.filter((s) => s.foreign && !s.lost && s.foreign.role !== 'merchant')) {
       const f = ship.foreign!;
       // Beaten ships break off and go home.
-      if (!f.retiring && (ship.damage.reserve < 0.6 || ship.damage.output('engine') < 0.35)) { f.retiring = true; f.prey = null; ship.duty = null; }
+      if (!f.retiring && (ship.damage.reserve < 0.6 || ship.damage.output('engine') < 0.35 || f.role === 'navy' && world.navy!.spent(ship))) { f.retiring = true; f.prey = null; ship.duty = null; }
       if (f.retiring) { ship.depthOrder = 0; ship.pinging = false; world.captain.shoot(ship, null, 0); continue; }
       if (f.role === 'navy' || f.prey !== null) {
         const near = f.role === 'navy' ? Infinity : 7000;
@@ -332,24 +332,14 @@ export class Piracy {
     if (world.time < this.navyAt || !this.alarm) return;
     const due = RESPONSE[clamp(Math.floor(this.wanted), 0, MAX_WANTED)]!;
     const out = world.ships.filter((s) => s.foreign?.role === 'navy' && !s.lost && !s.foreign.retiring).map((s) => world.classOf(s).id);
-    const missing = due.find((id) => due.filter((d) => d === id).length > out.filter((o) => o === id).length);
-    if (!missing || out.length >= due.length) return;
+    const missing = due.filter((id) => due.filter((d) => d === id).length > out.filter((o) => o === id).length);
+    if (!missing.length || out.length >= due.length) return;
     this.navyAt = world.time + 45;
-    const { x, z } = this.alarm;
-    const spec = shipClass(missing).spec;
-    // From the nearest port that is not right on top of the trouble.
-    const ports = world.land!.ports.filter((p) => p.maxLength >= spec.length && Math.hypot(p.centre.x - x, p.centre.z - z) > 3500)
-      .sort((a, b) => Math.hypot(a.centre.x - x, a.centre.z - z) - Math.hypot(b.centre.x - x, b.centre.z - z));
-    const port = ports[0]!;
-    const ship = world.berthNew(spec, port.id);
-    let n = 1;
-    while (world.ships.some((s) => s.name === `Navy ${spec.name.toLowerCase()} ${n}`)) n++;
-    ship.name = `Navy ${spec.name.toLowerCase()} ${n}`;
-    ship.foreign = {
-      company: 'Navy', role: 'navy', cargo: [], bound: null, nextAt: 0, courage: 9, fear: 0, threats: 0,
-      surrendered: false, robbed: false, prey: null, retiring: false,
-    };
-    this.news(`The navy has sent a ${spec.name.toLowerCase()} from ${port.name}.`);
+    // Only ships the navy owns, and has loaded, can go.
+    let ship: Ship | null = null;
+    for (const id of missing) ship ??= world.navy!.dispatch(id, this.alarm);
+    if (!ship) return;
+    this.news(`The navy has sent a ${ship.spec.name.toLowerCase()} from ${world.land!.ports[ship.dockedAt!]!.name}.`);
   }
 
   /** Steering for ships in a fight or a chase. Returns true if it took the helm. */

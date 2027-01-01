@@ -57,7 +57,7 @@ export interface Sense { how: 'seen' | 'ping' | 'heard'; error: number }
 function radarReach(world: World, watcher: Ship, target: Ship): number {
   if (target.submerged || watcher.depth > PERISCOPE_DEPTH + 3) return 0;
   const size = clamp(Math.sqrt(target.spec.length / 150), 0.7, 1.2) * (target.spec.submarine ? 0.7 : 1);
-  if (watcher.submerged) return PERISCOPE_VIEW * size * CLUTTER[world.seaState]!;
+  if (watcher.submerged) return PERISCOPE_VIEW * size * (world.weather?.sight ?? 1) * CLUTTER[world.seaState]!;
   const set = armed(watcher.spec) && !watcher.spec.submarine ? WARSHIP_RADAR * (0.4 + 0.6 * watcher.damage.output('sensors')) : CARGO_RADAR;
   return set * size * CLUTTER[world.seaState]!;
 }
@@ -114,7 +114,7 @@ export class Contacts {
       // Bearings taken over time cross closer and closer to the truth.
       const error = best * (0.12 + 0.88 * Math.exp(-held / 45));
       const astray = ship.id * 2.4 + world.time / 90;
-      const near = !ship.submerged && own.some((s) => Math.hypot(s.position.x - ship.position.x, s.position.z - ship.position.z) < READ_NAME);
+      const near = !ship.submerged && own.some((s) => Math.hypot(s.position.x - ship.position.x, s.position.z - ship.position.z) < READ_NAME * (world.weather?.sight ?? 1));
       this.list.set(ship.id, {
         shipId: ship.id, x: ship.position.x + 0.7 * error * Math.cos(astray), z: ship.position.z + 0.7 * error * Math.sin(astray),
         heading: ship.heading, seenAt: world.time, error, submerged: ship.submerged,

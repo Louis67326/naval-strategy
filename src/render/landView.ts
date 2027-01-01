@@ -1,11 +1,12 @@
 import {
   BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry, InstancedMesh, Matrix4, Mesh,
-  MeshLambertMaterial, Quaternion, Scene, Vector3,
+  MeshLambertMaterial, Quaternion, Scene, Vector3, type Material,
 } from 'three';
+import type { PlantKind } from '../sim/estate';
 import { HARBOUR_RADIUS, type Land, type Port } from '../sim/land';
-import { PORT_TRADE } from '../sim/market';
 import { Rng } from '../sim/math';
 import type { WaveField } from '../sim/waves';
+import type { World } from '../sim/world';
 import { Builder } from './shipModel';
 
 const CELL = 75;
@@ -16,22 +17,60 @@ const GRASS = new Color(0x6d8a45);
 const FOREST = new Color(0x3c5c34);
 const ROCK = new Color(0x77736a);
 
-/** Ground, trees, towns, quays and harbour buoys. Built once from the simulation's terrain. */
+/** Ground, trees, towns, factories, quays and harbour buoys. Built from the simulation's terrain, and again where it changes. */
 export class LandView {
   private readonly buoys = new InstancedMesh(
     new CylinderGeometry(0.5, 2, 6, 8).translate(0, 2, 0), new MeshLambertMaterial({ color: 0xc8402a }), BUOYS);
 
-  constructor(scene: Scene, private readonly land: Land) {
-    const ground = new MeshLambertMaterial({ vertexColors: true });
-    for (const island of land.islands) {
-      const mesh = new Mesh(this.terrain(island), ground);
-      mesh.matrixAutoUpdate = false;
-      scene.add(mesh);
-    }
-    for (const port of land.ports) scene.add(this.town(port));
-    scene.add(this.forest());
+  private readonly land: Land;
+  private readonly grounds: Mesh[] = [];
+  private readonly towns: { mesh: Mesh; plants: string }[] = [];
+  private trees: InstancedMesh;
+  private readonly soil = new MeshLambertMaterial({ vertexColors: true });
+  private drawn: number;
+
+  constructor(private readonly scene: Scene, private readonly world: World) {
+    this.land = world.land!;
+    this.land.islands.forEach((_, i) => this.layGround(i));
+    for (const port of this.land.ports) this.layTown(port);
+    this.trees = this.forest();
     this.buoys.frustumCulled = false;
-    scene.add(this.buoys);
+    scene.add(this.trees, this.buoys);
+    this.drawn = world.estate!.revision;
+  }
+
+  private layGround(index: number): void {
+    const old = this.grounds[index];
+    if (old) { this.scene.remove(old); old.geometry.dispose(); }
+    const mesh = new Mesh(this.terrain(this.land.islands[index]!), this.soil);
+    mesh.matrixAutoUpdate = false;
+    this.grounds[index] = mesh;
+    this.scene.add(mesh);
+  }
+  private plantsAt(port: Port): PlantKind[] { return this.world.estate!.plantsAt(port.id).map((p) => p.kind); }
+  private layTown(port: Port): void {
+    const old = this.towns[port.id];
+    const plants = this.plantsAt(port).join();
+    if (old?.plants === plants) return;
+    if (old) { this.scene.remove(old.mesh); old.mesh.geometry.dispose(); (old.mesh.material as Material).dispose(); }
+    const mesh = this.town(port);
+    this.towns[port.id] = { mesh, plants };
+    this.scene.add(mesh);
+  }
+
+  /** Catch up with what has been built. */
+  private rebuild(): void {
+    this.drawn = this.world.estate!.revision;
+    const islands = this.grounds.length;
+    for (let i = islands; i < this.land.islands.length; i++) this.layGround(i);
+    // A new town levels the ground around it.
+    for (const port of this.land.ports.slice(this.towns.length)) if (port.island < islands) this.layGround(port.island);
+    for (const port of this.land.ports) this.layTown(port);
+    this.scene.remove(this.trees);
+    this.trees.dispose();
+    this.trees.geometry.dispose();
+    this.trees = this.forest();
+    this.scene.add(this.trees);
   }
 
   private terrain(island: Land['islands'][number]): BufferGeometry {
@@ -122,21 +161,21 @@ export class LandView {
       const z = -length / 2 + 35 + (i * (length - 70)) / (big ? 6 : 3);
       b.box(-22, 4, z, 24, 10, 38, [0x9aa5a8, 0x8a5a48, 0xa79f8c][i % 3]!, 1).box(-22, 14, z, 25, 1.2, 39, 0x59605f, 0.9);
     }
-    const trade = PORT_TRADE[port.id]!;
-    if (trade.makes.includes('oil') || trade.needs.includes('oil')) {
+    if (port.makes.includes('oil') || port.needs.includes('oil')) {
       for (let i = 0; i < 6; i++) {
         const x = -75 - (i % 2) * 48;
         const z = length / 2 - 20 - Math.floor(i / 2) * 50;
         b.post(x, groundAt(x, z) - 2, z, 18, 19, 19, 0xdedbd0);
       }
     }
+    const works = this.plantsAt(port).map((kind, i) => ({ kind, ...this.factorySite(i, length, groundAt) }));
     const walls = [0xd8cfbd, 0xc9b79c, 0xb9a48c, 0xe2ddd2, 0xa8b0b4];
     const roofs = [0x9c4a36, 0x7f3f31, 0x6a6f73];
     for (let i = 0; i < (big ? 130 : 60); i++) {
       const x = -70 - rng.next() ** 1.4 * 430;
       const z = rng.range(-1, 1) * (length * 0.55 + 150);
       const y = groundAt(x, z);
-      if (y < 2 || y > 60) continue;
+      if (y < 2 || y > 60 || works.some((w) => Math.abs(w.x - x) < 75 && Math.abs(w.z - z) < 80)) continue;
       const central = Math.hypot(x + 130, z) < 130 && big;
       const height = central && rng.next() < 0.45 ? rng.range(22, 58) : rng.range(6, 12);
       const w = rng.range(11, 20);
@@ -144,6 +183,7 @@ export class LandView {
       b.box(x, y - 3, z, w, height + 3, w * rng.range(0.8, 1.4), wall);
       if (height < 15) b.box(x, y + height, z, w * 1.1, 3.5, w * 1.2, roofs[Math.floor(rng.next() * 3)]!, 0.3);
     }
+    for (const w of works) this.factory(b, w.kind, w.x, w.z, groundAt(w.x, w.z));
     const mesh = b.build();
     mesh.castShadow = false;
     mesh.applyMatrix4(new Matrix4().makeBasis(
@@ -152,8 +192,58 @@ export class LandView {
     return mesh;
   }
 
+  /** Industry stands along the shore on either side of the town, as near the water as the ground allows. */
+  private factorySite(place: number, length: number, groundAt: (x: number, z: number) => number): { x: number; z: number } {
+    const z = (place % 2 ? -1 : 1) * (length / 2 + 85 + 150 * (place >> 1));
+    let x = -110;
+    while (x > -700 && Math.min(groundAt(x + 45, z), groundAt(x, z - 45), groundAt(x, z + 45)) < 2.5) x -= 20;
+    return { x, z };
+  }
+  /** Each kind can be told from the sea. */
+  private factory(b: Builder, kind: PlantKind, x: number, z: number, y: number): void {
+    const block = (dx: number, dz: number, sx: number, sy: number, sz: number, colour: number, taper = 1): void => {
+      b.box(x + dx, y - 4, z + dz, sx, sy + 4, sz, colour, taper);
+    };
+    const stack = (dx: number, dz: number, height: number, colour = 0x9a8f86): void => { b.post(x + dx, y - 2, z + dz, height, 3.2, 2.2, colour); };
+    if (kind === 'farm') {
+      for (let i = 0; i < 4; i++) block(-15 + 30 * (i % 2), -28 + 56 * (i >> 1), 28, 1.2, 52, [0xc9a94b, 0x8fa04a, 0xb8923c, 0x7f9a45][i]!);
+      for (const dz of [-8, 8]) b.post(x + 40, y - 2, z + dz, 26, 6.5, 6.5, 0xd9d5c8);
+      block(40, 30, 16, 9, 24, 0x9c3f2e, 0.8);
+    } else if (kind === 'mine') {
+      b.add(new ConeGeometry(34, 30, 9).translate(x - 25, y + 12, z - 20), 0x2c2b2b);
+      for (const d of [-7, 7]) { block(20, 15 + d, 2, 44, 2, 0x6a5040); block(20 + d, 15, 2, 44, 2, 0x6a5040); }
+      block(20, 15, 18, 48, 4, 0x7d5d48, 0.5);
+      block(20, 45, 20, 12, 26, 0x8a5a48);
+    } else if (kind === 'oilfield') {
+      for (const [dx, dz] of [[-30, -40], [20, 0], [-25, 42]] as const) {
+        b.post(x + dx, y - 2, z + dz, 52, 8, 1.2, 0x494f55);
+        block(dx, dz, 15, 5, 15, 0x6b6c69);
+      }
+      b.post(x + 32, y - 2, z - 42, 15, 14, 14, 0xdedbd0);
+    } else if (kind === 'munitions') {
+      // Low bunkers behind earth banks, well apart.
+      for (let i = 0; i < 4; i++) { block(-18 + 36 * (i % 2), -28 + 56 * (i >> 1), 24, 9, 34, 0x5f6b4a, 0.7); }
+      block(0, 0, 12, 20, 12, 0x8d9183);
+      stack(0, 8, 34, 0xb3361f);
+    } else if (kind === 'shipyard') {
+      block(-5, 0, 80, 30, 46, 0x7f8f9a);
+      block(-5, 0, 82, 4, 48, 0x3f6f9a);
+      for (const dx of [-30, 40]) for (const dz of [-48, 48]) block(dx, dz, 3, 52, 3, 0x2f6fb0);
+      for (const dx of [-30, 40]) b.box(x + dx, y + 48, z, 4, 5, 104, 0x2f6fb0);
+    } else {
+      const wall = { steelworks: 0x6d5a50, carworks: 0xa9b2b5, machineworks: 0x8b7a5c, electronics: 0xdfe5e6 }[kind];
+      block(0, 0, 54, kind === 'electronics' ? 20 : 15, 88, wall);
+      // Saw-tooth roof
+      if (kind !== 'electronics') for (let i = 0; i < 5; i++) b.box(x, y + 14, z - 34 + i * 17, 54, 6, 9, 0x4c5558, 0.9);
+      const stacks = { steelworks: 4, carworks: 1, machineworks: 2, electronics: 0 }[kind];
+      for (let i = 0; i < stacks; i++) stack(-34, -30 + i * 20, kind === 'steelworks' ? 62 : 42);
+      if (kind === 'steelworks') b.post(x + 36, y - 2, z + 20, 34, 11, 8, 0x4a3a34);
+    }
+  }
+
   /** One ring of buoys serves every port: it marks the nearest harbour. */
   update(waves: WaveField, time: number, viewer: Vector3): void {
+    if (this.drawn !== this.world.estate!.revision) this.rebuild();
     const away = (p: Port): number => Math.hypot(p.centre.x - viewer.x, p.centre.z - viewer.z);
     const port = this.land.ports.reduce((a, b) => (away(b) < away(a) ? b : a));
     const near = away(port) < 6000;
