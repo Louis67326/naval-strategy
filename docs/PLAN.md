@@ -14,6 +14,8 @@ them. Passages marked "Later" are ideas, and all numbers can still be tuned by p
   at once, but costs shells, damage, fines and trouble with the navy.
 - **Nobody starts on you.** There are no pirates or raiders. Nobody attacks a player who
   has done nothing wrong; any fight is one the player picked.
+- **Harbours are always open to you.** No dispute, vote, crime, weather or queue ever shuts you out
+  of one, and each can always fill your ship. Only a ship too long for the quay cannot dock.
 - **Real physics, readable controls.** Ships have weight and momentum, but every action
   works with one thumb or one tap.
 - **60 fps on iPad.** Visual quality gives way before the frame rate does.
@@ -198,6 +200,17 @@ price = base * clamp((normal stock / stock) ^ 0.5, 0.4, 2.5)
 - Buying lowers stock and raises the price as you buy; selling does the reverse. Large
   orders cost more per tonne, so one route cannot be milked for ever.
 - Production and consumption pull stock back to normal over time.
+- **A harbour never runs out** (planned, first step of milestone 8). It can always completely fill any ship
+  that fits its quay, with any goods that ship can carry, however many ships loaded just before. Only
+  your money limits what you buy. To make that work:
+  - Goods a harbour makes are stocked for several of the largest ships at once, so filling one raises
+    the price by 30% at most.
+  - Other goods may run low. Then the harbour brings in more from outside at its highest price, 2.5
+    times normal. You can always fill up, but it pays to buy where goods are made.
+  - Selling works the same way: a harbour takes the whole load, at a falling price.
+  - Valuable goods are bulky, so they fill the hold with fewer tonnes. Otherwise a giant ship full of
+    electronics would earn $100 million in one trip. A ship for 40,000 t of grain is completely full with
+    about 13,000 t of vehicles, 8,000 t of machinery or 4,000 t of electronics.
 - A 4% gap between buy and sell price stops profit from trading within one port.
 - Prices seen from afar show their age. Visiting a port refreshes them.
 - Later: events (strike, shortage, war) that move prices for a while.
@@ -457,7 +470,7 @@ Everything is paid in money, still the only currency.
   allied. They follow from deeds: undercutting prices, buying shares, robbing, rescuing a ship,
   keeping or breaking contracts. The game always says why a relation changed.
 - **Agreements:** lower harbour dues, shared escorts, a price deal, an alliance, for a set time.
-- **Disputes:** higher dues, a closed harbour, a price war, a boycott of your factories. You can settle
+- **Disputes:** higher dues, a price war, a boycott of your factories. You can settle
   one with money or an agreement, or take a side.
 - **The council** meets once every game hour. Companies vote by size, and so do you. It decides on the
   navy's duty and budget, fines, harbour dues and subsidies for a good. Votes can be won over with deals.
@@ -466,8 +479,12 @@ Everything is paid in money, still the only currency.
 
 **The rule that nobody attacks an innocent player stays.** Disputes are fought with money, harbours and
 votes. No company ever sends warships against you or blocks your ships by force, however bad relations
-are. Only crimes bring out escorts and the navy. Likewise, no dispute can close every harbour
-to you: at least half stay open, so that you can always trade.
+are. Only crimes bring out escorts and the navy.
+
+**Every harbour stays open to you at all times,** whoever owns it and however bad relations are.
+Companies and the council cannot close one to you, refuse to load or unload you, or hold back goods.
+The most they can do is raise your dues, to twice the normal amount at most. Companies can close
+harbours to each other.
 
 ## 12. Testing
 
@@ -483,7 +500,8 @@ to you: at least half stay open, so that you can always trade.
 | Whole game | Same seed gives the same state; save then load changes nothing |
 | Graphics (planned) | The simulation gives the same result at every setting; draw calls and triangles stay within limits; download under 20 MB |
 | New ships (planned) | Each floats, steers and survives one open compartment; no ship is beaten by another at everything |
-| Companies (planned) | Money is conserved; no endless money from shares; 20 hours without all companies going bankrupt or one owning everything; no attack on an innocent player at the worst relations |
+| Companies (planned) | Money is conserved; no endless money from shares; 20 hours without all companies going bankrupt or one owning everything; at the worst relations, no attack on an innocent player and every harbour still open and trading |
+| Harbours (planned) | Every harbour completely fills every ship that fits it, with every good, ten times in a row; filling up with local goods raises the price by 30% at most |
 
 Tests run on every push. Only a passing build is published.
 
@@ -498,11 +516,11 @@ Tests run on every push. Only a passing build is published.
 | **5. Piracy** (built) | Other companies' ships, radar and contacts, raiding for profit, escorts, wanted level and navy | A merchant can be caught, robbed or taken and sold at a profit, and the navy answers |
 | **6. Full combat** (built) | Missiles, torpedoes, sonar, submarines, countermeasures | Every weapon has a counter that works |
 | **7. Finish** (built) | Sound, tutorial, balance, weather, offline play | A new player trades in the first five minutes without help |
-| **8. Light, water and land** | Graphics test and settings, planar reflections, volumetric light, clouds, time of day, detailed terrain | Automatic holds 60 fps on your iPad after 20 minutes of play |
+| **8. Light, water and land** | First, harbours that never run out. Then graphics test and settings, planar reflections, volumetric light, clouds, time of day, detailed terrain | Any ship can be filled in any harbour it fits, and Automatic holds 60 fps on your iPad after 20 minutes of play |
 | **9. Ships up close** | High-poly models, PBR materials, visible damage, particles moved by the graphics chip | The eight existing ships look right from 20 m away, and a battle with 20 ships holds 60 fps |
 | **10. More ships** | 16 new kinds, two new goods, towing, salvage, supply at sea, helicopters, upgrades, colours | Every ship is the best choice for some job |
 | **11. Companies and shares** | Companies with real money, ships and property, share trading, dividends, takeovers, bankruptcy | You can buy a company with what you earn, and its price follows what really happens to it |
-| **12. Politics** | Relations, agreements, disputes, council votes, contracts, news | A vote or a deal changes your profit, and no dispute leads to an attack on you |
+| **12. Politics** | Relations, agreements, disputes, council votes, contracts, news | A vote or a deal changes your profit, and no dispute leads to an attack on you or a closed harbour |
 
 Trade comes second because it is the heart of the game and everything else is paid for by it.
 Graphics come before the new ships so that each is modelled once, and companies must have real money
@@ -519,4 +537,4 @@ before there is anything to own shares in or argue about.
 | New graphics too slow or too hot on iPad | Graphics test on the real device first, one effect at a time, and settings that give way by themselves |
 | Detailed models make the download large | Made in code where possible, 20 MB limit, loaded while the game already runs |
 | Shares become a money machine | Price gap, prices that move as you buy, tests that search for free money |
-| Politics feels random or unfair | Every change states its reason, and half the harbours always stay open |
+| Politics feels random or unfair | Every change states its reason, and every harbour always stays open to the player |
