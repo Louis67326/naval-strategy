@@ -236,7 +236,7 @@ you in debt. A player who docks with almost no money, no cargo and no order gets
 advance, so the game cannot be lost for good.
 
 ### Property
-Everything on the map can be owned. It is bought, built and sold on the Property tab of the fleet
+Everything on the map can be owned. It is bought, built and sold under Property on the fleet
 map. Property earns money by itself, and selling it returns 60%.
 
 | Property | Buy or build | What it does |
@@ -309,7 +309,7 @@ Sinking a merchant earns nothing: the cargo goes down with it.
   destroyer and a submarine. Its only income is a 10% duty on the cargo that merchants land, and
   your fines. From that it pays for new ships, which take time to build, and for repairs, fuel,
   shells, missiles and torpedoes. What you sink is gone until it can pay for another, and a navy
-  ship out of ammunition goes home. Robbing merchants also cuts its income. The Ships tab shows
+  ship out of ammunition goes home. Robbing merchants also cuts its income. Ships on the fleet map shows
   what it has left.
 - Shells, missiles and torpedoes of other people's ships can only ever hit your ships that broke
   the law. Stray ones do no harm to the rest.
@@ -332,9 +332,12 @@ Sinking a merchant earns nothing: the cargo goes down with it.
 | Choose target or aim point | Tap ship or sea |
 | Speed / rudder | Sliders under the left thumb |
 | Fire | Hold button under the right thumb |
-| Fleet map | Fleet map button; tap a ship, then a port. Routes are made by tapping ports in order |
-| Property | Fleet map, Property tab; tap a port or island |
-| Graphics, time of day, graphics test | Menu |
+| Trade | In harbour: the top card buys, sets sail and sells. Tap goods for an exact amount |
+| Fleet map | Map button; tap a ship or harbour. Routes are made by tapping harbours in order |
+| Property | Map, Property; tap a harbour or island |
+| Messages | Messages button, or tap a message that stays on the screen |
+| Change ship | Tap the ship's name |
+| Settings, damage teams, graphics test | Menu |
 
 Buttons are at least 44 pt and clear of the iPad's rounded corners and home bar. The
 strategic map can be paused or sped up.
@@ -347,8 +350,8 @@ the first tap. It can be switched off in the menu.
 
 **Offline.** After one visit with a connection, the game starts and runs without one.
 
-**Updates.** The game looks for a newer version when it is opened and every 10 minutes. "Update ready" then
-appears in the top bar; tapping it saves and loads the new version. The menu shows the date of the version.
+**Updates.** The game looks for a newer version when it is opened and every 10 minutes. "Update" then
+appears in the bar at the bottom; tapping it saves and loads the new version. The menu shows the date of the version.
 
 ## 9. Graphics overhaul (built, milestones 8 and 9)
 
@@ -550,7 +553,7 @@ Everything is paid in money, still the only currency.
 - **News** lists what has happened and how it moved the price of shares.
 - **Control:** with a quarter of its shares a company never begins a dispute with you. With more than
   half you decide on its agreements and disputes, and it votes as you do.
-- It is all under Companies on the fleet map: Shares, Council, Contracts and News.
+- It is all on the fleet map: under Companies, Council, Contracts, and Messages for the news.
 
 **The rule that nobody attacks an innocent player stays.** Disputes are fought with money, harbours and
 votes. No company ever sends warships against you or blocks your ships by force, however bad relations
@@ -579,7 +582,7 @@ time while the ship moved in game time.
   comes first. The new ship waits there.
 - Ships being built are listed with the time left, and a message says when one is ready and where.
 - A ship that cannot be bought says why: too little money, fleet full, or no yard large enough.
-- Yards are marked on the map, the Shipyard tab in harbour stays, and the guide points to the button once a
+- Yards are marked on the map, the Shipyard in harbour stays, and the guide points to the button once a
   second ship is affordable.
 
 ### Ships
@@ -612,28 +615,41 @@ The speed rules of section 9 hold: 60 fps on Automatic, at most 250 draw calls, 
 Measured at High in a harbour, against milestone 12: 122 draw calls instead of 90, 907,000 triangles instead of
 577,000, and about 15 to 20 percent more time for each frame on a computer without a graphics chip. The download is 1.1 MB.
 
-## 13. Cleaner interface (planned, milestone 14)
+## 13. Cleaner interface (built in milestone 14)
 
-The rules and functions stay. This is about finding them faster and seeing more of the sea. It comes before
-the new weapons and ships, because those need room in the shipyard and on the screen.
+The rules and functions stay. This is about finding them faster and seeing more of the sea.
 
-- **One look:** the same colours, text sizes, spacing, buttons and icons everywhere, instead of panels that
-  each grew on their own.
-- **At sea:** only what matters now. Trade shows cargo, destination and money. Weapons appear when there is
-  something to aim at. Rarely used buttons move into the menu.
-- **Fleet map:** the map fills the screen and details slide in from the side. Five tabs with four more inside
-  one of them become clear sections that never wrap onto a second row. Ships, routes and companies can be
-  sorted and searched.
-- **Shipyard:** filter by job, price and harbour size, and compare two ships side by side.
-- **Trading:** the best deal from here is shown first, with the profit for the whole trip.
-- **Messages:** a list of what happened, so nothing is missed when a notice disappears. Important ones stay until
-  seen, and tapping one goes to the ship or harbour.
-- **Settings:** sorted into graphics, sound, time and saved games.
-- **Comfort:** larger text as an option, good contrast, never colour alone, and everything within reach of the
-  thumbs in both orientations.
+- **One look.** One set of colours, five text sizes, and the same buttons, fields, cards, lists and icons in every
+  panel. `src/style.css` holds them all, and `src/ui/dom.ts` the parts panels are made of.
+- **At sea.** One card at the top left shows money, ship, speed, cargo and where the ship is going. Weapons appear
+  only with something to aim at within 10 km, a target chosen, or something coming. The damage button appears
+  only when there is damage. Everything else is in the menu.
+- **Within reach.** The buttons for pausing, time, messages, map and menu lie along the lower edge between the thumbs.
+  Upright, panels stand on the lower edge too.
+- **Fleet map.** The map fills the screen; one finger moves it, two change its size. Eight sections stand at the side
+  (below, when upright) and never wrap: Ships, Harbours, Routes, Property, Companies, Council, Contracts, Messages.
+  Their lists and pages slide in over the map and can be put away. Long lists can be searched and sorted.
+- **Shipyard.** Filter by job, price and the harbours a ship must fit, and sort. Two ships can be set side by side, with
+  the better figure marked. The nearest yard builds a ship unless another is chosen.
+- **Trading.** The best trip from here comes first, with its profit after fuel and dues. It is the one that
+  earns most for the time it takes, by the prices last seen, and allows for prices falling as more is sold.
+  Three others stand below it. One tap buys, the next sets sail, and on arrival one tap sells everything.
+- **Messages.** Everything that happened is kept in a list of the last 80, also after a reload. Important ones stay on
+  the screen until tapped or closed. Tapping one goes to the ship or harbour it is about.
+- **Settings.** Sorted into graphics, sound, time and weather, and the saved game.
+- **Comfort.** Three text sizes. A warning always has a word or a sign as well as a colour, and on the map every kind of
+  ship has a shape of its own.
 
-Done when every common task takes at most three taps, nothing overlaps or is cut off in either orientation,
-and the guide still leads a new player to a first profit within five minutes.
+| Common task | Taps |
+|---|---|
+| Buy the best cargo and set sail | 2 |
+| Sell a cargo after docking | 1 |
+| Send any ship to a harbour | Map, harbour, Send: 3 |
+| Change to another ship | 2 |
+| Buy a new ship from anywhere | Map, Buy a new ship, Buy: 3 |
+| Open the routes, contracts or the council | 2 |
+| Repair or rearm in harbour | 2 |
+| Change a setting | 2 |
 
 ## 14. New weapons and their ships (planned, milestone 15)
 
@@ -734,7 +750,7 @@ It comes last, so that each new weapon and ship gets its sound once.
 | Companies | Every dollar a company has can be traced; no money from buying and selling shares straight back; robbing and sinking lower the price; dividends, control, merger, bankruptcy and auction; 20 hours without all companies going bankrupt or one owning everything, no harm to an innocent player and every harbour still filling ships |
 | Politics | Relations follow deeds and state the reason; deals, votes and disputes change what you earn; buying and selling on the spot never pays; contracts pay once; at the worst relations, no attack on an innocent player and every harbour still open and filling ships |
 | Second graphics round (planned) | A smoke trail is never longer than about one and a half ship lengths, at any time speed; limits on triangles, draw calls and download still hold |
-| Interface (planned) | Every button is at least 44 pt, nothing overlaps or is cut off in either orientation, common tasks take three taps at most |
+| Interface | The best trip earns about what it promises; ships are filtered and compared rightly; important messages stay until seen and lead to what they name; weapons stay away until needed. Checked in a browser at seven sizes and three text sizes: every button is at least 44 pt, nothing overlaps or is cut off |
 | New weapons (planned) | Each has a counter that works; mines never harm anyone but by the player's doing; the navy uses only what it paid for; no attack on an innocent player |
 | Many more ships (planned) | The same tests as for the ships of milestone 10, for all of them; passengers and new goods are no endless money |
 | Sound (planned) | Every weapon and hit has its sound; no more voices at once than an iPad can play, also in sped-up time |
@@ -759,7 +775,7 @@ Tests run on every push. Only a passing build is published.
 | **11. Companies and shares** (built) | Companies with real money, ships and property, share trading, dividends, takeovers, bankruptcy | You can buy a company with what you earn, and its price follows what really happens to it |
 | **12. Politics** (built) | Relations, agreements, disputes, council votes, contracts, news | A vote or a deal changes your profit, and no dispute leads to an attack on you or a closed harbour |
 | **13. Graphics, second round** (built; speed on a real iPad still to be confirmed) | Funnel smoke put right first, then a button to buy new ships from anywhere. After that finer ships, islands, buildings and harbours | Smoke looks right at every time speed, a new ship can be bought in three taps with all your ships at sea, a harbour and an island look good from close by, and Automatic still holds 60 fps on your iPad |
-| **14. Cleaner interface** | One look everywhere, calmer view at sea, full-screen fleet map, better shipyard and trading, message list | Common tasks take three taps at most, in both orientations, and a new player still earns a profit within five minutes |
+| **14. Cleaner interface** (built) | One look everywhere, calmer view at sea, full-screen fleet map, better shipyard and trading, message list | Common tasks take three taps at most, in both orientations, and a new player still earns a profit within five minutes |
 | **15. New weapons** | 12 new weapons and 12 warships that use them | Every weapon is best at something, and every one has a counter that works |
 | **16. Many more ships** | About 24 cargo, passenger, fishing and support ships, new goods, passengers, liveries | Every one of about 60 ships is the best choice for some job |
 | **17. New sound** | All sounds made anew, combat above all; direction, distance and echo; separate volumes | With your eyes closed you can tell what was fired, how far away, and from which side |

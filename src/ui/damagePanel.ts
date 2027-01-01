@@ -15,7 +15,7 @@ export class DamagePanel {
   private readonly title = make('h2');
   private readonly hull = make('div', { class: 'hull' });
   private readonly facts = make('div', { class: 'facts' });
-  private readonly priorities = make('div', { class: 'tabs' });
+  private readonly priorities = make('div', { class: 'segments' });
   private readonly level: HTMLButtonElement;
   private cells: { box: HTMLElement; water: HTMLElement; heat: HTMLElement; wreck: HTMLElement; holes: HTMLElement; crew: HTMLElement }[] = [];
 
@@ -28,7 +28,7 @@ export class DamagePanel {
       } }));
     }
     this.panel.append(
-      make('header', {}, this.title, make('button', { text: 'Close', on: () => this.hide() })),
+      make('header', {}, this.title, make('button', { class: 'square', icon: 'close', label: 'Close', on: () => this.hide() })),
       this.hull, make('div', { class: 'ends' }, make('span', { text: 'Stern' }),
         make('span', { text: 'Tap a compartment to send the teams there first' }), make('span', { text: 'Bow' })),
       this.priorities, this.level, this.facts);

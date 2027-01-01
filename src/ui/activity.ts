@@ -41,7 +41,7 @@ export function activity(world: World, ship: Ship): string {
     let left = 0;
     for (const p of ship.waypoints!.slice(ship.waypointIndex)) { left += Math.hypot(p.x - from.x, p.z - from.z); from = p; }
     const minutes = left / (0.9 * ship.spec.maxSpeed * (ship.tow?.share ?? 1)) / 60;
-    return `${ship.tow ? 'Under tow to' : 'To'} ${ports[ship.destination]!.name}: ${(left / 1000).toFixed(1)} km, about ${Math.ceil(minutes)} min`;
+    return `${ship.tow ? 'Under tow to' : 'To'} ${ports[ship.destination]!.name}: ${(left / 1000).toFixed(1)} km, ${Math.ceil(minutes)} min`;
   }
   return ship.throttleOrder === 0 ? 'Stopped' : 'You have the helm';
 }

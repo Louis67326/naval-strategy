@@ -516,7 +516,7 @@ export class Politics {
     const kindness = 1 + this.relation(YOU, c.name) / 500;
     const add = (made: Fresh<Contract>): void => {
       this.contracts.push({ ...made, id: world.takeId(), taken: false } as Contract);
-      if (this.first('contract')) world.report({ type: 'news', message: `${c.name} offers you a contract. See Companies on the fleet map.`, urgent: false });
+      if (this.first('contract')) world.report({ type: 'news', message: `${c.name} offers you a contract. See Contracts on the map.`, urgent: false });
     };
     const ships = this.companies.merchants(c).filter((s) => !world.traffic!.guarded(s) && !this.contracts.some((x) => x.kind === 'escort' && x.shipId === s.id));
     if (rng.next() < 0.35 && ships.length && world.mine.some((s) => armed(s.spec) && !s.spec.submarine)) {

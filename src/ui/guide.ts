@@ -1,8 +1,8 @@
 import type { Ship } from '../sim/ship';
 import { SHIP_CLASSES } from '../sim/catalog';
-import { GOODS } from '../sim/market';
 import { moneyText } from '../sim/trade';
 import type { World } from '../sim/world';
+import { deals } from './deals';
 import { byId, make } from './dom';
 
 const KEY = 'naval-strategy-guide';
@@ -10,20 +10,10 @@ const SHIP_KEY = 'naval-strategy-guide-ship';
 /** Fast enough for a first voyage. */
 const FAST = 15;
 
-export type Step = 'open' | 'buy' | 'leave' | 'map' | 'pick' | 'send' | 'time' | 'wait' | 'sell' | 'done';
+export type Step = 'open' | 'buy' | 'sail' | 'map' | 'pick' | 'send' | 'time' | 'wait' | 'sell' | 'done';
 /** What the player can see at the moment. */
 export interface Screen { port: boolean; map: boolean; chosen: number | null; warp: number; /** Choosing a new ship. */ shop?: boolean }
 export interface Advice { step: Step; text: string; /** Port to point out on the map. */ portId: number | null }
-
-/** Where the cargo aboard is known to fetch most. Null if that is right here. */
-function bestPort(world: World, ship: Ship): number | null {
-  const trade = world.trade!;
-  const lots = trade.hold(ship.id);
-  const worth = (port: number): number => lots.reduce((a, l) => a + trade.reports[port]!.quotes[l.good]!.sell * l.tonnes, 0);
-  const ports = world.land!.ports.filter((p) => p.maxLength >= ship.spec.length).map((p) => p.id);
-  const best = ports.reduce((a, b) => (worth(b) > worth(a) ? b : a));
-  return best === ship.dockedAt ? null : best;
-}
 
 /** The next thing a new player should do, worked out afresh from the state of the game, so no order of play can confuse it. */
 export function advise(world: World, ship: Ship, screen: Screen, sold: boolean): Advice {
@@ -32,18 +22,19 @@ export function advise(world: World, ship: Ship, screen: Screen, sold: boolean):
   if (sold) return say('done', `Sold! You now have ${moneyText(trade.money)}. Buy low, sell high, and repeat.`);
   const lot = trade.hold(ship.id)[0];
   if (ship.dockedAt === null) {
-    if (ship.destination === null) return screen.map ? say('pick', 'Tap a port on the map, then tap Send.') : say('map', 'Tap Fleet map to choose where to go.');
+    if (ship.destination === null) return screen.map ? say('pick', 'Tap a harbour on the map, then tap Send.') : say('map', 'Tap Map to choose where to go.');
     const port = world.land!.ports[ship.destination]!.name;
-    if (screen.warp < FAST) return say('time', `${ship.name} finds its own way to ${port}. Tap Time until it says ${FAST}×.`);
-    return say('wait', `On the way to ${port}. You can look around: drag to turn, pinch to zoom.`);
+    if (screen.warp < FAST) return say('time', `${ship.name} finds its own way to ${port}. Tap the clock until it says ${FAST}×.`);
+    return say('wait', `On the way to ${port}. Look around: drag to turn, pinch to zoom.`);
   }
-  if (!lot) return screen.port ? say('buy', 'Goods in green sell for more somewhere else. Tap Buy to fill your ship with grain.') : say('open', 'Tap the button for the port to open its market.');
-  const good = GOODS[lot.good]!.name.toLowerCase();
-  const portId = bestPort(world, ship);
-  if (portId === null) return screen.port ? say('sell', `This is the place to sell. Tap Sell to sell your ${good}.`) : say('open', 'Tap the button for the port to open its market.');
-  const { name } = trade.port(portId);
-  if (screen.map) return screen.chosen === portId ? say('send', `Tap Send ${ship.name} here.`) : say('pick', `${name} pays most for ${good}. Tap it on the map.`, portId);
-  return screen.port ? say('leave', `Your hold has ${good} aboard. Tap Choose destination.`) : say('map', `Tap Fleet map to take your ${good} to ${name}.`);
+  const best = deals(world, ship)[0];
+  if (screen.map && best?.kind === 'trip' && lot) {
+    const { name } = trade.port(best.portId);
+    return screen.chosen === best.portId ? say('send', `Tap Send ${ship.name} here.`) : say('pick', `${name} pays most for your cargo. Tap it on the map.`, best.portId);
+  }
+  if (!screen.port) return say('open', screen.map ? 'Close the map, then tap the orange button to trade.' : 'Tap the orange button to trade.');
+  if (!lot) return say('buy', 'The top card shows the best trip from here. Tap Buy to load your ship.');
+  return best?.kind === 'here' ? say('sell', 'This is the place to sell. Tap Sell everything.') : say('sail', 'Your cargo is aboard. Tap Set sail, and the ship finds its own way.');
 }
 
 /** Left over after buying a ship, so that there is something to trade with. */
@@ -94,7 +85,7 @@ export class Guide {
     const over = this.world.mine.length > 1 || this.world.trade!.orders.length > 0;
     if (over) { this.endHint(); return; }
     if (!canGrow(this.world) && !told) return;
-    const text = screen.shop ? 'Choose a ship, then the yard that builds it.' : screen.map ? 'Tap Ships, then Buy a new ship. It makes no difference where your ship is now.' : 'You can afford a second ship. Tap Fleet map to buy it.';
+    const text = screen.shop ? 'Choose a ship and tap Buy. The nearest yard builds it.' : screen.map ? 'Tap Buy a new ship. It makes no difference where your ship is now.' : 'You can afford a second ship. Tap Map to buy it.';
     if (this.shown === `ship ${text}`) return;
     this.shown = `ship ${text}`;
     document.body.dataset.guide = screen.map ? 'shop' : 'map';
@@ -121,7 +112,7 @@ export class Guide {
       document.body.dataset.guide = step;
       this.box.hidden = false;
       this.box.replaceChildren(make('p', { text }), ...(step === 'done'
-        ? [make('p', { text: 'With more money, buy another ship on the fleet map, set up a route on the fleet map so that ships trade by themselves, or buy an oil field for free fuel.' })] : []),
+        ? [make('p', { text: 'On the map you can buy more ships, set up routes so that they trade by themselves, or buy an oil field for free fuel.' })] : []),
       make('button', { class: step === 'done' ? 'primary' : '', text: step === 'done' ? 'Close' : 'Skip the guide', on: () => this.stop() }));
     }
     return portId;
