@@ -116,10 +116,17 @@ export function tubes(b: Builder, x: number, y: number, z: number): void {
   for (const k of [-1.3, 1.3]) b.box(x, y, z + k, 4, 0.9, 0.4, DARK);
 }
 
+/** Width of one hatch. */
+export const HATCH = 1.45;
+export const HATCH_PAINT = 0x59636a;
 /** Hatches over missiles that leave straight up. */
 export function cells(b: Builder, x: number, y: number, z: number, long: number, wide: number): void {
   b.box(x + (long - 1) * 0.95, y, z, long * 1.95, 0.35, wide * 1.95, GREY);
-  for (let i = 0; i < long; i++) for (let j = 0; j < wide; j++) b.box(x + i * 1.9, y + 0.35, z + (j - (wide - 1) / 2) * 1.9, 1.45, 0.14, 1.45, 0x59636a);
+  for (let i = 0; i < long; i++) for (let j = 0; j < wide; j++) {
+    const at: Place = [x + i * 1.9, y + 0.35, z + (j - (wide - 1) / 2) * 1.9];
+    b.box(...at, HATCH, 0.14, HATCH, HATCH_PAINT);
+    b.hatches.push(at);
+  }
 }
 
 export function flightDeck(b: Builder, x: number, y: number, length: number, width: number): void {

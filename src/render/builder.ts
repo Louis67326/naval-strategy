@@ -16,6 +16,8 @@ export class Builder {
   private readonly kinds: number[] = [];
   /** What the next parts are made of: see material.ts. Dark glass is always glazed. */
   kind: number = PAINT;
+  /** Places of the hatches over missiles. */
+  readonly hatches: [number, number, number][] = [];
 
   /** `fine` models have rails, rounded edges and small fittings; the others are for a distance. */
   constructor(readonly fine = true) {}

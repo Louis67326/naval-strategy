@@ -1,11 +1,12 @@
 import { CanvasTexture, Color, Group, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type BufferGeometry, type Scene, type Texture } from 'three';
-import { vec } from '../sim/math';
+import { vec, type Vec3 } from '../sim/math';
 import type { Ship } from '../sim/ship';
 import { armed, halfBreadth, type ShipSpec } from '../sim/shipSpec';
 import { Builder } from './builder';
 import { AIR } from './glsl';
 import { SOFT, modelMaterial, newWear, type Wear } from './material';
-import { LIGHT } from './shipParts';
+import { HATCH, HATCH_PAINT } from './shipParts';
+import { shapesOf } from './shipModel';
 
 /** Name, company and number of a ship, painted on its sides. */
 export class Sign {
@@ -64,7 +65,17 @@ function sailor(): BufferGeometry {
     b.ball(0, 1.58, 0, 0.12, 0.15, 0.11, 0x8a6248).box(0, 1.65, 0, 0.27, 0.13, 0.25, 0xf0c030);
   }).geometry();
 }
-const lid = (): BufferGeometry => new Builder(false).box(0.45, 0, 0, 0.9, 0.09, 0.9, LIGHT).geometry();
+/** A hatch hinged at its after edge, painted outside and bare inside. */
+const lid = (): BufferGeometry => new Builder(false).box(HATCH / 2, 0, 0, HATCH, 0.1, HATCH, HATCH_PAINT).box(HATCH / 2, -0.05, 0, HATCH * 0.8, 0.05, HATCH * 0.8, 0x3a4044).geometry();
+/** The tube below it, scorched by the missile that left. */
+function mouth(): BufferGeometry {
+  const b = new Builder(false);
+  b.kind = SOFT;
+  const r = HATCH / 2;
+  b.box(0, 0, 0, HATCH * 0.84, 0.03, HATCH * 0.84, 0x030303);
+  for (const s of [-1, 1]) b.box(s * r * 0.92, 0, 0, r * 0.16, 0.06, HATCH, 0x24282b).box(0, 0, s * r * 0.92, HATCH, 0.06, r * 0.16, 0x24282b);
+  return b.geometry();
+}
 
 const CREW = 7;
 const MOST_CREW = CREW * 7;
@@ -73,19 +84,20 @@ const MOST_LIDS = 24;
 const CREW_SEEN = 420;
 const OPEN = 3.5;
 
-interface Hatch { ship: Ship; x: number; y: number; z: number; left: number }
+interface Hatch { ship: Ship; cell: number; x: number; y: number; z: number; left: number }
 
 /** What moves on and under ships: crew at work, screws, and the hatches over missiles. */
 export class ShipLife {
   private readonly material = modelMaterial(newWear(0.15));
   private readonly crew = new InstancedMesh(sailor(), this.material, MOST_CREW);
   private readonly lids = new InstancedMesh(lid(), this.material, MOST_LIDS);
+  private readonly mouths = new InstancedMesh(mouth(), this.material, MOST_LIDS);
   private readonly blades = [screw(4), screw(7)];
   private readonly hatches: Hatch[] = [];
   private n = 0;
 
   constructor(scene: Scene) {
-    for (const mesh of [this.crew, this.lids]) { mesh.frustumCulled = false; mesh.castShadow = true; scene.add(mesh); }
+    for (const mesh of [this.crew, this.lids, this.mouths]) { mesh.frustumCulled = false; mesh.castShadow = true; scene.add(mesh); }
     for (let i = 0; i < MOST_CREW; i++) this.crew.setColorAt(i, new Color([0xd8702a, 0x2f5f8f, 0xe0b030, 0xd8d9d6][i % 4]!));
   }
 
@@ -99,14 +111,24 @@ export class ShipLife {
     return mesh;
   }
 
-  /** A missile has left this place in the world: open the hatch nearest to it. */
-  launched(at: { x: number; y: number; z: number }, ships: readonly Ship[]): void {
+  /** A missile has left: opens the hatch over the next full tube and tells where in the world that is, if the ship has any. */
+  launched(at: Vec3, ships: readonly Ship[]): Vec3 | null {
     const near = (s: Ship): number => Math.hypot(s.position.x - at.x, s.position.z - at.z);
     const ship = [...ships].sort((a, b) => near(a) - near(b))[0];
-    if (!ship || near(ship) > ship.spec.length) return;
-    const p = ship.toDesign(vec(at.x, at.y, at.z));
-    this.hatches.push({ ship, x: p.x, y: p.y, z: p.z, left: OPEN });
+    if (!ship || near(ship) > ship.spec.length) return null;
+    const p = ship.toDesign(at);
+    const open = new Set(this.hatches.filter((h) => h.ship === ship).map((h) => h.cell));
+    const last = this.hatches.filter((h) => h.ship === ship).at(-1)?.cell ?? -1;
+    const cells = shapesOf(ship.spec).hatches.map(([x, y, z], cell) => ({ cell, x, y, z }));
+    if (!cells.length) return null;
+    // The group nearest to where it left, and in that the next tube in turn
+    const group = cells.reduce((a, b) => (Math.abs(a.x - p.x) <= Math.abs(b.x - p.x) ? a : b));
+    const here = cells.filter((c) => Math.abs(c.x - group.x) < 18 && !open.has(c.cell));
+    const c = here.find((o) => o.cell > last) ?? here[0];
+    if (!c) return null;
+    this.hatches.push({ ship, ...c, left: OPEN });
     if (this.hatches.length > MOST_LIDS) this.hatches.shift();
+    return ship.toWorld(vec(c.x, c.y + 1, c.z));
   }
 
   start(): void { this.n = 0; }
@@ -140,10 +162,16 @@ export class ShipLife {
     while (this.hatches.length && this.hatches[0]!.left <= 0) this.hatches.shift();
     this.hatches.forEach((h, i) => {
       const c = h.ship.centreOfGravity;
-      const open = Math.min(1, (OPEN - h.left) * 6 + 0.3, h.left * 1.5);
-      const m = new Matrix4().compose(new Vector3(h.x - 0.5 - c.x, h.y + 0.05 - c.y, h.z - c.z), new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), open * 1.9), new Vector3(1, 1, 1));
-      this.lids.setMatrixAt(i, m.premultiply(groupOf(h.ship).matrix));
+      const open = Math.max(0, Math.min(1, (OPEN - h.left) * 7 + 0.4, h.left * 1.3));
+      const ship = groupOf(h.ship).matrix;
+      const one = new Vector3(1, 1, 1);
+      const place = (x: number, y: number): Vector3 => new Vector3(h.x + x - c.x, h.y + y - c.y, h.z - c.z);
+      this.mouths.setMatrixAt(i, new Matrix4().compose(place(0, 0.14), new Quaternion(), one).premultiply(ship));
+      this.lids.setMatrixAt(i, new Matrix4().compose(place(-HATCH / 2, 0.2), new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), open * 1.85), one).premultiply(ship));
     });
+    this.mouths.count = this.hatches.length;
+    this.mouths.visible = this.hatches.length > 0;
+    this.mouths.instanceMatrix.needsUpdate = true;
     this.lids.count = this.hatches.length;
     this.lids.visible = this.hatches.length > 0;
     this.lids.instanceMatrix.needsUpdate = true;

@@ -68,7 +68,7 @@ const DESIGNS = new Map<ShipSpec, Design>([
 export const designOf = (spec: ShipSpec): { radar?: Place } => DESIGNS.get(spec)!;
 export const MODELLED: readonly ShipSpec[] = [...DESIGNS.keys()];
 
-interface Shapes { fine: BufferGeometry; simple: BufferGeometry; radar: BufferGeometry | null; turrets: { mount: BufferGeometry; barrel: BufferGeometry }[] }
+interface Shapes { fine: BufferGeometry; simple: BufferGeometry; radar: BufferGeometry | null; hatches: Place[]; turrets: { mount: BufferGeometry; barrel: BufferGeometry }[] }
 const shapes = new Map<ShipSpec, Shapes>();
 
 /** Height over the deck of the flag at the stern. */
@@ -102,12 +102,14 @@ export function shapesOf(spec: ShipSpec): Shapes {
   if (s) return s;
   const design = DESIGNS.get(spec);
   if (!design) throw new Error(`No model for ${spec.name}`);
+  let hatches: Place[] = [];
   const whole = (fine: boolean): BufferGeometry => {
     const b = new Builder(fine);
     const hull = new Hull(spec, design.hull ?? { side: GREY, deck: GREY, flare: 0, sheer: 0 });
     if (design.hull) hull.addTo(b);
     design.make(b, spec, hull);
     lights(b, spec, design.funnel);
+    hatches = b.hatches;
     return b.geometry();
   };
   let radar: BufferGeometry | null = null;
@@ -116,7 +118,7 @@ export function shapesOf(spec: ShipSpec): Shapes {
     radar = new Builder().box(0, 0.35, 0, 0.5, 0.55, wide, armed(spec) ? DARK : 0xe2e5e2).post(0, -0.4, 0, 0.8, 0.22, 0.22, DARK).geometry();
   }
   s = {
-    fine: whole(true), simple: whole(false), radar,
+    fine: whole(true), simple: whole(false), radar, hatches,
     turrets: (spec.guns ?? []).map((gun) => {
       const mount = new Builder();
       turret(mount, gun.calibre);
