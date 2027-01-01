@@ -1,4 +1,4 @@
-import { Color, DoubleSide, MeshStandardMaterial, ShaderChunk, Vector2, Vector4, type Material } from 'three';
+import { Color, DataTexture, DoubleSide, MeshStandardMaterial, ShaderChunk, Vector2, Vector3, Vector4, type Material, type Texture } from 'three';
 import { AIR, COMMON_GLSL } from './glsl';
 import { groundTexture } from './noise';
 
@@ -97,10 +97,22 @@ export interface Wear {
   uAge: { value: number };
   /** The owner's colour, in the parts made of SIDE and LIVERY. */
   uPaint: { value: Color };
+  /** Lettering: the upper half is the name, the lower half the company or number. */
+  uSign: { value: Texture };
+  /** Half the length, freeboard and half the beam of the ship, and 1 for merchants, 2 for warships, 0 for no lettering. */
+  uSignAt: { value: Vector4 };
+  /** How fiercely it burns inside. */
+  uFire: { value: number };
+  /** Where a sinking ship breaks in two, how far the halves have tilted, and the height above which masts give way. */
+  uBreak: { value: Vector3 };
 }
+const plain = new DataTexture(new Uint8Array(4), 1, 1);
+plain.needsUpdate = true;
+export const NO_SIGN: Texture = plain;
 export const newWear = (age = 0.35): Wear => ({
   uScars: { value: Array.from({ length: MAX_SCARS }, () => new Vector4()) }, uScarCount: { value: 0 },
   uSoot: { value: new Float32Array(MAX_SECTIONS) }, uSections: { value: new Vector2(0, 1) }, uAge: { value: age }, uPaint: { value: new Color(0x7d8890) },
+  uSign: { value: NO_SIGN }, uSignAt: { value: new Vector4() }, uFire: { value: 0 }, uBreak: { value: new Vector3(0, 0, 1e4) },
 });
 
 /** Ships and buildings. Each part reflects sun and sky according to what it is made of. */
@@ -109,7 +121,39 @@ export const modelMaterial = (wear: Wear = newWear()): MeshStandardMaterial => o
   new MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, shadowSide: DoubleSide }), {
     key: 'model',
     uniforms: { ...wear, uGround: { value: groundTexture() } },
-    vertexPars: 'attribute float kind;\nvarying float vKind;\nvarying vec3 vSpot, vFace, vAxisX, vAxisY;',
+    vertexPars: /* glsl */ `
+      attribute float kind;
+      varying float vKind;
+      varying vec3 vSpot, vFace, vAxisX, vAxisY;
+      uniform vec4 uScars[${MAX_SCARS}];
+      uniform int uScarCount;
+      uniform float uSoot[${MAX_SECTIONS}];
+      uniform vec2 uSections;
+      uniform vec3 uBreak;`,
+    shape: /* glsl */ `
+      // Plates are pushed in round every hole.
+      for (int i = 0; i < ${MAX_SCARS}; i++) {
+        if (i >= uScarCount) break;
+        float r = abs(uScars[i].w);
+        float push = 1.0 - smoothstep(0.4, 3.0, length(position - uScars[i].xyz) / r);
+        transformed.z -= sign(uScars[i].z) * push * r * 0.42;
+        transformed.y += push * r * 0.18 * sin(position.x * 2.3 + position.y * 3.1);
+      }
+      // Masts lean over where the ship has been gutted.
+      if (position.y > uBreak.z) {
+        int at = int(clamp(floor((position.x - uSections.x) / uSections.y), 0.0, ${(MAX_SECTIONS - 1).toFixed(1)}));
+        float lean = smoothstep(0.55, 1.0, uSoot[at]) * (position.y - uBreak.z);
+        transformed.z += lean * 0.62;
+        transformed.y -= lean * 0.26;
+      }
+      // Broken in two: both ends rise and the middle goes down.
+      if (uBreak.y > 0.0) {
+        float off = transformed.x - uBreak.x;
+        float turn = (off > 0.0 ? 1.0 : -0.75) * uBreak.y;
+        transformed.xy = vec2(uBreak.x, 0.0) + mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * vec2(off, transformed.y);
+        transformed.x += sign(off) * uBreak.y * 9.0;
+        transformed.y -= uBreak.y * 14.0;
+      }`,
     vertex: 'vKind = kind; vSpot = position; vFace = normal; vAxisX = normalMatrix[0]; vAxisY = normalMatrix[1];',
     fragmentPars: /* glsl */ `
       varying float vKind;
@@ -120,7 +164,16 @@ export const modelMaterial = (wear: Wear = newWear()): MeshStandardMaterial => o
       uniform float uSoot[${MAX_SECTIONS}];
       uniform vec2 uSections;
       uniform float uAge;
-      uniform vec3 uPaint;
+      uniform vec3 uPaint, uBreak;
+      uniform sampler2D uSign;
+      uniform vec4 uSignAt;
+      uniform float uFire;
+      /** How white a place is with one row of the lettering round this middle. */
+      float lettering(vec2 at, vec2 middle, float width, float row) {
+        vec2 uv = (at - middle) / vec2(width, width / 8.0) + 0.5;
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 0.0;
+        return texture2D(uSign, vec2(uv.x, (uv.y + row) * 0.5)).r;
+      }
       float litPane = 0.0, partRough = 0.55, partMetal = 0.0;
       vec2 partSlope = vec2(0.0);
       bool isKind(float k) { return abs(vKind - k) < 0.5; }
@@ -209,6 +262,31 @@ export const modelMaterial = (wear: Wear = newWear()): MeshStandardMaterial => o
         rust = uAge * 0.6 * smoothstep(0.68, 0.84, fine.b * 0.45 + broad.b * 0.65);
         diffuseColor.rgb *= 0.95 + 0.1 * broad.b;
       }
+      // Name on both bows and the stern, company amidships, and marks that show how deep the ship lies.
+      if (uSignAt.w > 0.5 && !lying && (isKind(4.0) || isKind(9.0))) {
+        float side = sign(vFace.z);
+        float high = uSignAt.y;
+        float half_ = uSignAt.x;
+        float text = 0.0;
+        if (!across) {
+          float size = clamp(high * 0.16, 0.5, 1.5);
+          if (uSignAt.w < 1.5) {
+            text = lettering(vec2((vSpot.x - half_ * 0.74) * side, vSpot.y), vec2(0.0, high * 0.78), size * 11.0, 1.0);
+            text = max(text, lettering(vec2((vSpot.x + half_ * 0.06) * side, vSpot.y), vec2(0.0, high * 0.47), min(high * 5.6, half_ * 0.9), 0.0));
+          } else text = lettering(vec2((vSpot.x - half_ * 0.72) * side, vSpot.y), vec2(0.0, high * 0.52), high * 4.6, 0.0);
+          // Draught marks every metre at both ends and amidships, and the load line
+          for (int i = -1; i < 2; i++) {
+            float off = abs(vSpot.x - float(i) * half_ * 0.82);
+            float long_ = fract(vSpot.y / 2.0 + 0.05) < 0.5 ? 0.55 : 0.3;
+            if (off < long_ && vSpot.y < 2.4) text = max(text, (1.0 - smoothstep(0.06, 0.09, abs(fract(vSpot.y + 0.5) - 0.5))) * close);
+          }
+          float ringed = abs(length(vec2(vSpot.x - 3.0, vSpot.y - 0.5)) - 0.55);
+          if (uSignAt.w < 1.5) text = max(text, max(1.0 - smoothstep(0.05, 0.08, ringed), step(abs(vSpot.x - 3.0), 0.9) * (1.0 - smoothstep(0.05, 0.08, abs(vSpot.y - 0.5)))) * close);
+        } else if (vSpot.x < -half_ * 0.9) text = lettering(vec2(vSpot.z, vSpot.y), vec2(0.0, high * 0.7), min(uSignAt.z * 1.3, high * 1.6), 1.0);
+        float bright = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+        diffuseColor.rgb = mix(diffuseColor.rgb, bright > 0.32 ? vec3(0.05, 0.07, 0.10) : vec3(0.78, 0.78, 0.75), text * 0.92);
+        rust *= 1.0 - 0.6 * text;
+      }
       rust = clamp(rust, 0.0, 1.0);
       diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.17, 0.065, 0.025), vec3(0.30, 0.13, 0.05), fine.b), rust * 0.85);
       partRough = mix(partRough, 0.95, rust);
@@ -242,6 +320,13 @@ export const modelMaterial = (wear: Wear = newWear()): MeshStandardMaterial => o
       partMetal *= 1.0 - max(soot * 0.8, hole);
       litPane *= 1.0 - soot;
 
+      if (uBreak.y > 0.0) {
+        // The torn ends, and the dark inside of the hull
+        float gap = abs(vSpot.x - uBreak.x) - 1.5 - 5.0 * broad.b - 2.0 * fine.a;
+        if (gap < 0.0) discard;
+        if (!gl_FrontFacing) { diffuseColor.rgb = vec3(0.018, 0.016, 0.015); hole = 1.0; }
+      }
+
       // Rain darkens and polishes whatever it falls on.
       float wet = uWet * (lying ? 1.0 : 0.55) * (1.0 - hole);
       diffuseColor.rgb *= 1.0 - 0.35 * wet * step(partMetal, 0.5);
@@ -261,5 +346,6 @@ export const modelMaterial = (wear: Wear = newWear()): MeshStandardMaterial => o
       vec3 share = base + (max(vec3(smoothness), base) - base) * pow(1.0 - clamp(dot(toEye, worldNormal), 0.0, 1.0), 5.0);
       totalEmissiveRadiance += around * share * mix(0.25, 1.0, smoothness) * (1.0 - 0.95 * max(soot, hole));
       totalEmissiveRadiance += vec3(1.0, 0.68, 0.34) * litPane * uNight * (isKind(3.0) ? 0.28 : 0.75);
+      totalEmissiveRadiance += vec3(1.3, 0.34, 0.05) * hole * min(1.0, uFire) * (0.55 + 0.45 * sin(uClock * 11.0 + vSpot.x) * sin(uClock * 7.3 + vSpot.y)) * (0.1 + 2.2 * pow(texture2D(uGround, flatAt / 3.1 + vec2(0.0, -uClock * 0.25)).a, 2.0));
       if (isKind(2.0)) totalEmissiveRadiance += diffuseColor.rgb * (0.1 + 11.0 * uNight);`,
   });

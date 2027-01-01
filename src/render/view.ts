@@ -1,6 +1,6 @@
 import {
   ACESFilmicToneMapping, Color, DirectionalLight, Group, HemisphereLight, PerspectiveCamera, Quaternion,
-  Mesh, Scene, Vector2, Vector3, WebGLRenderer, type Material,
+  DoubleSide, Mesh, Scene, Vector2, Vector3, WebGLRenderer, type Material,
 } from 'three';
 import { clamp, scale, sub, add, vec, wrapAngle, type Vec3 } from '../sim/math';
 import type { Ship } from '../sim/ship';
@@ -18,13 +18,15 @@ import { ladder, type Effects as Quality, type Rung, type Setting } from './qual
 import { groundHeight, shoreMap } from './terrain';
 import { Ocean } from './ocean';
 import { Governor } from './resolution';
+import { NO_SIGN } from './material';
+import { ShipLife, Sign } from './shipLife';
 import { LandView } from './landView';
 import { Scars } from './scars';
 import { plume, strew } from './plume';
 import { Portraits } from './portraits';
 import { PAINTS } from './paints';
 import { HelpersView } from './helpersView';
-import { MODELLED, buildShip, shapesOf, type ShipModel } from './shipModel';
+import { MODELLED, buildShip, flagHeight, shapesOf, type ShipModel } from './shipModel';
 import { Sky } from './sky';
 import { WIND, WeatherView } from './weatherView';
 
@@ -33,6 +35,11 @@ interface ShipView {
   spray: number; oil: number; close: boolean; scars: Scars;
   /** Where it was in the frame before. */
   was: Vector3;
+  sign: Sign; screw: Mesh;
+  /** Seconds since it began to break up. */
+  broken: number;
+  /** Where the guns stand on a whole ship. */
+  mounts: Vector3[];
 }
 
 const NORMAL_FOV = 50;
@@ -61,6 +68,7 @@ export class View {
   readonly weather: WeatherView;
   private readonly land: LandView | null;
   private readonly helpers: HelpersView;
+  private readonly life: ShipLife;
   readonly portraits: Portraits;
   private readonly mirror = new Mirror();
   private readonly picture: Picture;
@@ -108,6 +116,7 @@ export class View {
     this.lamps = new Lamps(this.scene);
     this.picture = new Picture(this.renderer);
 
+    this.life = new ShipLife(this.scene);
     this.land = world.land ? new LandView(this.scene, world) : null;
     this.portraits = new Portraits(this.renderer);
     this.helpers = new HelpersView(this.scene, world);
@@ -155,7 +164,8 @@ export class View {
       model.root.position.set(-c.x, -c.y, -c.z);
       group.add(model.root);
       this.scene.add(group);
-      view = { ship, group, model, ghost: false, smoke: 0, burning: 0, bubbles: 0, spray: 0, oil: 0, close: true, scars: new Scars(ship, model.root, model.hull, model.wear), was: new Vector3(ship.position.x, ship.position.y, ship.position.z) };
+      view = { ship, group, model, ghost: false, smoke: 0, burning: 0, bubbles: 0, spray: 0, oil: 0, close: true, scars: new Scars(ship, model.root, model.hull, model.wear), was: new Vector3(ship.position.x, ship.position.y, ship.position.z),
+        sign: new Sign(ship, model.wear, NO_SIGN), screw: this.life.fitScrew(ship.spec, model.root), broken: 0, mounts: model.turrets.map((t) => t.mount.position.clone()) };
       this.ships.push(view);
     }
     return view;
@@ -186,15 +196,20 @@ export class View {
 
     for (const event of events) {
       this.effects3d.handle(event);
+      if (event.type === 'launched' && event.kind !== 'torpedo') this.life.launched(event.position, this.world.ships);
       if (event.type === 'splash') this.foam.addSplash(event.position.x, event.position.z, time);
     }
     for (const view of this.ships.filter((v) => !this.world.ships.includes(v.ship))) {
       this.scene.remove(view.group);
       for (const m of view.model.materials) m.dispose(); // the shapes are shared with other ships
       view.scars.dispose();
+      view.sign.dispose();
       this.ships.splice(this.ships.indexOf(view), 1);
     }
+    this.land?.flags.start();
+    this.life.start();
     for (const ship of this.world.ships) this.poseShip(this.viewOf(ship), alpha, dt);
+    this.life.end(this.gone, (s) => this.groupOf(s));
     this.placeCamera(followed, aim, alpha, time, dt);
     this.helpers.update((s) => this.groupOf(s), alpha, dt, this.camera.position, time);
     // The sight stands among the masts of the ship, which would block the view.
@@ -204,7 +219,6 @@ export class View {
     this.foam.centreOn(this.scoped ? this.focus : this.groupOf(followed).position, time);
     this.ocean.update(this.world.waves, time, this.camera.position, this.foam.centre);
     AIR.uClock.value = (AIR.uClock.value + dt) % 5000;
-    this.land?.flags.start();
     this.land?.update(this.world.waves, time, this.groupOf(followed).position, dt);
     this.smokeTown();
     this.land?.flags.end();
@@ -311,8 +325,11 @@ export class View {
     const away = group.position.distanceTo(this.camera.position);
     const seen = away * (this.camera.fov / NORMAL_FOV);
     this.chooseModel(view);
+    // It falls with the mast of a gutted section.
+    if (model.radar) model.radar.visible &&= !ship.lost && (ship.damage.wreck[ship.damage.compartmentAt(model.radar.position.x)] ?? 0) < 0.6;
     if (model.radar && !ship.lost) model.radar.rotation.y -= dt * (ship.dockedAt === null ? 2.2 : 0);
     if (away > 2500) return;
+    this.dress(view, away, dt);
     if (!ship.lost && !ship.submerged && seen < 1400) this.throwSpray(view);
     if (ship.lost || ship.spec.submarine) return;
     const v = ship.velocity;
@@ -320,6 +337,21 @@ export class View {
     const [x, y, z] = model.funnel;
     view.smoke = strew(view.smoke, puff.rate, this.gone, (share) =>
       this.effects3d.funnelSmoke(this.earlier(view, vec(x, y, z), share), Math.abs(ship.throttle), puff, this.gone * (1 - share)));
+  }
+
+  /** Lettering, flag, crew and screw. */
+  private dress(view: ShipView, away: number, dt: number): void {
+    const { ship, group, model } = view;
+    view.sign.update(view.close);
+    // The sea hides the screws of ships that float upright.
+    view.screw.visible = view.close && (ship.spec.submarine === true || ship.lost);
+    if (view.screw.visible && !ship.lost) view.screw.rotation.x += dt * (1 + 9 * ship.throttle);
+    group.updateMatrix();
+    this.life.walk(ship, group, away);
+    if (!this.land || away > 900 || ship.lost || ship.submerged || ship.spec.submarine) return;
+    const c = ship.centreOfGravity;
+    const top = new Vector3(-ship.spec.length * 0.497 - c.x, ship.spec.freeboard + flagHeight(ship.spec) + 0.2 - c.y, -c.z).applyMatrix4(group.matrix);
+    this.land.flags.fly(top, Math.min(3, 1 + ship.spec.length * 0.009), model.wear.uPaint.value);
   }
 
   /** Chimneys of the town close by. */
@@ -399,6 +431,8 @@ export class View {
     const dt = this.gone;
     view.scars.update(view.close);
     const heat = damage.fire.reduce((a, b) => a + b, 0);
+    view.model.wear.uFire.value = ship.lost ? 0 : heat * 2;
+    this.breakUp(view);
     view.burning = strew(view.burning, 20 * Math.min(2, heat) * (0.35 + 0.65 * this.effectsNow.particles), dt, (share) => {
       let pick = Math.random() * heat;
       const i = Math.max(0, damage.fire.findIndex((f) => (pick -= f) < 0));
@@ -423,6 +457,30 @@ export class View {
         this.foam.addSplash(p.x + (Math.random() - 0.5) * 20, p.z + (Math.random() - 0.5) * 20, this.world.time);
       }
     }
+  }
+
+  /** Large ships break where they were hit worst as they go down. */
+  private breakUp(view: ShipView): void {
+    const { ship, model } = view;
+    if (!ship.lost || ship.spec.submarine || ship.spec.length < 60) return;
+    const { uBreak } = model.wear;
+    if (view.broken === 0) {
+      const { damage } = ship;
+      const worst = damage.wreck.map((w, i) => ({ i, bad: w + damage.holes.filter((h) => Math.abs(h.x - damage.centreX(i)) < damage.length / 2).reduce((a, h) => a + h.area, 0) }))
+        .slice(1, -1).reduce((a, b) => (b.bad > a.bad ? b : a));
+      uBreak.value.x = Math.max(-0.28, Math.min(0.28, damage.centreX(worst.i) / ship.spec.length)) * ship.spec.length;
+      for (const m of model.materials) { m.side = DoubleSide; m.needsUpdate = true; }
+    }
+    view.broken += this.gone;
+    const t = Math.min(1, view.broken / 14);
+    uBreak.value.y = Math.max(1e-4, 0.3 * t * t * (3 - 2 * t));
+    // Guns and radar are parts of their own and go with the half they stand on.
+    const along = (p: Vector3, from: Vector3): void => {
+      const off = from.x - uBreak.value.x;
+      const turn = (off > 0 ? 1 : -0.75) * uBreak.value.y;
+      p.set(uBreak.value.x + off * Math.cos(turn) - from.y * Math.sin(turn) + Math.sign(off) * uBreak.value.y * 9, off * Math.sin(turn) + from.y * Math.cos(turn) - uBreak.value.y * 14, from.z);
+    };
+    model.turrets.forEach(({ mount }, i) => { along(mount.position, view.mounts[i]!); mount.rotation.z = (view.mounts[i]!.x > uBreak.value.x ? 1 : -0.75) * uBreak.value.y; });
   }
 
   private placeCamera(ship: Ship, aim: Aim | null, alpha: number, time: number, dt: number): void {
