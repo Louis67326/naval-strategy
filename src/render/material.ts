@@ -6,6 +6,8 @@ interface Extra {
   key: string;
   uniforms?: Record<string, { value: unknown }>;
   vertexPars?: string;
+  /** Bends the shape: changes `transformed`, in the space of the model. */
+  shape?: string;
   /** Runs once the world position `vAir` is known. */
   vertex?: string;
   fragmentPars?: string;
@@ -27,7 +29,8 @@ export function outdoors<T extends Material>(material: T, extra: Extra = { key: 
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, AIR, extra.uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vAir;\n${extra.vertexPars ?? ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${extra.shape ?? ''}`)
+      .replace('#include <common>', `#include <common>\nuniform float uClock;\nvarying vec3 vAir;\n${extra.vertexPars ?? ''}`)
       .replace('#include <fog_vertex>', /* glsl */ `
         vec4 airPosition = vec4(transformed, 1.0);
         #ifdef USE_INSTANCING
@@ -68,6 +71,14 @@ export const SOFT = 8;
 /** Plates and paint in the colour the owner has chosen. */
 export const SIDE = 9;
 export const LIVERY = 10;
+/** Roof tiles in rows. */
+export const TILES = 11;
+/** Roads, yards and piers. */
+export const PAVED = 12;
+/** Loose rock, coal and sand. */
+export const RUBBLE = 13;
+/** Courses of brick or stone. */
+export const MASONRY = 14;
 
 /** Marks that one ship can show. */
 export const MAX_SCARS = 14;
@@ -124,7 +135,7 @@ export const modelMaterial = (wear: Wear = newWear()): MeshStandardMaterial => o
       vec4 fine = texture2D(uGround, flatAt / 3.1);
       vec4 broad = texture2D(uGround, flatAt / 19.0 + 0.37);
       float rust = 0.0;
-      if (vKind > 8.5) diffuseColor.rgb = uPaint;
+      if (isKind(9.0) || isKind(10.0)) diffuseColor.rgb = uPaint;
       if (isKind(1.0)) {
         if (!lying) {
           vec2 wall = flatAt / vec2(3.4, 3.1);
@@ -171,6 +182,25 @@ export const modelMaterial = (wear: Wear = newWear()): MeshStandardMaterial => o
         partRough = 0.5;
       } else if (isKind(8.0)) {
         partRough = 0.7;
+      } else if (isKind(11.0)) {
+        bool down = abs(vFace.x) > abs(vFace.z);
+        vec2 t = down ? vec2(vSpot.z, vSpot.x) : vSpot.xz;
+        float course = seam(t.y / 0.42, 0.10);
+        diffuseColor.rgb *= (0.80 + 0.4 * broad.b) * (1.0 - 0.35 * course) * (0.9 + 0.2 * hash12(floor(t / vec2(0.7, 0.42))) * close);
+        partRough = 0.85;
+      } else if (isKind(12.0)) {
+        diffuseColor.rgb *= (0.78 + 0.34 * broad.b) * (0.9 + 0.2 * mix(0.5, fine.a, close));
+        diffuseColor.rgb *= 1.0 - 0.25 * max(seam(vSpot.x / 12.0, 0.006), seam(vSpot.z / 12.0, 0.006));
+        partSlope = (fine.rg - 0.5) * 0.25 * close;
+        partRough = 0.92;
+      } else if (isKind(13.0)) {
+        diffuseColor.rgb *= 0.55 + 0.9 * fine.a;
+        partSlope = (fine.rg - 0.5) * 1.6 * close + (broad.rg - 0.5) * 0.6;
+        partRough = 0.97;
+      } else if (isKind(14.0)) {
+        float courses = max(seam(flatAt.y / 0.3, 0.05), seam(flatAt.x / 0.62 + 0.5 * mod(floor(flatAt.y / 0.3), 2.0), 0.03));
+        diffuseColor.rgb *= (0.8 + 0.4 * broad.b) * (1.0 - 0.2 * courses);
+        partRough = 0.9;
       } else if (vKind < 0.5 || isKind(10.0)) {
         partSlope = (broad.rg - 0.5) * 0.03 * close;
         rust = uAge * 0.6 * smoothstep(0.68, 0.84, fine.b * 0.45 + broad.b * 0.65);

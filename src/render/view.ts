@@ -75,6 +75,7 @@ export class View {
   /** Game time of the last frame, and how much has passed since. */
   private drawnAt: number | null = null;
   private gone = 0;
+  private chimneys = 0;
 
   constructor(canvas: HTMLCanvasElement, private readonly world: World, setting: Setting = 'auto') {
     this.renderer = new WebGLRenderer({ canvas, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
@@ -128,7 +129,7 @@ export class View {
     this.picture.steps = e.shafts;
     this.picture.glow = e.glow;
     this.sky.steps = e.clouds;
-    if (this.land) this.land.forest.density = e.trees;
+    if (this.land) { this.land.forest.density = e.trees; this.land.detailed = e.detail > 400; }
     this.effects3d.particles.density = e.particles;
     for (const v of this.ships) this.chooseModel(v);
     const { shadow } = this.sun;
@@ -202,7 +203,11 @@ export class View {
     this.foam.record(time);
     this.foam.centreOn(this.scoped ? this.focus : this.groupOf(followed).position, time);
     this.ocean.update(this.world.waves, time, this.camera.position, this.foam.centre);
-    this.land?.update(this.world.waves, time, this.groupOf(followed).position);
+    AIR.uClock.value = (AIR.uClock.value + dt) % 5000;
+    this.land?.flags.start();
+    this.land?.update(this.world.waves, time, this.groupOf(followed).position, dt);
+    this.smokeTown();
+    this.land?.flags.end();
     this.weather.update(this.world.weather?.kind ?? 'fine', dt, this.phase ?? phaseAt(this.world.time), time);
     const lit = this.scoped && aim?.kind === 'ship' ? this.world.ship(aim.shipId) : followed;
     this.sun.target.position.copy(this.groupOf(lit).position);
@@ -254,7 +259,9 @@ export class View {
     if (mirrored) {
       // Simple models will do for a reflection that the waves break up.
       for (const v of this.ships) this.showModel(v, false);
-      this.mirror.render(renderer, scene, camera, [this.ocean.mesh, this.sky.mesh, this.effects3d.particles.mesh, this.weather.rain, this.lamps.beam]);
+      this.land?.simplify(true);
+      this.mirror.render(renderer, scene, camera, [this.ocean.mesh, this.sky.mesh, this.effects3d.particles.mesh, this.weather.rain, this.lamps.beam, ...(this.land?.unmirrored ?? [])]);
+      this.land?.simplify(false);
       for (const v of this.ships) this.showModel(v, v.close);
     }
     this.ocean.reflect(mirrored ? this.mirror.target.texture : null, this.mirror.matrix, new Vector3().setFromMatrixColumn(camera.matrixWorld, 0));
@@ -313,6 +320,17 @@ export class View {
     const [x, y, z] = model.funnel;
     view.smoke = strew(view.smoke, puff.rate, this.gone, (share) =>
       this.effects3d.funnelSmoke(this.earlier(view, vec(x, y, z), share), Math.abs(ship.throttle), puff, this.gone * (1 - share)));
+  }
+
+  /** Chimneys of the town close by. */
+  private smokeTown(): void {
+    const all = this.land?.chimneys ?? [];
+    const seen = all.filter((c) => Math.hypot(c.x - this.camera.position.x, c.z - this.camera.position.z) < 3500).slice(-22);
+    this.chimneys = strew(this.chimneys, 1.1 * seen.length, this.gone, (share) => {
+      const c = seen[Math.floor(Math.random() * seen.length)]!;
+      const big = c.strength > 0.3;
+      this.effects3d.funnelSmoke(c, big ? 0.15 + 0.3 * c.strength : 0.1, { life: big ? 16 : 7, rate: 1, grow: big ? 1.5 * c.strength + 0.6 : 0.5 }, this.gone * (1 - share));
+    }, 40);
   }
 
   /** Where a place on the ship was when this share of the frame had passed. */

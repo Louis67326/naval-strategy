@@ -13,6 +13,8 @@ export const CLOUD_LOOP = 36000;
 const noon = daylight(MIDDAY);
 /** Shared by every material, so one change of light or weather reaches them all. Colours are linear. */
 export const AIR = {
+  /** Seconds since the game was opened, for flags and wings. */
+  uClock: { value: 0 },
   uHaze: { value: noon.horizon },
   uSkyMid: { value: noon.middle },
   uSkyTop: { value: noon.top },
