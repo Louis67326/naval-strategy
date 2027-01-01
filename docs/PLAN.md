@@ -4,8 +4,8 @@ A modern naval strategy game for iPad Safari. You start with a cargo ship, buy g
 one port, sell them for more at another, and use the profit to build a bigger merchant
 fleet. Warships let you rob other companies' ships, if you can live with the consequences.
 
-**Status:** milestones 1 to 10 are built. Milestones 11 and 12 are planned: section 11 describes
-them. Passages marked "Later" are ideas, and all numbers can still be tuned by playing.
+**Status:** milestones 1 to 11 are built. Milestone 12 is planned: section 11 describes
+it. Passages marked "Later" are ideas, and all numbers can still be tuned by playing.
 
 ## 1. Principles
 
@@ -283,7 +283,7 @@ Built in milestone 4, on the fleet map:
 There are **no hostile pirates or raiders**. The player is the only pirate.
 
 ### Traffic
-Eight merchant ships of four companies carry real cargo between the same ports. Large ones
+Merchant ships of four companies, eight at first, carry real cargo between the same ports. Large ones
 often have an escort. They use the same ships, autopilot and physics as the player's fleet.
 
 ### Robbing a ship
@@ -478,37 +478,47 @@ another pointless. A test compares every pair.
 
 Built after the graphics overhaul, so that every new ship is modelled only once.
 
-## 11. Companies, shares and politics (planned, milestones 11 and 12)
+## 11. Companies, shares and politics (milestone 11 built, milestone 12 planned)
 
-### Real companies (milestone 11)
-The four companies are only names on ships today. They become real businesses, with the same rules
-as the navy: nothing comes from nowhere.
+### Real companies (built in milestone 11)
+The four companies are real businesses, with the same rules as the navy: nothing comes from nowhere.
 
-- Each has money, ships, factories and harbours, earns from its own trade, and buys or sells to grow.
-- Each has a character. *Northern Line* is careful, *Calder Shipping* builds factories, *Sable & Sons*
-  takes risks, and *Blue Anchor* fights on price.
-- A company can go bankrupt. Its ships and property are auctioned, and a new company takes its place
-  after a while, so the sea never empties.
+- **Trade:** each has its own money and begins with two ships and some property. It buys cargo on the
+  same markets as you and sells it where the price is good, so its ships move prices too. It pays for
+  fuel, crews, repairs, munitions, harbour dues and the navy's duty. What you rob is its loss.
+- **Growth:** every ten minutes its board decides: order a ship (built at a yard, and paid for first),
+  trade the smallest ship for a larger one, hire an escort, buy or build a factory, buy a harbour, or
+  buy shares in another company.
+- **Characters:** *Northern Line* is careful, *Calder Shipping* builds factories, *Sable & Sons* takes
+  risks, and *Blue Anchor* fights on price.
+- **Property:** you can buy a company's factory or harbour for a quarter more than the usual price.
+  Its harbours stay open to you. Ships of 100 m and more pay dues there, $100 a metre, and so do other
+  companies' ships in yours. Nobody is turned away for want of money.
+- **Bankruptcy:** a company that owes more than everything it has would bring is closed. You have 15
+  minutes to buy its ships (half price), factories and harbours (70%) before other companies may. A new
+  company with $3,000,000 is founded after 15 minutes, so the sea never empties.
 
-### Shares (milestone 11)
+### Shares (built in milestone 11)
 Everything is paid in money, still the only currency.
 
-- Each company has 1,000 shares. The price follows what the company owns and what it earns, so sinking
-  or robbing its ships really does push the price down.
-- Buying raises the price and selling lowers it, as with goods, with a gap between the two. Buying and
-  selling straight back always loses money.
-- **Dividends:** every hour a company pays part of its profit to its owners.
+- Each company has 1,000 shares. A share is worth its part of what the company owns plus two hours of
+  average profit, so sinking or robbing its ships really does push the price down.
+- Buying raises the price and selling lowers it, as with goods, and there is a gap of 6% between the two.
+  Buying and selling straight back always loses money. The push wears off in about 20 minutes, so
+  patient buyers pay less. Buying a whole company at once costs about a third more than it is worth.
+- **Dividends:** every hour a company pays part of its profit to its owners: 30%, or 80% if it is told to.
 
 | You own | You get |
 |---|---|
 | Any share | Dividends, and a look at its accounts |
-| 10% | 10% off in its harbours |
-| 25% | A vote on its decisions; it never joins in measures against you |
-| Over 50% | Control: you set its routes, its building and its politics |
-| 100% | Merge it into your own fleet |
+| 10% | 10% off dues, ships and repairs in its harbours |
+| 25% | A vote on what it spends its profit on; from milestone 12 it never joins in measures against you |
+| Over 50% | Control: you set its routes, order and sell ships, and build, all with its money; no dues. Its politics follow in milestone 12 |
+| 100% | Merge it into your own business: ships (up to the limit of 16), property, money and debts |
 
-- Companies also buy shares in each other.
-- A Companies tab on the fleet map shows price history, owners, ships, profit and relations.
+- Companies also buy shares in each other, up to 20%.
+- The Companies tab on the fleet map shows the price over the last six hours, owners, ships, property,
+  profit and accounts. Relations follow in milestone 12.
 
 ### Politics (milestone 12)
 - **Relations** between each pair of companies, and between each company and you, from hostile to
@@ -545,7 +555,8 @@ harbours to each other.
 | Whole game | Same seed gives the same state; save then load changes nothing |
 | Graphics | Light changes without jumps and never comes from below; quality is given up in the right order; the drawn coast is the simulated coast; ship models have the simulated size, stay within their triangle limits and carry every gun on something solid |
 | New ships | Each floats, steers and survives one open compartment; no ship is beaten by another at everything; towing, salvage, supply and helicopters do their work; upgrades keep a ship afloat and seaworthy |
-| Companies (planned) | Money is conserved; no endless money from shares; 20 hours without all companies going bankrupt or one owning everything; at the worst relations, no attack on an innocent player and every harbour still open and trading |
+| Companies | Every dollar a company has can be traced; no money from buying and selling shares straight back; robbing and sinking lower the price; dividends, control, merger, bankruptcy and auction; 20 hours without all companies going bankrupt or one owning everything, no harm to an innocent player and every harbour still filling ships |
+| Politics (planned) | At the worst relations, no attack on an innocent player and every harbour still open and trading |
 | Harbours | Every harbour completely fills every ship that fits it, with every good, ten times in a row; filling up with local goods raises the price by 30% at most |
 
 Tests run on every push. Only a passing build is published.
@@ -564,7 +575,7 @@ Tests run on every push. Only a passing build is published.
 | **8. Light, water and land** (built; speed on a real iPad still to be confirmed) | First, harbours that never run out. Then graphics test and settings, planar reflections, volumetric light, clouds, time of day, detailed terrain | Any ship can be filled in any harbour it fits, and Automatic holds 60 fps on your iPad after 20 minutes of play |
 | **9. Ships up close** (built; speed on a real iPad still to be confirmed) | High-poly models, PBR materials, visible damage, particles moved by the graphics chip | The eight existing ships look right from 20 m away, and a battle with 20 ships holds 60 fps |
 | **10. More ships** (built) | 16 new kinds, two new goods, towing, salvage, supply at sea, helicopters, upgrades, colours | Every ship is the best choice for some job |
-| **11. Companies and shares** | Companies with real money, ships and property, share trading, dividends, takeovers, bankruptcy | You can buy a company with what you earn, and its price follows what really happens to it |
+| **11. Companies and shares** (built) | Companies with real money, ships and property, share trading, dividends, takeovers, bankruptcy | You can buy a company with what you earn, and its price follows what really happens to it |
 | **12. Politics** | Relations, agreements, disputes, council votes, contracts, news | A vote or a deal changes your profit, and no dispute leads to an attack on you or a closed harbour |
 
 Trade comes second because it is the heart of the game and everything else is paid for by it.

@@ -133,7 +133,8 @@ input[type='range'] { width: 100%; height: 40px; margin: 0; accent-color: var(--
 .chart-body { display: flex; gap: 18px; flex: 1; min-height: 0; }
 .chart-body canvas { width: min(60%, calc(100dvh - 130px - var(--guide, 0px))); aspect-ratio: 1; border-radius: 8px; touch-action: none; flex: none; align-self: flex-start; }
 .side { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
-.side .tabs button { flex: 1; padding: 0 4px; white-space: nowrap; }
+.side .tabs { flex-wrap: wrap; }
+.side .tabs button { flex: 1 1 auto; padding: 0 5px; font-size: 15px; white-space: nowrap; }
 .details { flex: 1; display: flex; flex-direction: column; gap: 8px; font-variant-numeric: tabular-nums; }
 .details > * { flex: none; }
 .details button, .details select { width: 100%; }
@@ -143,6 +144,15 @@ input[type='range'] { width: 100%; height: 40px; margin: 0; accent-color: var(--
 .details .item { display: block; text-align: left; padding: 8px 12px; min-height: 54px; }
 .details .item.on { border-color: var(--accent); background: rgb(255 179 71 / 14%); }
 .details .item small { display: block; }
+.details .fact { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0; }
+.details .fact b { text-align: right; }
+.details .deal-button { padding: 4px 6px; min-height: 52px; }
+.details .deal-button small { display: block; }
+.price-chart { touch-action: pan-y; }
+.price-chart svg { display: block; width: 100%; height: 84px; overflow: visible; margin-bottom: 4px; }
+.price-chart .price { fill: none; stroke: #ffb347; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.price-chart .grid { stroke: rgb(255 255 255 / 18%); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.price-chart .cross { stroke: rgb(255 255 255 / 75%); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .details .bad { color: #ff9f80; opacity: 1; }
 .details .good { color: #8fe0a4; opacity: 1; }
 .details label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }

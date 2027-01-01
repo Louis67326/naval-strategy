@@ -1,3 +1,4 @@
+import { PREMIUM } from './companies';
 import { ISLANDS, type Island, type Port, type PortDefinition } from './land';
 import { PORT_TRADE, type GoodId } from './market';
 import type { Ship } from './ship';
@@ -31,9 +32,9 @@ export const PLANTS: Readonly<Record<PlantKind, PlantType>> = {
 };
 export const PLANT_KINDS = Object.keys(PLANTS) as PlantKind[];
 
-export interface Plant { id: number; kind: PlantKind; portId: number; mine: boolean }
+export interface Plant { id: number; kind: PlantKind; portId: number; mine: boolean; /** The company it belongs to, if any. */ owner?: string | null }
 /** Something being built. */
-export type Project = { id: number; readyAt: number } & (
+export type Project = { id: number; readyAt: number; /** The company building it; otherwise it is the player's. */ owner?: string } & (
   | { what: 'plant'; kind: PlantKind; portId: number }
   | { what: 'harbour'; definition: PortDefinition }
   | { what: 'island'; island: Island });
@@ -41,6 +42,8 @@ export interface EstateState {
   plants: Plant[];
   harbours: number[];
   islands: number[];
+  /** Harbours that belong to companies. */
+  held?: [portId: number, company: string][];
   projects: Project[];
   nextId: number;
 }
@@ -51,6 +54,8 @@ const HARBOUR_INCOME = 0.14; // an hour, as a share of the price
 const LAND_INCOME = 0.12;
 /** Other companies pay this per metre of ship to tie up in your harbour. */
 const DUES = 100;
+/** Small ships tie up for nothing. */
+const DUES_FROM = 100;
 /** Selling up brings back this share of the price. */
 const SELL_BACK = 0.6;
 /** Building on your own land. */
@@ -75,6 +80,7 @@ export class Estate {
   projects: Project[] = [];
   private harbours = new Set<number>();
   private islands = new Set<number>();
+  private held = new Map<number, string>();
   private nextId = 1;
   /** Counts additions to the map, so that whoever draws it knows when to look again. */
   revision = 0;
@@ -93,7 +99,7 @@ export class Estate {
 
   save(): EstateState {
     return JSON.parse(JSON.stringify({
-      plants: this.plants, harbours: [...this.harbours], islands: [...this.islands], projects: this.projects, nextId: this.nextId,
+      plants: this.plants, harbours: [...this.harbours], islands: [...this.islands], held: [...this.held], projects: this.projects, nextId: this.nextId,
     })) as EstateState;
   }
   /** The land itself is rebuilt first, from its own part of the save. */
@@ -101,6 +107,7 @@ export class Estate {
     this.plants = s.plants;
     this.harbours = new Set(s.harbours);
     this.islands = new Set(s.islands);
+    this.held = new Map(s.held ?? []);
     this.projects = s.projects;
     this.nextId = s.nextId;
     for (const port of this.land.ports) this.supply(port);
@@ -118,6 +125,21 @@ export class Estate {
   // ---- What is owned -----------------------------------------------------------------
 
   ownsHarbour(portId: number): boolean { return this.harbours.has(portId); }
+  /** The company a harbour belongs to, if any. */
+  harbourOwner(portId: number): string | null { return this.held.get(portId) ?? null; }
+  harboursOf(company: string): number[] { return [...this.held].filter(([, c]) => c === company).map(([id]) => id); }
+  giveHarbour(portId: number, company: string | null): void { if (company) this.held.set(portId, company); else this.held.delete(portId); }
+  takeHarbour(portId: number): void { this.held.delete(portId); this.harbours.add(portId); }
+  /** Everything a company owns goes to the player, or back to the market. */
+  handOver(company: string, to: 'player' | null): void {
+    for (const p of this.plants) if (p.owner === company) { p.owner = null; if (to) p.mine = true; }
+    for (const id of this.harboursOf(company)) if (to) this.takeHarbour(id); else this.held.delete(id);
+    for (const p of [...this.projects]) if (p.owner === company) { if (to) delete p.owner; else this.projects.splice(this.projects.indexOf(p), 1); }
+  }
+  /** What the player has to pay. A company wants more than the usual price for something it is using. */
+  plantCost(plant: Plant): number { return PLANTS[plant.kind].price * (plant.owner ? PREMIUM : 1); }
+  harbourCost(port: Port): number { return this.harbourPrice(port) * (this.held.has(port.id) ? PREMIUM : 1); }
+
   ownsIsland(index: number): boolean { return this.islands.has(index); }
   plantsAt(portId: number): Plant[] { return this.plants.filter((p) => p.portId === portId); }
   owns(kind: PlantKind, portId?: number): boolean {
@@ -165,7 +187,10 @@ export class Estate {
     const plant = this.plants.find((p) => p.id === id);
     if (!plant || plant.mine) return fail('That is not for sale.');
     const type = PLANTS[plant.kind];
-    if (!this.pay(type.price)) return fail(Estate.short);
+    const cost = this.plantCost(plant);
+    if (!this.pay(cost)) return fail(Estate.short);
+    if (plant.owner) this.world.companies!.charge(plant.owner, 'building', -cost);
+    plant.owner = null;
     plant.mine = true;
     return ok(`The ${type.name.toLowerCase()} at ${this.trade.port(plant.portId).name} is yours.`);
   }
@@ -178,8 +203,11 @@ export class Estate {
   buyHarbour(portId: number): Result {
     const port = this.land.ports[portId]!;
     if (this.harbours.has(portId)) return fail('That is yours already.');
-    if (!this.pay(this.harbourPrice(port))) return fail(Estate.short);
-    this.harbours.add(portId);
+    const cost = this.harbourCost(port);
+    if (!this.pay(cost)) return fail(Estate.short);
+    const owner = this.held.get(portId);
+    if (owner) this.world.companies!.charge(owner, 'building', -cost);
+    this.takeHarbour(portId);
     return ok(`The harbour at ${port.name} is yours.`);
   }
   sellHarbour(portId: number): Result {
@@ -209,14 +237,27 @@ export class Estate {
   /** Everything costs less to build on your own island. */
   buildPrice(price: number, island: number | null): number { return island !== null && this.islands.has(island) ? price * OWN_LAND : price; }
 
+  private plotProblem(portId: number, kind: PlantKind): string | null {
+    const port = this.land.ports[portId]!;
+    if (kind === 'shipyard' && (port.shipyard || this.projects.some((p) => p.what === 'plant' && p.portId === portId && p.kind === kind))) return 'There is a shipyard here already.';
+    return this.freePlots(port) <= 0 ? `There is no room left at ${port.name}.` : null;
+  }
   buildPlant(portId: number, kind: PlantKind): Result {
     const port = this.land.ports[portId]!;
     const type = PLANTS[kind];
-    if (kind === 'shipyard' && (port.shipyard || this.projects.some((p) => p.what === 'plant' && p.portId === portId && p.kind === kind))) return fail('There is a shipyard here already.');
-    if (this.freePlots(port) <= 0) return fail(`There is no room left at ${port.name}.`);
+    const problem = this.plotProblem(portId, kind);
+    if (problem) return fail(problem);
     if (!this.pay(this.buildPrice(type.price, port.island))) return fail(Estate.short);
     this.projects.push({ id: this.nextId++, what: 'plant', kind, portId, readyAt: this.world.time + PLANT_TIME });
     return ok(`Building a ${type.name.toLowerCase()} at ${port.name}. Ready in ${PLANT_TIME / 60} min.`);
+  }
+
+  /** A company builds, and pays for it itself. */
+  buildFor(company: string, portId: number, kind: PlantKind): Result {
+    const problem = this.plotProblem(portId, kind);
+    if (problem) return fail(problem);
+    this.projects.push({ id: this.nextId++, what: 'plant', kind, portId, readyAt: this.world.time + PLANT_TIME, owner: company });
+    return ok(`${company} is building a ${PLANTS[kind].name.toLowerCase()} at ${this.land.ports[portId]!.name}.`);
   }
 
   /** The harbour that could be built on this stretch of coast, or why not. */
@@ -276,12 +317,30 @@ export class Estate {
 
   // ---- Ships and ports -----------------------------------------------------------------------
 
-  shipPrice(price: number, portId: number): number { return this.owns('shipyard', portId) ? price * YARD_DISCOUNT : price; }
+  shipPrice(price: number, portId: number): number { return (this.owns('shipyard', portId) ? price * YARD_DISCOUNT : price) * (this.world.companies?.discount(portId) ?? 1); }
   freeRepairs(portId: number | null): boolean { return portId !== null && this.owns('shipyard', portId); }
 
-  /** Another company's ship has tied up. */
-  dues(ship: Ship): void {
-    if (ship.dockedAt !== null && this.harbours.has(ship.dockedAt)) this.trade.money += Math.round(DUES * ship.spec.length);
+  /** What a ship of this length owes for tying up in a harbour that belongs to someone. */
+  duesFor(length: number): number { return length < DUES_FROM ? 0 : Math.round(DUES * length); }
+  /** A ship has tied up: whoever owns the harbour is paid by whoever owns the ship. Returns what the player paid. */
+  dues(ship: Ship): number {
+    const portId = ship.dockedAt;
+    if (portId === null) return 0;
+    const owner = this.held.get(portId);
+    const due = this.duesFor(ship.spec.length);
+    const companies = this.world.companies!;
+    if (ship.foreign) {
+      if (ship.foreign.role !== 'merchant' || !owner && !this.harbours.has(portId) || owner === ship.foreign.company) return 0;
+      companies.charge(ship.foreign.company, 'dues', due);
+      if (owner) companies.charge(owner, 'dues', -due); else this.trade.money += due;
+      return 0;
+    }
+    if (!owner) return 0;
+    // Nobody is turned away for want of money.
+    const paid = Math.min(this.trade.money, Math.round(due * companies.duesShare(portId)));
+    this.trade.money -= paid;
+    companies.charge(owner, 'dues', -paid);
+    return paid;
   }
 
   // ---- Simulation ------------------------------------------------------------------------------
@@ -302,9 +361,9 @@ export class Estate {
     const news = (message: string): void => this.world.report({ type: 'news', message, urgent: false });
     if (p.what === 'plant') {
       const port = this.land.ports[p.portId]!;
-      this.plants.push({ id: this.nextId++, kind: p.kind, portId: p.portId, mine: true });
+      this.plants.push({ id: this.nextId++, kind: p.kind, portId: p.portId, mine: !p.owner, owner: p.owner ?? null });
       this.supply(port);
-      news(`Your ${PLANTS[p.kind].name.toLowerCase()} at ${port.name} is working.`);
+      news(`${p.owner ? `${p.owner}'s` : 'Your'} ${PLANTS[p.kind].name.toLowerCase()} at ${port.name} is working.`);
     } else if (p.what === 'harbour') {
       const port = this.land.addPort(p.definition);
       this.harbours.add(port.id);

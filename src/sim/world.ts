@@ -11,6 +11,7 @@ import { Support, together, type SupportState } from './support';
 import { MAX_UPGRADES, upgradePrice, upgradeText, upgradedClass, type UpgradeId } from './upgrades';
 import { Ordnance, type MunitionKind, type OrdnanceState } from './ordnance';
 import { Fleet, type Duty, type FleetState } from './fleet';
+import { Companies, type CompaniesState } from './companies';
 import { Estate, type EstateState } from './estate';
 import { HARBOUR_RADIUS, Land, type LandState, type Port } from './land';
 import { Navy, type NavyState } from './navy';
@@ -18,7 +19,8 @@ import { Weather, type WeatherState } from './weather';
 import { Navigator, type Point } from './navigation';
 import { Ship } from './ship';
 import type { Priority, ShellKind, DamageState } from './damage';
-import { Trade, type Result, type TradeState } from './trade';
+import { GOODS } from './market';
+import { Trade, moneyText, type Result, type TradeState } from './trade';
 import { CARGO_SHIP, WARSHIP, armed, insideShip, type ShipSpec, type Stores } from './shipSpec';
 import { WaveField } from './waves';
 
@@ -120,6 +122,7 @@ export class World {
   readonly contacts: Contacts | null;
   readonly estate: Estate | null;
   readonly navy: Navy | null;
+  readonly companies: Companies | null;
   readonly weather: Weather | null;
   readonly captain = new Captain(this);
   readonly ordnance = new Ordnance(this);
@@ -138,6 +141,7 @@ export class World {
     this.contacts = this.trade ? new Contacts(this) : null;
     this.estate = this.trade ? new Estate(this) : null;
     this.navy = this.trade ? new Navy(this) : null;
+    this.companies = this.trade ? new Companies(this) : null;
     this.support = this.trade ? new Support(this) : null;
     this.weather = this.trade ? new Weather(this, seed) : null;
     this.rng = new Rng(seed);
@@ -309,6 +313,13 @@ export class World {
     ship.rudderOrder = 0;
     if (!ship.foreign && ship.stores && this.estate!.freeMunitions) ship.stores = { ...ship.spec.stores! };
     this.trade.visit(port.id, this.time);
+    if (!ship.foreign) {
+      const paid = this.estate!.dues(ship);
+      if (paid) {
+        this.fleet!.record(ship, -paid);
+        if (!ship.duty || ship.duty.paused) this.report({ type: 'news', message: `Harbour dues at ${port.name}: ${moneyText(paid)}.`, urgent: false });
+      }
+    }
     if (this.trade.relieve()) this.events.push({ type: 'advance' });
     this.events.push({ type: 'docked', shipId, portId: port.id });
     return true;
@@ -446,7 +457,7 @@ export class World {
   repairCost(shipId: number): number {
     const ship = this.ship(shipId);
     if (this.estate?.freeRepairs(ship.dockedAt)) return 0;
-    return this.trade?.repairCost(this.classOf(ship), ship.damage.repairShare) ?? 0;
+    return Math.ceil((this.trade?.repairCost(this.classOf(ship), ship.damage.repairShare) ?? 0) * (ship.dockedAt === null ? 1 : this.companies?.discount(ship.dockedAt) ?? 1));
   }
   repair(shipId: number): Result {
     return this.atPort(shipId, (trade, _port, ship) => {
@@ -679,7 +690,7 @@ export class World {
     if (!this.trade || ship.dockedAt !== null || ship.throttle === 0) return;
     if (ship.tow) return;
     const cost = ((ship.tendedBy === null ? 1 : 0.5) * this.classOf(ship).fuel * Math.hypot(ship.velocity.x, ship.velocity.z) * dt) / 1000;
-    if (ship.foreign) { if (ship.foreign.role === 'navy') this.navy!.burn(cost); return; }
+    if (ship.foreign) { if (ship.foreign.role === 'navy') this.navy!.burn(cost); else this.companies!.burn(ship, cost); return; }
     if (this.estate!.freeFuel) return;
     this.trade.payRunning(cost);
     this.fleet!.record(ship, -cost);
@@ -700,10 +711,15 @@ export class World {
       this.contacts!.update();
       this.estate!.step(MARKET_EVERY * TICK);
       this.navy!.step();
+      this.companies!.step(MARKET_EVERY * TICK);
       this.support!.tick();
       this.weather!.step();
     }
-    if (this.tick && this.tick % SPOIL_EVERY === 0) for (const ship of this.mine) if (ship.dockedAt === null) trade.spoil(ship.id);
+    if (this.tick && this.tick % SPOIL_EVERY === 0) for (const ship of this.ships) {
+      if (ship.dockedAt !== null) continue;
+      if (!ship.foreign) trade.spoil(ship.id);
+      else for (const lot of ship.foreign.cargo) lot.tonnes -= Math.ceil(lot.tonnes * (GOODS[lot.good]!.spoils ?? 0));
+    }
     for (const order of trade.takeDeliveries(this.time)) this.deliver(order.classId, order.portId);
   }
 
@@ -756,7 +772,7 @@ export class World {
     if (!this.land || ship.lost) return false;
     const auto = ship.destination !== null || ship.foreign !== null || (ship.duty !== null && !ship.duty.paused);
     if (!auto || ship.dockedAt !== null) { ship.backing = 0; return false; }
-    if (ship.aground && ship.backing <= 0) ship.backing = 120;
+    if ((ship.aground || this.headedAshore(ship)) && ship.backing <= 0) ship.backing = 120;
     if (ship.backing <= 0) return false;
     const room = this.land.shoreDistance(ship.position.x, ship.position.z);
     ship.backing = room > 320 ? 0 : ship.backing - dt;
@@ -769,8 +785,46 @@ export class World {
     return true;
   }
 
+  /** About to run on to the land: there is less than a minute left to stop. */
+  private headedAshore(ship: Ship): boolean {
+    if (ship.speed < 1.5 || ship.duty?.kind === 'service' || (this.tick + ship.id) % 30 >= COARSE) return false;
+    const { x, z } = ship.position;
+    const reach = 0.5 * ship.spec.length + 40 * ship.speed;
+    if (this.land!.shoreDistance(x, z) > reach + 200) return false;
+    if (ship.destination !== null && Math.hypot(this.land!.ports[ship.destination]!.centre.x - x, this.land!.ports[ship.destination]!.centre.z - z) < HARBOUR_RADIUS) return false;
+    return this.land!.shoreDistance(x + ship.forward.x * reach, z + ship.forward.z * reach) < 100;
+  }
+
+  /** A turn or another ship has brought this one close to land, and it points that way: where to steer for open water. */
+  private seaRoom(ship: Ship): Point | null {
+    const land = this.land!;
+    const { x, z } = ship.position;
+    const room = land.shoreDistance(x, z);
+    const reach = 0.5 * ship.spec.length + (45 + 0.25 * Math.max(0, ship.spec.length - 200)) * Math.max(0, ship.speed);
+    if (room > reach + 250 || land.harbourAt(x, z)) return null;
+    if (ship.destination !== null && Math.hypot(land.ports[ship.destination]!.centre.x - x, land.ports[ship.destination]!.centre.z - z) < 3 * HARBOUR_RADIUS) return null;
+    const { forward: f } = ship;
+    const ahead = land.shoreDistance(x + f.x * reach, z + f.z * reach);
+    if (ahead > 230 || ahead > room) return null;
+    const dx = land.shoreDistance(x + 60, z) - land.shoreDistance(x - 60, z);
+    const dz = land.shoreDistance(x, z + 60) - land.shoreDistance(x, z - 60);
+    const slope = Math.hypot(dx, dz);
+    return slope < 1 ? null : { x: x + (1500 * dx) / slope, z: z + (1500 * dz) / slope };
+  }
+
+  /** Steers clear of land if the ship has come too close to it. A turn that has begun is finished, not reversed. */
+  standOff(ship: Ship): boolean {
+    const sea = this.seaRoom(ship);
+    if (!sea) return false;
+    const off = Math.abs(this.steerTowards(ship, sea));
+    const turning = ship.angularVelocity.y;
+    if (off > 0.5 && Math.abs(turning) > 0.002) ship.rudderOrder = -Math.sign(turning);
+    ship.throttleOrder = off < 0.5 ? 0.6 : ship.speed > 4 ? -0.4 : 0.3;
+    return true;
+  }
+
   /** True if the coast lies across the next kilometre of a ship's track. */
-  private landAhead(ship: Ship, goal: Point): boolean {
+  landAhead(ship: Ship, goal: Point): boolean {
     const { x, z } = ship.position;
     const far = Math.hypot(goal.x - x, goal.z - z);
     for (let d = 100; d < Math.min(far, 1100); d += 100) {
@@ -845,7 +899,7 @@ export class World {
       const h = ship.heading + turn;
       const clear = (reach: number): boolean =>
         this.land!.shoreDistance(ship.position.x + Math.sin(h) * reach, ship.position.z - Math.cos(h) * reach) > 250;
-      if (clear(600)) return turn;
+      if (clear(Math.max(600, 3 * ship.spec.length))) return turn;
     }
     return 0;
   }
@@ -861,6 +915,7 @@ export class World {
       this.goRound(ship);
       points = ship.waypoints!;
     }
+    if (this.standOff(ship)) return;
     const error = this.steerTowards(ship, points[ship.waypointIndex]!, this.avoidance(ship));
     // Pushed wide of a turning point while avoiding someone: go straight to the next if there is water.
     if (Math.abs(error) > 1 && ship.waypointIndex < points.length - 1 && this.tick % 60 < COARSE
@@ -880,8 +935,8 @@ export class World {
     if (Math.abs(error) > 0.5) {
       const inHarbour = this.land!.harbourAt(ship.position.x, ship.position.z);
       // Turning round in the approaches: slow enough for the tugs to take hold.
-      const tugs = Math.abs(error) > 1 && ship.spec.length > LARGE && this.land!.ports.some((p) => distance(p.centre) < 2.5 * HARBOUR_RADIUS);
-      throttle = Math.min(throttle, inHarbour ? 0 : tugs ? 0.15 : 0.5);
+      const tugs = Math.abs(error) > 0.7 && ship.spec.length > LARGE && this.land!.ports.some((p) => distance(p.centre) < 2.5 * HARBOUR_RADIUS);
+      throttle = Math.min(throttle, inHarbour ? 0 : tugs ? (ship.speed > 0.4 ? -0.5 : 0) : 0.5);
     }
     ship.throttleOrder = throttle;
   }
@@ -921,6 +976,7 @@ export class World {
       arm.error = miss ? { x: miss * this.rng.gaussian(), z: miss * this.rng.gaussian() } : { x: 0, z: 0 };
       this.shells.push(...shells);
       if (ship.foreign?.shells) ship.foreign.shells = Math.max(0, ship.foreign.shells - shells.length);
+      if (ship.foreign?.role === 'escort') this.companies!.shoot(ship, gun.spec.shellCost * shells.length);
       if (!ship.foreign && !this.estate?.freeMunitions) this.trade?.payRunning(gun.spec.shellCost * shells.length);
       const v = shell.velocity;
       this.events.push({
@@ -1042,7 +1098,7 @@ export function createTradingGame(seed = 1, traffic = false): World {
 
 // ---- Saving -----------------------------------------------------------------
 
-const SAVE_VERSION = 8;
+const SAVE_VERSION = 9;
 const SHIP_FIELDS = [
   'position', 'orientation', 'velocity', 'angularVelocity', 'throttleOrder', 'rudderOrder', 'throttle', 'rudder',
   'hitsTaken', 'waypoints', 'waypointIndex', 'destination', 'dockedAt', 'tugTurn', 'aground', 'name',
@@ -1058,6 +1114,7 @@ export function saveGame(world: World): string {
     trade: world.trade.save(),
     estate: world.estate!.save(),
     navy: world.navy!.save(),
+    companies: world.companies!.save(),
     weather: world.weather!.save(),
     fleet: world.fleet!.save(),
     traffic: world.traffic!.save(),
@@ -1077,7 +1134,7 @@ export function saveGame(world: World): string {
 /** Rebuilds a saved game. Throws if the text is not a save this version understands. */
 export function loadGame(text: string): World {
   const data = JSON.parse(text) as ReturnType<World['saveCore']> & {
-    version: number; trade: TradeState; land?: LandState; estate?: EstateState; navy?: NavyState; weather?: WeatherState; fleet?: FleetState; traffic?: TrafficState; piracy?: PiracyState; ordnance?: OrdnanceState;
+    version: number; trade: TradeState; land?: LandState; estate?: EstateState; navy?: NavyState; companies?: CompaniesState; weather?: WeatherState; fleet?: FleetState; traffic?: TrafficState; piracy?: PiracyState; ordnance?: OrdnanceState;
     air?: AirState; support?: SupportState;
     ships: ({ id: number; classId: string; damage?: DamageState; duty?: Duty | null; berth?: number | null;
       foreign?: Foreign | null; course?: Ship['course'];
@@ -1087,8 +1144,9 @@ export function loadGame(text: string): World {
   // Version 1 had no damage, version 2 no routes or escorts, and version 3 no other
   // people's ships, version 4 no missiles or submarines, and version 5 no property, navy accounts
   // or weather; otherwise they are the same.
+  // Until version 8 the other companies were only names.
   // Version 7 had eight kinds of ship and seven goods, and harbours that held less: until then stocks start afresh.
-  if (![1, 2, 3, 4, 5, 6, 7, SAVE_VERSION].includes(data?.version)) throw new Error('This save is from a different version of the game');
+  if (![1, 2, 3, 4, 5, 6, 7, 8, SAVE_VERSION].includes(data?.version)) throw new Error('This save is from a different version of the game');
   if (!Array.isArray(data.ships) || data.ships.length === 0 || !Number.isFinite(data.trade?.money)) {
     throw new Error('This save is damaged');
   }
@@ -1128,7 +1186,12 @@ export function loadGame(text: string): World {
   }
   if (data.ordnance) world.ordnance.restore(data.ordnance);
   world.loadCore(data);
-  if (data.traffic) world.traffic!.restore(data.traffic); else world.traffic!.populate();
+  if (data.companies) world.companies!.restore(data.companies);
+  if (!data.traffic) world.traffic!.populate();
+  else {
+    world.traffic!.restore(data.traffic);
+    if (!data.companies && data.traffic.enabled) { world.companies!.found(); world.companies!.adopt(); }
+  }
   if (data.weather) world.weather!.restore(data.weather); else world.weather!.changing = world.traffic!.enabled;
   return world;
 }

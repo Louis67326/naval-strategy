@@ -146,6 +146,8 @@ export class Trade {
   }
   /** Cargo that cost nothing. */
   seize(shipId: number, cargo: readonly Lot[]): void { this.holds.set(shipId, cargo.map((l) => ({ ...l, paid: 0 }))); }
+  /** Cargo that comes with a ship, at what it cost. */
+  stow(shipId: number, cargo: readonly Lot[]): void { this.holds.set(shipId, cargo.map((l) => ({ ...l }))); }
   forget(shipId: number): void { this.holds.delete(shipId); }
 
   /** Second-hand price of a ship in this condition. */

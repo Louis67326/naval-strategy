@@ -10,6 +10,7 @@ import { moneyText, type Result } from '../sim/trade';
 import type { World } from '../sim/world';
 import { DUTY, activity } from './activity';
 import { describeShip } from './raidPanel';
+import { CompanyCards } from './companyCards';
 import { byId, make } from './dom';
 
 const SPAN = 23000;
@@ -18,7 +19,7 @@ const RESERVES = [0, 25_000, 100_000, 500_000, 2_000_000];
 /** Nearest a detour may pass to a coast. */
 const DETOUR_ROOM = 400;
 
-type Tab = 'port' | 'ships' | 'routes' | 'property';
+type Tab = 'port' | 'ships' | 'routes' | 'property' | 'companies';
 const hourly = (m: number): string => `${moneyText(m)} an hour`;
 export interface ChartActions {
   /** Steer this ship yourself. */
@@ -69,9 +70,11 @@ export class Chart {
   private shownTabs = '';
   /** A finger is down: replacing the button under it would lose the tap. */
   private pressed = false;
+  private readonly companies: CompanyCards;
   private readonly legs = new Map<string, Point[] | null>();
 
   constructor(private readonly world: World, private readonly actions: ChartActions) {
+    this.companies = new CompanyCards(world, { act: (r) => { this.act(r); }, redraw: () => { this.say(''); this.draw(); this.details.scrollTop = 0; }, choose });
     this.land = this.paintLand();
     this.panel.append(
       make('header', {}, make('h2', { text: 'Fleet map' }), this.notice, make('button', { text: 'Close', on: () => this.hide() })),
@@ -104,6 +107,9 @@ export class Chart {
   }
   hide(): void { this.panel.hidden = true; this.siting = null; }
   say(message: string): void { this.notice.textContent = message; }
+
+  /** Whose harbour or factory this is, and what that means for the price. */
+  private ownedBy(owner: string | null | undefined): string { return owner ? ` Belongs to ${owner}, which asks a quarter more than the usual price.` : ''; }
 
   private tap(e: PointerEvent): void {
     const r = this.canvas.getBoundingClientRect();
@@ -384,8 +390,8 @@ export class Chart {
     if (!force && (document.activeElement instanceof HTMLSelectElement && this.details.contains(document.activeElement))) return;
     if (this.ship && !this.world.mine.includes(this.ship)) this.ship = this.world.mine[0] ?? null;
     const next = make('div');
-    next.append(...(this.tab === 'port' ? this.portCard() : this.tab === 'ships' ? this.shipCards() : this.tab === 'property' ? this.propertyCards() : this.routeCards()));
-    const tabs = ([['port', 'Port'], ['ships', `Ships ${this.world.mine.length}`], ['routes', 'Routes'], ['property', 'Property']] as [Tab, string][])
+    next.append(...(this.tab === 'port' ? this.portCard() : this.tab === 'ships' ? this.shipCards() : this.tab === 'property' ? this.propertyCards() : this.tab === 'companies' ? this.companies.cards() : this.routeCards()));
+    const tabs = ([['port', 'Port'], ['ships', `Ships ${this.world.mine.length}`], ['routes', 'Routes'], ['property', 'Property'], ['companies', 'Companies']] as [Tab, string][])
       .map(([id, text]) => make('button', { class: this.tab === id ? 'on' : '', text, on: () => { this.tab = id; this.siting = null; this.say(''); this.draw(); } }));
     const tabsHtml = tabs.map((t) => t.outerHTML).join('');
     if (tabsHtml !== this.shownTabs) { this.shownTabs = tabsHtml; this.tabs.replaceChildren(...tabs); }
@@ -423,6 +429,8 @@ export class Chart {
     const names = (ids: readonly string[]): string => ids.map((id) => GOODS.find((g) => g.id === id)!.name).join(', ');
     const trade = port;
     const facts: string[] = [];
+    const owner = this.world.estate!.harbourOwner(port.id);
+    const due = owner ? Math.round(this.world.estate!.duesFor(ship.spec.length) * this.world.companies!.duesShare(port.id)) : 0;
     if (port.shipyard) facts.push('Shipyard');
     facts.push(port.maxLength < 400 ? `Ships up to ${port.maxLength} m` : 'Ships of any size');
     const here = this.world.mine.filter((s) => s.dockedAt === port.id).map((s) => s.name);
@@ -430,6 +438,7 @@ export class Chart {
       : ship.spec.length > port.maxLength ? `${ship.name} is too long` : `Send ${ship.name} here`;
     return [
       make('h3', { text: port.name }), make('p', { text: facts.join('  ·  ') }),
+      ...(owner ? [make('p', {}, make('small', { text: 'Harbour' }), make('b', { text: `${owner}, ${due ? `dues of ${moneyText(due)} for ${ship.name}` : `free for ${ship.name}`}` }))] : []),
       make('p', {}, make('small', { text: 'Sells cheaply' }), make('b', { text: names(trade.makes) })),
       make('p', {}, make('small', { text: 'Pays well for' }), make('b', { text: names(trade.needs) })),
       make('p', {}, make('small', { text: 'In harbour' }), make('b', { text: here.join(', ') || 'No ships' })),
@@ -549,6 +558,7 @@ export class Chart {
     const perks = [estate.freeFuel && 'Fuel is free.', estate.freeMunitions && 'Munitions are free.'].filter(Boolean).join(' ');
     if (perks) out.push(make('p', { class: 'good', text: perks }));
     for (const p of estate.projects) {
+      if (p.owner) continue;
       const name = p.what === 'plant' ? `${PLANTS[p.kind].name}, ${this.world.trade!.port(p.portId).name}` : p.what === 'harbour' ? p.definition.name : p.island.name;
       const left = Math.ceil((p.readyAt - this.world.time) / 60);
       out.push(make('p', { class: 'building' }, make('b', { text: name }), make('small', { text: left > 0 ? `Ready in ${left} min` : 'Waiting for ships to move away' })));
@@ -579,11 +589,11 @@ export class Chart {
     const estate = this.world.estate!;
     const free = estate.freePlots(port);
     const out = [make('h3', { text: port.name }),
-      this.lot('Harbour', `${hourly(estate.harbourIncome(port))}, and dues from every visiting ship.`, estate.harbourPrice(port), estate.ownsHarbour(port.id),
+      this.lot('Harbour', `${hourly(estate.harbourIncome(port))}, and dues from every visiting ship.${this.ownedBy(estate.harbourOwner(port.id))}`, estate.harbourCost(port), estate.ownsHarbour(port.id),
         () => estate.buyHarbour(port.id), () => estate.sellHarbour(port.id)),
       ...estate.plantsAt(port.id).map((p) => {
         const type = PLANTS[p.kind];
-        return this.lot(type.name, `${hourly(type.income)}. ${type.summary}`, type.price, p.mine, () => estate.buyPlant(p.id), () => estate.sellPlant(p.id));
+        return this.lot(type.name, `${hourly(type.income)}. ${type.summary}${this.ownedBy(p.owner)}`, estate.plantCost(p), p.mine, () => estate.buyPlant(p.id), () => estate.sellPlant(p.id));
       })];
     const island = this.world.land!.islands[port.island]!;
     const kinds = PLANT_KINDS.filter((k) => k !== 'shipyard' || !port.shipyard);
