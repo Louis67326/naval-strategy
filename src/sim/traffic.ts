@@ -45,6 +45,9 @@ const SPAWN_EVERY = 90;
 export const cargoValue = (cargo: readonly Lot[]): number =>
   cargo.reduce((a, l) => a + l.tonnes * GOODS[l.good]!.base, 0);
 
+/** About what one kind of goods aboard a merchant is worth. */
+const LOT_VALUE = 1_200_000;
+
 /** Other companies' ships, going about their business between the same ports. */
 export class Traffic {
   enabled = false;
@@ -125,8 +128,9 @@ export class Traffic {
     f.robbed = false;
     for (const id of [...makes].sort((a, b) => Number(needs.includes(b)) - Number(needs.includes(a)))) {
       const good = goodIndex(id);
-      const tonnes = Math.floor(Math.min(space, GOODS[good]!.normalStock * world.rng.range(0.25, 0.5)));
-      if (tonnes > 0) { f.cargo.push({ good, tonnes, paid: 0 }); space -= tonnes; }
+      const { base, bulk } = GOODS[good]!;
+      const tonnes = Math.floor(Math.min(space / bulk, (LOT_VALUE * world.rng.range(0.6, 1.4)) / base));
+      if (tonnes > 0) { f.cargo.push({ good, tonnes, paid: 0 }); space -= tonnes * bulk; }
     }
     f.bound = to.id;
   }

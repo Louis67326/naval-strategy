@@ -153,7 +153,7 @@ select { font: inherit; color: var(--ink); background: #1d3341; border: 1px soli
 .facts .bad { color: #ff9f80; }
 #damage-panel .tabs button { flex: 1; padding: 0 6px; }
 
-#menu-panel { top: calc(max(16px, env(safe-area-inset-top)) + 58px); right: max(20px, env(safe-area-inset-right)); display: flex; flex-direction: column; gap: 8px; width: 210px; }
+#menu-panel { top: calc(max(16px, env(safe-area-inset-top)) + 58px); right: max(20px, env(safe-area-inset-right)); display: flex; flex-direction: column; gap: 8px; width: 250px; }
 
 @media (max-width: 1000px) {
   #status { left: max(20px, env(safe-area-inset-left)); transform: none; text-align: left; max-width: calc(100% - 370px); bottom: calc(max(24px, env(safe-area-inset-bottom)) + 250px); }
@@ -197,3 +197,12 @@ body[data-guide='done']:has(#guide:not([hidden])) :is(#port-panel, #chart-panel)
 }
 .details .stop p { margin: 0; font-size: 14px; }
 .building small { color: #ffd28a; }
+
+.testing #hud, .testing #labels { display: none; }
+#test-panel { top: max(16px, env(safe-area-inset-top)); left: max(20px, env(safe-area-inset-left)); max-width: min(480px, calc(100vw - 40px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
+#test-panel h2 { margin: 0 0 8px; font-size: 20px; }
+#test-panel h3 { margin: 14px 0 6px; font-size: 15px; }
+#test-panel p { margin: 8px 0 0; }
+.results > div { display: flex; justify-content: space-between; gap: 20px; padding: 4px 0; font-variant-numeric: tabular-nums; }
+.results span + span { text-align: right; }
+#test-panel .choices { display: flex; gap: 8px; margin-top: 14px; }

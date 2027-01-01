@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { shipClass } from '../src/sim/catalog';
 import { newStop, planLoad, planSale, type Stop } from '../src/sim/fleet';
-import { Market } from '../src/sim/market';
+import { GOODS, Market } from '../src/sim/market';
 import { createTradingGame, loadGame, saveGame, type World } from '../src/sim/world';
 
 const run = (world: World, seconds: number, each?: () => void): void => {
@@ -38,7 +38,7 @@ describe('cargo planning', () => {
     const gain = plan.reduce((a, p) => a + hungry.valueOf(p.good, p.tonnes), 0) - cost;
     expect(cost).toBeLessThanOrEqual(60_000);
     expect(gain).toBeGreaterThan(5000);
-    expect(plan.reduce((a, p) => a + p.tonnes, 0)).toBeLessThanOrEqual(3000);
+    expect(plan.reduce((a, p) => a + p.tonnes * GOODS[p.good]!.bulk, 0)).toBeLessThanOrEqual(3000);
   });
   it('keeps to price limits and the chosen goods, and allows for cargo already on its way', () => {
     const coal = (stop: Partial<Stop>, inbound = none): number =>

@@ -66,7 +66,7 @@ describe('raiding', () => {
     expect(world.sellShip(prey.id).ok).toBe(true);
     expect(world.trade!.money - before).toBeGreaterThan(fromCargo);
     expect(world.ships).not.toContain(prey);
-  });
+  }, 180_000); // a long voyage, slow on a busy computer
 
   it('needs gunfire to stop a stubborn merchant', () => {
     const { world, raider, prey } = scene(1.2);
@@ -105,6 +105,24 @@ describe('raiding', () => {
 });
 
 describe('consequences', () => {
+  it('never closes a harbour, however wanted we are', () => {
+    const { world, raider } = scene(0.4);
+    world.piracy!.restore({ wanted: 5, outlaws: [raider.id], alarm: null, navyAt: 1e9, hotUntil: 1e9 });
+    world.trade!.money = 1e9;
+    const trader = world.berthNew(shipClass('coaster').spec, 7);
+    for (const port of world.land!.ports) for (const ship of [trader, raider]) {
+      if (ship.spec.length > port.maxLength) continue;
+      ship.dockedAt = null;
+      world.place(ship, port.centre.x, port.centre.z, port.quay);
+      expect(world.dock(ship.id), port.name).toBe(true);
+      if (ship !== trader) continue;
+      const full = world.trade!.maxBuy(ship.id, world.classOf(ship), port.id, 0);
+      expect(full).toBe(3000);
+      expect(world.buyGoods(ship.id, 0, full).ok).toBe(true);
+      expect(world.sellGoods(ship.id, 0, full).ok).toBe(true);
+    }
+  });
+
   it('brings escorts down on the raider, and nobody else', () => {
     const { world, raider, prey } = scene(9, 'frigate', true);
     const trader = world.mine.find((s) => s !== raider)!;

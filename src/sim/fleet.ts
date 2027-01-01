@@ -78,35 +78,35 @@ const fail = (message: string): Result => ({ ok: false, message });
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 /**
- * What to buy for the next port: a little at a time of whatever earns most per tonne, since each
+ * What to buy for the next port: a little at a time of whatever earns most for the room it takes, since each
  * tonne raises the price here and lowers it there. `inbound` is cargo already on its way there.
  */
 export function planLoad(
-  from: Market, to: Market, type: ShipClass, stop: Stop, loaded: number, money: number, inbound: readonly number[],
+  from: Market, to: Market, type: ShipClass, stop: Stop, filled: number, money: number, inbound: readonly number[],
 ): { good: number; tonnes: number }[] {
   if (stop.load === 'none') return [];
-  let space = Math.floor(type.capacity * stop.fill - loaded);
+  let space = Math.floor(type.capacity * stop.fill - filled);
   let purse = money;
   const options = GOODS.map((g, good) => ({ g, good }))
     .filter(({ g, good }) => !type.refuses.includes(g.id) && (stop.load === 'best' || stop.load === good))
     .map(({ g, good }) => ({
-      good, base: g.base, tonnes: 0,
-      chunk: Math.ceil(Math.min(space, from.stock[good]!, money / from.quote(good).buy) / CHUNKS),
+      good, base: g.base, bulk: g.bulk, tonnes: 0,
+      chunk: Math.ceil(Math.min(space / g.bulk, money / from.quote(good).buy) / CHUNKS),
     }));
   while (space > 0) {
     let best: { option: (typeof options)[number]; n: number; cost: number; gain: number } | null = null;
     for (const o of options) {
-      const n = Math.min(o.chunk, space, Math.floor(from.stock[o.good]!) - o.tonnes);
+      const n = Math.min(o.chunk, Math.floor(space / o.bulk));
       if (n <= 0) continue;
       const cost = from.costOf(o.good, o.tonnes + n) - from.costOf(o.good, o.tonnes);
       if (cost > purse || (stop.payUpTo !== null && cost / n > stop.payUpTo * o.base)) continue;
       const before = inbound[o.good]! + o.tonnes;
-      const gain = (to.valueOf(o.good, before + n) - to.valueOf(o.good, before) - cost) / n;
+      const gain = (to.valueOf(o.good, before + n) - to.valueOf(o.good, before) - cost) / (n * o.bulk);
       if (gain > 0 && (!best || gain > best.gain)) best = { option: o, n, cost, gain };
     }
     if (!best) break;
     best.option.tonnes += best.n;
-    space -= best.n;
+    space -= best.n * best.option.bulk;
     purse -= best.cost;
   }
   return options.filter((o) => o.tonnes > 0).map(({ good, tonnes }) => ({ good, tonnes }));
@@ -366,11 +366,11 @@ export class Fleet {
   /** Returns true once the hold is as full as ordered. */
   private buy(ship: Ship, stop: Stop, nextPort: number): boolean {
     const type = this.world.classOf(ship);
-    const loaded = this.trade.loaded(ship.id);
-    const plan = planLoad(this.trade.markets[stop.portId]!, this.trade.markets[nextPort]!, type, stop, loaded, this.budget,
+    const filled = this.trade.filled(ship.id);
+    const plan = planLoad(this.trade.markets[stop.portId]!, this.trade.markets[nextPort]!, type, stop, filled, this.budget,
       this.inbound(nextPort, ship));
     for (const { good, tonnes } of plan) this.world.buyGoods(ship.id, good, tonnes);
-    return stop.load === 'none' || this.trade.loaded(ship.id) >= Math.floor(type.capacity * stop.fill) - 1;
+    return stop.load === 'none' || this.trade.filled(ship.id) >= Math.floor(type.capacity * stop.fill) - Math.max(...GOODS.map((g) => g.bulk));
   }
 
   /** Cargo other ships on routes are already carrying to a port. */

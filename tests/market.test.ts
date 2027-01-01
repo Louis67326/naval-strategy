@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shipClass } from '../src/sim/catalog';
+import { SHIP_CLASSES, shipClass } from '../src/sim/catalog';
 import { Land, PORT_DEFINITIONS } from '../src/sim/land';
 import { GOODS, Market, PORT_TRADE, goodIndex } from '../src/sim/market';
 import { STARTING_MONEY, Trade } from '../src/sim/trade';
@@ -51,6 +51,49 @@ describe('market', () => {
     expect(m.quote(0).sell).toBeLessThan(usual * 0.85);
     for (let i = 0; i < 3600; i++) m.recover(1);
     expect(m.quote(0).sell / usual).toBeGreaterThan(0.99);
+  });
+});
+
+describe('harbours never run out', () => {
+  it('fill every ship that fits with every good it carries, ten times in a row', () => {
+    for (const type of SHIP_CLASSES.filter((c) => c.capacity)) {
+      const t = new Trade(land);
+      t.money = 1e12;
+      for (const port of land.ports.filter((p) => p.maxLength >= type.spec.length)) {
+        GOODS.forEach((g, good) => {
+          if (type.refuses.includes(g.id)) return;
+          for (let i = 0; i < 10; i++) {
+            const n = t.maxBuy(i, type, port.id, good);
+            expect(n).toBe(Math.floor(type.capacity / g.bulk));
+            expect(t.buy(i, type, port.id, good, n).ok).toBe(true);
+            t.forget(i);
+          }
+          expect(t.markets[port.id]!.quote(good).buy).toBeLessThanOrEqual(2.5 * 1.02 * g.base + 1e-6);
+          for (let i = 0; i < 400; i++) t.markets[port.id]!.recover(10);
+        });
+      }
+    }
+  });
+  it('charge at most 30% more after filling the largest ship with local goods', () => {
+    for (const type of SHIP_CLASSES.filter((c) => c.capacity)) {
+      for (const port of land.ports.filter((p) => p.maxLength >= type.spec.length)) {
+        for (const id of port.makes.filter((g) => !type.refuses.includes(g))) {
+          const m = new Market(port.id);
+          const good = goodIndex(id);
+          const before = m.quote(good).buy;
+          m.take(good, Math.floor(type.capacity / GOODS[good]!.bulk));
+          expect(m.quote(good).buy / before, `${port.name} ${id}`).toBeLessThanOrEqual(1.3);
+        }
+      }
+    }
+  });
+  it('give no free money when empty', () => {
+    const m = new Market(0);
+    m.stock[0] = 100;
+    const cost = m.costOf(0, 5000);
+    m.take(0, 5000);
+    expect(m.stock[0]).toBe(0);
+    expect(m.valueOf(0, 5000)).toBeLessThan(cost);
   });
 });
 

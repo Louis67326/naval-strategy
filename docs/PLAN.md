@@ -4,7 +4,7 @@ A modern naval strategy game for iPad Safari. You start with a cargo ship, buy g
 one port, sell them for more at another, and use the profit to build a bigger merchant
 fleet. Warships let you rob other companies' ships, if you can live with the consequences.
 
-**Status:** milestones 1 to 7 are built. Milestones 8 to 12 are planned: sections 9 to 11 describe
+**Status:** milestones 1 to 8 are built. Milestones 9 to 12 are planned: sections 9 to 11 describe
 them. Passages marked "Later" are ideas, and all numbers can still be tuned by playing.
 
 ## 1. Principles
@@ -47,8 +47,8 @@ tests/        Vitest. Runs the simulation with no browser.
 | Part | Budget | How |
 |---|---|---|
 | Simulation | 2 ms | Full physics near the camera; distant ships use a cheap route model |
-| Render, CPU | 4 ms | Under 100 draw calls; merged and instanced geometry |
-| Render, GPU | 9 ms | One ocean mesh, one shadow map, automatic resolution scaling |
+| Render, CPU | 4 ms | Under 250 draw calls, reflections and shadows included; merged and instanced geometry |
+| Render, GPU | 9 ms | One ocean mesh, one shadow map, automatic quality (section 9) |
 
 ## 3. Ocean and ship physics
 
@@ -200,7 +200,7 @@ price = base * clamp((normal stock / stock) ^ 0.5, 0.4, 2.5)
 - Buying lowers stock and raises the price as you buy; selling does the reverse. Large
   orders cost more per tonne, so one route cannot be milked for ever.
 - Production and consumption pull stock back to normal over time.
-- **A harbour never runs out** (planned, first step of milestone 8). It can always completely fill any ship
+- **A harbour never runs out.** It can always completely fill any ship
   that fits its quay, with any goods that ship can carry, however many ships loaded just before. Only
   your money limits what you buy. To make that work:
   - Goods a harbour makes are stocked for several of the largest ships at once, so filling one raises
@@ -330,6 +330,7 @@ Sinking a merchant earns nothing: the cargo goes down with it.
 | Fire | Hold button under the right thumb |
 | Fleet map | Fleet map button; tap a ship, then a port. Routes are made by tapping ports in order |
 | Property | Fleet map, Property tab; tap a port or island |
+| Graphics, time of day, graphics test | Menu |
 
 Buttons are at least 44 pt and clear of the iPad's rounded corners and home bar. The
 strategic map can be paused or sped up.
@@ -342,27 +343,41 @@ the first tap. It can be switched off in the menu.
 
 **Offline.** After one visit with a connection, the game starts and runs without one.
 
-## 9. Graphics overhaul (planned, milestones 8 and 9)
+## 9. Graphics overhaul (milestone 8 built, milestone 9 planned)
 
 The look changes; the rules do not. Nothing in `src/sim` may change for this, and the same 12
 waves still carry the ships.
 
+### What a frame consists of (built)
+1. Foam map, as before.
+2. Clouds, at a third of the resolution with up to 24 samples per line of sight, then smoothed.
+3. Mirror picture at half resolution: everything above the water seen from below the surface.
+4. Shadow map, fitted to the length of the ship being watched.
+5. The scene, with its full range of brightness and four samples per pixel edge.
+6. Light shafts at quarter resolution, in the shadow of clouds and ship, plus the glow of up to 8 lamps.
+7. Glow, colours, and conversion for the screen.
+
+One file, `glsl.ts`, holds the light, haze, clouds and lamps for every material, so that a change of
+weather or hour reaches them all. A day lasts 4 hours of game time, 2 h 43 min of it with the sun up;
+the menu can hold it at midday. Darkness and the time of day do not affect radar, sight or trade.
+
 ### What changes
-| Part | Now | Planned |
+| Part | Before | After |
 |---|---|---|
-| Terrain | One plain mesh per island with coloured corners | Detailed near the camera and simple far away. Rock, grass, sand and wet shoreline with real surface detail, cliffs, surf on beaches, thicker forests |
-| Water | Reflects the sky only | **Planar reflections** of ships, islands and harbour lights, broken up by the waves. Clearer shallows |
-| Light | Sun, one shadow map, flat haze | Sharper shadows near the ship, **volumetric light**: sun shafts through cloud and fog, glowing smoke and searchlights. Time of day, with lit harbours and ships at night |
-| Clouds | Painted on the sky | Layered clouds that match the weather and cast shadows on the sea |
-| Particles | A few hundred simple puffs | Thousands, moved by the graphics chip: funnel smoke that drifts with the wind, bow spray, shell splashes, fire, sparks, debris, oil slicks |
-| Ships | Simple shapes in plain colours | **High-poly models** with rails, cranes, containers, antennas and lifeboats, and simpler versions for distance |
-| Materials | Plain colour | **PBR materials**: painted steel, rust, wet decks, glass and wood that react properly to light. Damage leaves scorch marks and torn plates |
-| Camera | Direct picture | Soft glow on bright lights and sun, gentle colour grading |
+| Terrain (built) | One plain mesh per island with coloured corners | Detailed near the camera and simple far away. Rock, grass, sand and wet shoreline with real surface detail, cliffs, surf on beaches, thicker forests |
+| Water (built) | Reflects the sky only | **Planar reflections** of ships, islands and harbour lights, broken up by the waves. Clearer shallows |
+| Light (built) | Sun, one shadow map, flat haze | Sharper shadows near the ship, **volumetric light**: sun shafts through cloud and fog, glowing smoke and searchlights. Time of day, with lit harbours and ships at night |
+| Clouds (built) | Painted on the sky | Layered clouds that match the weather and cast shadows on the sea |
+| Particles (milestone 9) | A few hundred simple puffs | Thousands, moved by the graphics chip: funnel smoke that drifts with the wind, bow spray, shell splashes, fire, sparks, debris, oil slicks |
+| Ships (milestone 9) | Simple shapes in plain colours | **High-poly models** with rails, cranes, containers, antennas and lifeboats, and simpler versions for distance |
+| Materials (milestone 9) | Plain colour | **PBR materials**: painted steel, rust, wet decks, glass and wood that react properly to light. Damage leaves scorch marks and torn plates |
+| Camera (built) | Direct picture | Soft glow on bright lights and sun, gentle colour grading |
 
 ### Keeping 60 fps
 - **Settings:** Automatic, Low, Medium and High in the menu. Automatic is the default. When frames
   run late it gives things up in this order: volumetric light, reflection sharpness, number of
-  particles, shadow sharpness, and only then resolution.
+  trees (and later of particles), shadow sharpness, and only then resolution. With Low, Medium or High
+  only the resolution adapts.
 - **Budget on High,** out of 16.6 ms per frame on the graphics chip:
 
 | Part | Budget |
@@ -377,7 +392,7 @@ waves still carry the ships.
   That leaves about 3 ms spare. The draw call limit goes up from 100 to 250, reflections and
   shadows included. The simulation keeps its 2 ms.
 - **Graphics test:** a menu entry that plays the same one-minute scene every time and shows the
-  frame rate of each part. It is built first, because speed on a real iPad cannot be measured
+  frame rate of each part, then what each effect costs in milliseconds. It was built first, because speed on a real iPad cannot be measured
   anywhere else, and each effect is judged by it before the next one is added.
 - **Heat:** an iPad slows down when warm, so the test that counts is the one after 20 minutes of play.
 
@@ -498,10 +513,10 @@ harbours to each other.
 | Property and navy | Free supplies only with the right property; building costs and takes time; the navy never has more ships or ammunition than it paid for |
 | Guide | Following it gives a first profit within five minutes |
 | Whole game | Same seed gives the same state; save then load changes nothing |
-| Graphics (planned) | The simulation gives the same result at every setting; draw calls and triangles stay within limits; download under 20 MB |
+| Graphics | Light changes without jumps and never comes from below; quality is given up in the right order; the drawn coast is the simulated coast |
 | New ships (planned) | Each floats, steers and survives one open compartment; no ship is beaten by another at everything |
 | Companies (planned) | Money is conserved; no endless money from shares; 20 hours without all companies going bankrupt or one owning everything; at the worst relations, no attack on an innocent player and every harbour still open and trading |
-| Harbours (planned) | Every harbour completely fills every ship that fits it, with every good, ten times in a row; filling up with local goods raises the price by 30% at most |
+| Harbours | Every harbour completely fills every ship that fits it, with every good, ten times in a row; filling up with local goods raises the price by 30% at most |
 
 Tests run on every push. Only a passing build is published.
 
@@ -516,7 +531,7 @@ Tests run on every push. Only a passing build is published.
 | **5. Piracy** (built) | Other companies' ships, radar and contacts, raiding for profit, escorts, wanted level and navy | A merchant can be caught, robbed or taken and sold at a profit, and the navy answers |
 | **6. Full combat** (built) | Missiles, torpedoes, sonar, submarines, countermeasures | Every weapon has a counter that works |
 | **7. Finish** (built) | Sound, tutorial, balance, weather, offline play | A new player trades in the first five minutes without help |
-| **8. Light, water and land** | First, harbours that never run out. Then graphics test and settings, planar reflections, volumetric light, clouds, time of day, detailed terrain | Any ship can be filled in any harbour it fits, and Automatic holds 60 fps on your iPad after 20 minutes of play |
+| **8. Light, water and land** (built; speed on a real iPad still to be confirmed) | First, harbours that never run out. Then graphics test and settings, planar reflections, volumetric light, clouds, time of day, detailed terrain | Any ship can be filled in any harbour it fits, and Automatic holds 60 fps on your iPad after 20 minutes of play |
 | **9. Ships up close** | High-poly models, PBR materials, visible damage, particles moved by the graphics chip | The eight existing ships look right from 20 m away, and a battle with 20 ships holds 60 fps |
 | **10. More ships** | 16 new kinds, two new goods, towing, salvage, supply at sea, helicopters, upgrades, colours | Every ship is the best choice for some job |
 | **11. Companies and shares** | Companies with real money, ships and property, share trading, dividends, takeovers, bankruptcy | You can buy a company with what you earn, and its price follows what really happens to it |
@@ -530,7 +545,7 @@ before there is anything to own shares in or argue about.
 
 | Risk | Answer |
 |---|---|
-| Ocean shading too slow on older iPads | Automatic resolution now; fewer waves as a later fallback |
+| Ocean shading too slow on older iPads | Automatic quality, and Low as a setting |
 | Many ships with full physics | Simple motion, with no buoyancy sums, beyond 3 km from the ship being watched |
 | Real distances are dull | Compact map, time speed-up, automatic routes |
 | Safari clears saved games | Saves can be exported and loaded as a file |

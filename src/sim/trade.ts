@@ -59,13 +59,15 @@ export class Trade {
   port(id: number): Port { return this.land.ports[id]!; }
   hold(shipId: number): readonly Lot[] { return this.holds.get(shipId) ?? []; }
   loaded(shipId: number): number { return this.hold(shipId).reduce((s, l) => s + l.tonnes, 0); }
+  /** Room taken up, in tonnes of capacity. */
+  filled(shipId: number): number { return this.hold(shipId).reduce((s, l) => s + l.tonnes * GOODS[l.good]!.bulk, 0); }
   carrying(shipId: number, good: number): number { return this.hold(shipId).find((l) => l.good === good)?.tonnes ?? 0; }
 
-  /** Most the ship could buy here, limited by space, stock and money. */
+  /** Most the ship could buy here, limited by space and money. */
   maxBuy(shipId: number, type: ShipClass, portId: number, good: number): number {
     if (type.refuses.includes(GOODS[good]!.id)) return 0;
     const market = this.markets[portId]!;
-    let hi = Math.floor(Math.max(0, Math.min(type.capacity - this.loaded(shipId), market.stock[good]!)));
+    let hi = Math.floor(Math.max(0, type.capacity - this.filled(shipId)) / GOODS[good]!.bulk);
     if (market.costOf(good, hi) <= this.money) return hi;
     let lo = 0;
     while (hi - lo > 1) {
@@ -77,11 +79,11 @@ export class Trade {
 
   buy(shipId: number, type: ShipClass, portId: number, good: number, tonnes: number): Result {
     if (!Number.isInteger(tonnes) || tonnes <= 0) return fail('Choose how much to buy.');
-    if (tonnes > this.maxBuy(shipId, type, portId, good)) return fail('Not enough money, space or stock.');
+    if (tonnes > this.maxBuy(shipId, type, portId, good)) return fail('Not enough money or space.');
     const market = this.markets[portId]!;
     const cost = market.costOf(good, tonnes);
     this.money -= cost;
-    market.stock[good]! -= tonnes;
+    market.take(good, tonnes);
     const lots = this.holds.get(shipId) ?? [];
     const lot = lots.find((l) => l.good === good);
     if (lot) { lot.tonnes += tonnes; lot.paid += cost; } else lots.push({ good, tonnes, paid: cost });
@@ -98,7 +100,7 @@ export class Trade {
     const value = market.valueOf(good, tonnes);
     const paid = (lot.paid * tonnes) / lot.tonnes;
     this.money += value;
-    market.stock[good]! += tonnes;
+    market.add(good, tonnes);
     lot.tonnes -= tonnes;
     lot.paid -= paid;
     this.holds.set(shipId, lots.filter((l) => l.tonnes > 0));

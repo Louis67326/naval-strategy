@@ -466,7 +466,7 @@ export class Chart {
     if (s.damage.active && !s.lost) parts.push('Damaged');
     if (s.duty?.paused) parts.push({ route: 'Route interrupted', escort: 'Escort interrupted', raid: 'Chase interrupted' }[s.duty.kind]);
     const capacity = this.world.classOf(s).capacity;
-    if (capacity) parts.push(`${Math.round((100 * this.world.trade!.loaded(s.id)) / capacity)}% full`);
+    if (capacity) parts.push(`${Math.min(100, Math.round((100 * this.world.trade!.filled(s.id)) / capacity))}% full`);
     return parts.join('  ·  ');
   }
 

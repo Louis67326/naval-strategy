@@ -1,15 +1,22 @@
 import {
-  ACESFilmicToneMapping, DirectionalLight, FogExp2, Group, HemisphereLight, PerspectiveCamera, Quaternion,
-  InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Scene, SphereGeometry, Vector3, WebGLRenderer, type Material,
+  ACESFilmicToneMapping, Color, DirectionalLight, Group, HemisphereLight, PerspectiveCamera, Quaternion,
+  InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Scene, SphereGeometry, Vector2, Vector3, WebGLRenderer, type Material,
 } from 'three';
 import { clamp, scale, sub, add, vec, wrapAngle, type Vec3 } from '../sim/math';
 import type { Ship } from '../sim/ship';
 import { TICK, type Aim, type SimEvent, type World } from '../sim/world';
 import { Effects } from './effects';
 import { FoamMap } from './foam';
-import { FOG_DENSITY, HAZE, SUN_DIRECTION } from './glsl';
+import { AIR } from './glsl';
+import { phaseAt } from './daylight';
+import { Lamps, type Lamp } from './lamps';
+import { Mirror } from './mirror';
+import { cloudTexture } from './noise';
+import { Picture } from './picture';
+import { ladder, type Effects as Quality, type Rung, type Setting } from './quality';
+import { groundHeight, shoreMap } from './terrain';
 import { Ocean } from './ocean';
-import { ResolutionGovernor } from './resolution';
+import { Governor } from './resolution';
 import { LandView } from './landView';
 import { buildShip, type ShipModel } from './shipModel';
 import { Sky } from './sky';
@@ -23,6 +30,9 @@ const MAX_SCARS = 30;
 
 const NORMAL_FOV = 50;
 const SCOPE_FOV = 9;
+const DECK_LIGHT = new Color(1, 0.82, 0.6);
+const FIRELIGHT = new Color(1, 0.42, 0.12);
+const BEAM_LIGHT = new Color(0.8, 0.9, 1);
 
 /** Draws the world. Reads the simulation and never changes it. */
 export class View {
@@ -38,44 +48,81 @@ export class View {
   private readonly ocean: Ocean;
   private readonly sky: Sky;
   private readonly foam: FoamMap;
-  private readonly effects: Effects;
+  private readonly effects3d: Effects;
   private readonly sun = new DirectionalLight(0xffe2bd, 3.1);
   private readonly ships: ShipView[] = [];
-  private readonly weather: WeatherView;
+  readonly weather: WeatherView;
   private readonly land: LandView | null;
-  private readonly governor: ResolutionGovernor;
+  private readonly mirror = new Mirror();
+  private readonly picture: Picture;
+  private readonly lamps: Lamps;
+  private governor: Governor<Rung>;
+  private effectsNow: Quality;
+  /** Time of day from 0 to 1 if it does not follow the game's clock. */
+  phase: number | null = null;
   private readonly focus = new Vector3();
   private bearing = 0;
   private followed: Ship | null = null;
 
-  constructor(canvas: HTMLCanvasElement, private readonly world: World) {
-    this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  constructor(canvas: HTMLCanvasElement, private readonly world: World, setting: Setting = 'auto') {
+    this.renderer = new WebGLRenderer({ canvas, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.enabled = true;
 
-    const screen = Math.min(window.devicePixelRatio || 1, 2);
-    const levels = [0.7, 0.85, 1, 1.25, 1.5, 1.75, 2].filter((r) => r <= screen || r <= 1);
-    this.governor = new ResolutionGovernor(levels, levels.filter((r) => r <= 1.5).length - 1);
+    this.renderer.info.autoReset = false;
+    AIR.uCloudMap.value ??= cloudTexture();
+    AIR.uShore.value = shoreMap(world.land);
 
-    this.scene.fog = new FogExp2(HAZE, FOG_DENSITY);
     const skylight = new HemisphereLight(0xb9d4ef, 0x2b4452, 2.5);
     this.scene.add(skylight, this.sun, this.sun.target);
-    this.weather = new WeatherView(this.scene, this.sun, skylight);
+    this.weather = new WeatherView(this.scene, this.renderer, this.sun, skylight);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(1024, 1024);
-    Object.assign(this.sun.shadow.camera, { left: -140, right: 140, top: 140, bottom: -140, near: 10, far: 800 });
+    Object.assign(this.sun.shadow.camera, { near: 10, far: 800 });
     this.sun.shadow.bias = -0.0008;
-    this.sun.shadow.normalBias = 0.4;
+    this.sun.shadow.normalBias = 0.35;
+    AIR.uShadowMatrix.value = this.sun.shadow.matrix;
 
     this.foam = new FoamMap(world.ships);
     this.ocean = new Ocean(this.foam.target.texture, this.foam.size);
-    this.sky = new Sky(this.ocean.detail);
-    this.effects = new Effects(this.scene);
+    this.sky = new Sky();
+    this.effects3d = new Effects(this.scene);
     this.scene.add(this.ocean.mesh, this.sky.mesh);
 
+    this.lamps = new Lamps(this.scene);
+    this.picture = new Picture(this.renderer);
+
     this.land = world.land ? new LandView(this.scene, world) : null;
+    this.governor = this.newGovernor(setting);
+    this.effectsNow = this.governor.current.effects;
     this.resize();
+  }
+
+  private newGovernor(setting: Setting): Governor<Rung> {
+    const { rungs, start } = ladder(setting, Math.min(window.devicePixelRatio || 1, 2));
+    return new Governor(rungs, start);
+  }
+  set quality(setting: Setting) { this.governor = this.newGovernor(setting); this.resize(); }
+  get effects(): Quality { return this.effectsNow; }
+  get ratio(): number { return this.governor.current.ratio; }
+
+  private apply(e: Quality): void {
+    this.effectsNow = e;
+    this.picture.steps = e.shafts;
+    this.picture.glow = e.glow;
+    this.sky.steps = e.clouds;
+    if (this.land) this.land.forest.density = e.trees;
+    const { shadow } = this.sun;
+    if (shadow.mapSize.x !== e.shadow) {
+      shadow.mapSize.set(e.shadow, e.shadow);
+      AIR.uShadowOn.value = 0;
+      AIR.uShadowMap.value = null;
+      shadow.map?.dispose();
+      shadow.map = null;
+    }
+    const size = this.renderer.getDrawingBufferSize(new Vector2());
+    const k = e.mirror || 0.1;
+    this.mirror.target.setSize(Math.ceil(size.x * k), Math.ceil(size.y * k));
   }
 
   /** Ships can join the fleet at any time. */
@@ -97,8 +144,12 @@ export class View {
   resize(): void {
     const width = window.innerWidth;
     const height = window.innerHeight;
-    this.renderer.setPixelRatio(this.governor.ratio);
+    this.renderer.setPixelRatio(this.ratio);
     this.renderer.setSize(width, height, false);
+    const size = this.renderer.getDrawingBufferSize(new Vector2());
+    this.picture.resize(size.x, size.y);
+    this.sky.resize(size.x, size.y);
+    this.apply(this.governor.current.effects);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
   }
@@ -110,7 +161,7 @@ export class View {
     const time = this.world.time - TICK * (1 - alpha);
 
     for (const event of events) {
-      this.effects.handle(event);
+      this.effects3d.handle(event);
       if (event.type === 'splash') this.foam.addSplash(event.position.x, event.position.z, time);
     }
     for (const view of this.ships.filter((v) => !this.world.ships.includes(v.ship))) {
@@ -124,19 +175,80 @@ export class View {
     this.placeCamera(followed, aim, alpha, time, dt);
 
     this.foam.record(time);
-    this.foam.render(this.renderer, this.scoped ? this.focus : this.groupOf(followed).position, time);
+    this.foam.centreOn(this.scoped ? this.focus : this.groupOf(followed).position, time);
     this.ocean.update(this.world.waves, time, this.camera.position, this.foam.centre);
     this.land?.update(this.world.waves, time, this.groupOf(followed).position);
-    this.sky.update(time);
-    this.weather.update(this.world.weather?.kind ?? 'fine', dt);
+    this.weather.update(this.world.weather?.kind ?? 'fine', dt, this.phase ?? phaseAt(this.world.time), time);
     const lit = this.scoped && aim?.kind === 'ship' ? this.world.ship(aim.shipId) : followed;
     this.sun.target.position.copy(this.groupOf(lit).position);
-    this.sun.position.copy(this.sun.target.position).addScaledVector(SUN_DIRECTION, 350);
+    this.sun.position.copy(this.sun.target.position).addScaledVector(AIR.uLightDir.value, 350);
+    // Fitted to the ship, so that small ones have finely drawn shadows too.
+    const reach = Math.max(60, 0.62 * lit.spec.length);
+    const box = this.sun.shadow.camera;
+    if (box.right !== reach) {
+      Object.assign(box, { left: -reach, right: reach, top: reach, bottom: -reach });
+      box.updateProjectionMatrix();
+    }
+    this.light(followed, aim);
 
     const pixels = this.renderer.domElement.height;
-    this.effects.update(dt, this.world.shells, this.world.ordnance.items, alpha,
+    this.effects3d.update(dt, this.world.shells, this.world.ordnance.items, alpha,
       pixels / (2 * Math.tan((this.camera.fov * Math.PI) / 360)));
-    this.renderer.render(this.scene, this.camera);
+    this.draw();
+  }
+
+  /** Lamps on quays and ships, burning ships, and the searchlight of a warship that is aiming at something. */
+  private light(followed: Ship, aim: Aim | null): void {
+    const lamps: Lamp[] = this.land?.lamps ?? [];
+    for (const { ship, group, model } of this.ships) {
+      if (ship.lost || ship.submerged || group.position.distanceTo(this.camera.position) > 5000) continue;
+      const [x, y] = model.funnel;
+      const heat = ship.damage.fire.reduce((a, b) => a + b, 0);
+      const at = ship.toWorld(vec(x + 6, y + 8, 0)) as Vector3;
+      lamps.push(heat > 0.05 ? { at: new Vector3(at.x, at.y, at.z), colour: FIRELIGHT, power: 200 * Math.min(1.5, heat) * (0.85 + 0.15 * Math.random()) }
+        : { at: new Vector3(at.x, at.y, at.z), colour: DECK_LIGHT, power: 70 });
+    }
+    let beam: { from: Vector3; to: Vector3 } | null = null;
+    const target = aim?.kind === 'ship' && !this.guess(this.world.ship(aim.shipId)) ? this.groupOf(this.world.ship(aim.shipId)).position : null;
+    if (target && followed.spec.guns && !followed.submerged) {
+      const from = followed.toWorld(vec(8, followed.spec.freeboard + 14, 0));
+      const start = new Vector3(from.x, from.y, from.z);
+      if (start.distanceTo(target) < 4500) {
+        beam = { from: start, to: target.clone().setY(10) };
+        lamps.push({ at: start.clone().sub(target).setY(0).setLength(45).add(target).setY(22), colour: BEAM_LIGHT, power: 420 });
+      }
+    }
+    this.lamps.update(lamps, this.scoped ? this.focus : this.groupOf(followed).position, beam);
+  }
+
+  /** Everything the graphics chip does for one frame. */
+  private draw(): void {
+    const { renderer, scene, camera } = this;
+    renderer.info.reset();
+    this.foam.render(renderer);
+    const mirrored = this.effectsNow.mirror > 0;
+    if (mirrored) this.mirror.render(renderer, scene, camera, [this.ocean.mesh, this.sky.mesh, this.effects3d.points, this.weather.rain, this.lamps.beam]);
+    this.ocean.reflect(mirrored ? this.mirror.target.texture : null, this.mirror.matrix, new Vector3().setFromMatrixColumn(camera.matrixWorld, 0));
+    this.sky.render(renderer, camera);
+    this.picture.render(scene, camera);
+    AIR.uShadowMap.value = this.sun.shadow.map?.depthTexture ?? null;
+    AIR.uShadowOn.value = AIR.uShadowMap.value ? 1 : 0;
+  }
+
+  /** Milliseconds the last frame takes to draw with these effects, waiting for the graphics chip to finish each time. */
+  measure(effects: Quality, times: number): number {
+    const before = this.effectsNow;
+    const gl = this.renderer.getContext();
+    const pixel = new Uint8Array(4);
+    const wait = (): void => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    this.apply(effects);
+    for (let i = 0; i < 2; i++) this.draw(); // settle in
+    wait();
+    const began = performance.now();
+    for (let i = 0; i < times; i++) { this.draw(); wait(); }
+    const ms = (performance.now() - began) / times;
+    this.apply(before);
+    return ms;
   }
 
   private groupOf(ship: Ship): Group { return this.viewOf(ship).group; }
@@ -163,7 +275,7 @@ export class View {
     while (view.smoke > 1) {
       view.smoke--;
       const [x, y, z] = model.funnel;
-      this.effects.funnelSmoke(ship.toWorld(vec(x, y, z)), Math.abs(ship.throttle));
+      this.effects3d.funnelSmoke(ship.toWorld(vec(x, y, z)), Math.abs(ship.throttle));
     }
   }
 
@@ -210,7 +322,7 @@ export class View {
       view.burning--;
       let pick = Math.random() * heat;
       const i = Math.max(0, damage.fire.findIndex((f) => (pick -= f) < 0));
-      this.effects.blaze(ship.toWorld(vec(
+      this.effects3d.blaze(ship.toWorld(vec(
         damage.centreX(i) + (Math.random() - 0.5) * damage.length, ship.spec.freeboard + 1,
         (Math.random() - 0.5) * damage.halfWidth[i]!)), damage.fire[i]!);
     }
@@ -263,7 +375,7 @@ export class View {
     this.camera.position.set(
       at.x - Math.sin(bearing) * flat, 9 + Math.sin(this.pitch) * this.distance, at.z + Math.cos(bearing) * flat);
     const surface = this.world.waves.sample(this.camera.position.x, this.camera.position.z, time).height;
-    const ground = this.world.land?.height(this.camera.position.x, this.camera.position.z) ?? -Infinity;
+    const ground = this.world.land ? groundHeight(this.world.land, this.camera.position.x, this.camera.position.z) : -Infinity;
     this.camera.position.y = Math.max(this.camera.position.y, surface + 4, ground + 12);
     this.camera.lookAt(this.focus);
   }

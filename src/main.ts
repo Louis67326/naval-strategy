@@ -17,7 +17,10 @@ import { Guide } from './ui/guide';
 import { Hud, PortLabels, ShipLabels, ThreatMarks } from './ui/hud';
 import { RaidPanel } from './ui/raidPanel';
 import { PortPanel } from './ui/portPanel';
-import { clearSave, downloadSave, pickSaveFile, readSave, writeSave } from './ui/storage';
+import { MIDDAY } from './render/daylight';
+import { SETTINGS, SETTING_NAMES, type Setting } from './render/quality';
+import { GraphicsTest } from './ui/graphicsTest';
+import { clearSave, downloadSave, pickSaveFile, readChoice, readSave, writeChoice, writeSave } from './ui/storage';
 
 const WARPS = [1, 5, 15, 30];
 /** From this speed up, simple physics will do: waves go by too fast to see. */
@@ -27,6 +30,9 @@ const SAVE_EVERY_MS = 15_000;
 const STEP_BUDGET_MS = 8;
 
 const practice = location.hash === '#practice';
+const testing = location.hash === '#test';
+/** The same sea for every graphics test, so that results can be compared. */
+const TEST_SEED = 42;
 window.addEventListener('hashchange', () => location.reload());
 
 /** A different sea full of ships every time. */
@@ -38,6 +44,7 @@ function openWorld(): { world: World; notice: string | null; fresh?: boolean } {
     world.addShip(SUBMARINE, -900, 700, 0.6);
     return { world, notice: 'Weapons practice: tap the freighter, then hold Fire. Attack drill is in the menu.' };
   }
+  if (testing) return { world: createTradingGame(TEST_SEED, true), notice: null };
   const saved = readSave();
   if (saved) {
     try {
@@ -57,10 +64,12 @@ function writeBroken(text: string): void {
 
 function start(): void {
   const { world, notice, fresh } = openWorld();
-  const view = new View(byId<HTMLCanvasElement>('scene'), world);
+  let setting = SETTINGS.find((s) => s === readChoice('graphics')) ?? 'auto' as Setting;
+  const view = new View(byId<HTMLCanvasElement>('scene'), world, setting);
+  if (readChoice('day') === 'fixed') view.phase = MIDDAY;
   const hud = new Hud();
   const sound = new Sound();
-  const guide = world.trade ? new Guide(world) : null;
+  const guide = world.trade && !testing ? new Guide(world) : null;
   if (Guide.going || (fresh && !Guide.finished)) guide?.start();
   const labels = new PortLabels(world);
   const shipLabels = world.trade ? new ShipLabels(world) : null;
@@ -69,7 +78,7 @@ function start(): void {
   if (world.trade) world.focusId = controlled.id;
   let warp = 1;
   let paused = false;
-  let saving = world.trade !== null;
+  let saving = world.trade !== null && !testing;
   document.body.classList.toggle('practice', practice);
 
   const save = (): boolean => saving && writeSave(saveGame(world));
@@ -184,6 +193,23 @@ function start(): void {
   const soundText = (): void => { byId('sound').textContent = `Sound: ${sound.on ? 'on' : 'off'}`; };
   soundText();
   tap('sound', () => { sound.toggle(); soundText(); });
+  const graphicsText = (): void => {
+    byId('graphics').textContent = `Graphics: ${SETTING_NAMES[setting]}`;
+    byId('day-mode').textContent = `Time of day: ${view.phase === null ? 'changing' : 'always day'}`;
+  };
+  graphicsText();
+  tap('graphics', () => {
+    setting = SETTINGS[(SETTINGS.indexOf(setting) + 1) % SETTINGS.length]!;
+    writeChoice('graphics', setting);
+    view.quality = setting;
+    graphicsText();
+  });
+  tap('day-mode', () => {
+    view.phase = view.phase === null ? MIDDAY : null;
+    writeChoice('day', view.phase === null ? 'changing' : 'fixed');
+    graphicsText();
+  });
+  tap('test', () => { save(); location.hash = '#test'; });
   tap('weather-mode', () => { world.weather!.setChanging(!world.weather!.changing); save(); });
   tap('show-guide', () => { byId('menu-panel').hidden = true; guide!.start(); });
   tap('mode', () => { save(); location.hash = practice ? '' : '#practice'; });
@@ -297,7 +323,8 @@ function start(): void {
   window.addEventListener('resize', () => view.resize());
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
   window.addEventListener('pagehide', save);
-  if (controlled.dockedAt !== null && !onDuty(controlled)) portPanel?.show(controlled);
+  const test = testing ? new GraphicsTest(world, controlled, view) : null;
+  if (!testing && controlled.dockedAt !== null && !onDuty(controlled)) portPanel?.show(controlled);
   if (notice) notify(notice);
 
   let last = performance.now();
@@ -326,6 +353,7 @@ function start(): void {
 
     const aim = world.aim(controlled.id);
     view.render(controlled, aim, pending / TICK, ms, events);
+    test?.frame(ms);
     const at = view.aimPoint(aim);
     hud.reticle(at && view.project(at));
     labels.update(controlled, (x, y, z) => view.project(new Vector3(x, y, z)));

@@ -28,16 +28,17 @@ export class Effects {
   private readonly colour = new Float32Array(MAX_PARTICLES * 4);
   private readonly size = new Float32Array(MAX_PARTICLES);
   private readonly geometry = new BufferGeometry();
-  private readonly uniforms = { uScale: { value: 1 }, uFog: AIR.uHaze, uFogDensity: AIR.uFogDensity };
+  private readonly uniforms = { uScale: { value: 1 }, uFog: AIR.uHaze, uFogDensity: AIR.uFogDensity, uLevel: AIR.uLevel };
   private readonly shells: InstancedMesh;
   private readonly munitions: InstancedMesh;
   private trail = 0;
+  readonly points: Points;
 
   constructor(scene: Scene) {
     this.geometry.setAttribute('position', new BufferAttribute(this.position, 3).setUsage(DynamicDrawUsage));
     this.geometry.setAttribute('tint', new BufferAttribute(this.colour, 4).setUsage(DynamicDrawUsage));
     this.geometry.setAttribute('size', new BufferAttribute(this.size, 1).setUsage(DynamicDrawUsage));
-    const points = new Points(this.geometry, new ShaderMaterial({
+    const points = this.points = new Points(this.geometry, new ShaderMaterial({
       uniforms: this.uniforms, transparent: true, depthWrite: false,
       vertexShader: /* glsl */ `
         uniform float uScale, uFogDensity;
@@ -55,15 +56,16 @@ export class Effects {
         }`,
       fragmentShader: /* glsl */ `
         uniform vec3 uFog;
+        uniform float uLevel;
         varying vec4 vTint;
         varying float vFog;
         void main() {
           float r = length(gl_PointCoord - 0.5) * 2.0;
           float a = vTint.a * smoothstep(1.0, 0.25, r);
           if (a < 0.01) discard;
-          gl_FragColor = vec4(mix(vTint.rgb, uFog, vFog), a);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
+          // Fire shines by itself; smoke and spray are as bright as the day.
+          vec3 c = max(vTint.r, vTint.g) > 1.5 ? vTint.rgb : vTint.rgb * uLevel;
+          gl_FragColor = vec4(mix(c, uFog, vFog), a);
         }`,
     }));
     points.frustumCulled = false;
