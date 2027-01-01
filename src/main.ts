@@ -376,9 +376,27 @@ function start(): void {
 }
 
 // Keeps a copy of the game on the device, so that it starts without a connection.
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => { /* plays online only */ }); });
+if (import.meta.env.PROD && 'serviceWorker' in navigator) watchForUpdates();
+
+/** An app on the Home Screen can stay open for days, so it looks for a newer version itself and offers it. */
+function watchForUpdates(): void {
+  const { serviceWorker } = navigator;
+  const first = serviceWorker.controller === null;
+  let changes = 0;
+  serviceWorker.addEventListener('controllerchange', () => {
+    if (first && ++changes === 1) return; // the first visit, not an update
+    byId('update').hidden = false;
+  });
+  byId('update').addEventListener('click', () => location.reload()); // leaving the page saves the game
+  window.addEventListener('load', () => {
+    serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((registration) => {
+      const look = (): void => { if (!document.hidden) registration.update().catch(() => { /* no connection */ }); };
+      document.addEventListener('visibilitychange', look);
+      setInterval(look, 10 * 60_000);
+    }).catch(() => { /* plays online only */ });
+  });
 }
+byId('version').textContent = `Version of ${__BUILT__}`;
 
 try {
   start();

@@ -23,7 +23,8 @@ self.addEventListener('activate', (event) => {
 async function page(request) {
   const stored = await caches.match('./', LOOSELY);
   const late = new Promise((resolve) => { if (stored) setTimeout(() => resolve(stored), PATIENCE_MS); });
-  const fresh = fetch(request).then((r) => (r.ok || !stored ? r : stored)).catch(() => stored ?? Response.error());
+  // Ask the server itself: the browser may hold on to an older page for ten minutes.
+  const fresh = fetch(request.url, { cache: 'no-cache' }).then((r) => (r.ok || !stored ? r : stored)).catch(() => stored ?? Response.error());
   return Promise.race([fresh, late]);
 }
 
