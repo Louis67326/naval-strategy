@@ -1,52 +1,48 @@
 import {
-  BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry, InstancedMesh, Matrix4, Mesh,
-  MeshLambertMaterial, Quaternion, Scene, Vector3, type Material,
+  Color, ConeGeometry, CylinderGeometry, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, Scene, Vector3, type Material,
 } from 'three';
 import type { PlantKind } from '../sim/estate';
 import { HARBOUR_RADIUS, type Land, type Port } from '../sim/land';
 import { Rng } from '../sim/math';
 import type { WaveField } from '../sim/waves';
 import type { World } from '../sim/world';
+import { Forest } from './forest';
+import { AIR } from './glsl';
+import type { Lamp } from './lamps';
+import { PLAIN, WINDOWS, outdoors } from './material';
 import { Builder } from './shipModel';
+import { Terrain, groundHeight, shoreMap } from './terrain';
 
-const CELL = 75;
 const BUOYS = 10;
-
-const SAND = new Color(0xc2ad7f);
-const GRASS = new Color(0x6d8a45);
-const FOREST = new Color(0x3c5c34);
-const ROCK = new Color(0x77736a);
+const LAMPLIGHT = new Color(1, 0.66, 0.34);
 
 /** Ground, trees, towns, factories, quays and harbour buoys. Built from the simulation's terrain, and again where it changes. */
 export class LandView {
   private readonly buoys = new InstancedMesh(
-    new CylinderGeometry(0.5, 2, 6, 8).translate(0, 2, 0), new MeshLambertMaterial({ color: 0xc8402a }), BUOYS);
+    new CylinderGeometry(0.5, 2, 6, 8).translate(0, 2, 0), outdoors(new MeshLambertMaterial({ color: 0xc8402a })), BUOYS);
 
   private readonly land: Land;
-  private readonly grounds: Mesh[] = [];
-  private readonly towns: { mesh: Mesh; plants: string }[] = [];
-  private trees: InstancedMesh;
-  private readonly soil = new MeshLambertMaterial({ vertexColors: true });
+  readonly forest: Forest;
+  private readonly terrain: Terrain;
+  private readonly towns: { mesh: Mesh; plants: string; lamps: Lamp[] }[] = [];
   private drawn: number;
+  private laid: number;
+  private seen: Vector3 | null = null;
 
   constructor(private readonly scene: Scene, private readonly world: World) {
     this.land = world.land!;
-    this.land.islands.forEach((_, i) => this.layGround(i));
+    this.terrain = new Terrain(this.land);
+    this.forest = new Forest(this.land);
     for (const port of this.land.ports) this.layTown(port);
-    this.trees = this.forest();
     this.buoys.frustumCulled = false;
-    scene.add(this.trees, this.buoys);
+    scene.add(this.terrain.group, this.forest.group, this.buoys);
     this.drawn = world.estate!.revision;
+    this.laid = this.size;
   }
 
-  private layGround(index: number): void {
-    const old = this.grounds[index];
-    if (old) { this.scene.remove(old); old.geometry.dispose(); }
-    const mesh = new Mesh(this.terrain(this.land.islands[index]!), this.soil);
-    mesh.matrixAutoUpdate = false;
-    this.grounds[index] = mesh;
-    this.scene.add(mesh);
-  }
+  private get size(): number { return 100 * this.land.islands.length + this.land.ports.length; }
+  /** Lamps along every quay. */
+  get lamps(): Lamp[] { return this.towns.flatMap((t) => t.lamps); }
   private plantsAt(port: Port): PlantKind[] { return this.world.estate!.plantsAt(port.id).map((p) => p.kind); }
   private layTown(port: Port): void {
     const old = this.towns[port.id];
@@ -54,87 +50,34 @@ export class LandView {
     if (old?.plants === plants) return;
     if (old) { this.scene.remove(old.mesh); old.mesh.geometry.dispose(); (old.mesh.material as Material).dispose(); }
     const mesh = this.town(port);
-    this.towns[port.id] = { mesh, plants };
+    const { quay, seaward } = port;
+    const lamps = this.posts(port).map((z) => ({
+      at: new Vector3(quay.x + seaward.x * 20 - seaward.z * z, 19, quay.z + seaward.z * 20 + seaward.x * z), colour: LAMPLIGHT, power: 130,
+    }));
+    this.towns[port.id] = { mesh, plants, lamps };
     this.scene.add(mesh);
   }
 
   /** Catch up with what has been built. */
   private rebuild(): void {
     this.drawn = this.world.estate!.revision;
-    const islands = this.grounds.length;
-    for (let i = islands; i < this.land.islands.length; i++) this.layGround(i);
-    // A new town levels the ground around it.
-    for (const port of this.land.ports.slice(this.towns.length)) if (port.island < islands) this.layGround(port.island);
     for (const port of this.land.ports) this.layTown(port);
-    this.scene.remove(this.trees);
-    this.trees.dispose();
-    this.trees.geometry.dispose();
-    this.trees = this.forest();
-    this.scene.add(this.trees);
+    if (this.laid === this.size) return;
+    // New islands, or a new town that levels the ground around it.
+    this.laid = this.size;
+    AIR.uShore.value!.dispose();
+    AIR.uShore.value = shoreMap(this.land);
+    this.terrain.reset();
+    this.seen = null;
+    this.forest.plant();
   }
 
-  private terrain(island: Land['islands'][number]): BufferGeometry {
-    const reach = 1.32;
-    const nx = Math.ceil((2 * reach * island.rx) / CELL);
-    const nz = Math.ceil((2 * reach * island.rz) / CELL);
-    const positions = new Float32Array((nx + 1) * (nz + 1) * 3);
-    const colors = new Float32Array(positions.length);
-    const c = new Color();
-    for (let j = 0; j <= nz; j++) {
-      for (let i = 0; i <= nx; i++) {
-        const x = island.x + (i - nx / 2) * CELL;
-        const z = island.z + (j - nz / 2) * CELL;
-        const h = this.land.height(x, z);
-        const e = 12;
-        const steep = Math.hypot(this.land.height(x + e, z) - h, this.land.height(x, z + e) - h) / e;
-        const mottle = Math.sin(x * 0.013 + Math.sin(z * 0.011) * 2) * 0.5 + 0.5;
-        c.copy(SAND).lerp(GRASS, Math.min(1, Math.max(0, (h - 3.2) / 2)))
-          .lerp(FOREST, Math.min(1, Math.max(0, (h - 20) / 50)) * (0.55 + 0.45 * mottle))
-          .lerp(ROCK, Math.min(1, Math.max(0, (steep - 0.42) * 4, (h - 260) / 90)));
-        const o = (j * (nx + 1) + i) * 3;
-        positions.set([x, h, z], o);
-        colors.set([c.r, c.g, c.b], o);
-      }
-    }
-    const index: number[] = [];
-    for (let j = 0; j < nz; j++) {
-      for (let i = 0; i < nx; i++) {
-        const a = j * (nx + 1) + i;
-        const quad = [a, a + 1, a + nx + 1, a + nx + 2];
-        // Sea bed well below the waves is never seen.
-        if (quad.every((v) => positions[v * 3 + 1]! < -9)) continue;
-        index.push(a, a + nx + 1, a + 1, a + 1, a + nx + 1, a + nx + 2);
-      }
-    }
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(positions, 3));
-    g.setAttribute('color', new BufferAttribute(colors, 3));
-    g.setIndex(index);
-    g.computeVertexNormals();
-    return g;
-  }
-
-  private forest(): InstancedMesh {
-    const rng = new Rng(21);
-    const places: Matrix4[] = [];
-    const up = new Vector3(0, 1, 0);
-    for (let n = 0; n < 16000 && places.length < 3500; n++) {
-      const island = this.land.islands[Math.floor(rng.next() * this.land.islands.length)]!;
-      const x = island.x + rng.range(-1, 1) * island.rx;
-      const z = island.z + rng.range(-1, 1) * island.rz;
-      // Near the coast only: that is where a ship can see single trees.
-      const shore = -this.land.shoreDistance(x, z);
-      const h = this.land.height(x, z);
-      if (shore < 90 || shore > 900 || h < 8 || h > 230) continue;
-      const s = rng.range(0.8, 1.7);
-      places.push(new Matrix4().compose(new Vector3(x, h - 1, z),
-        new Quaternion().setFromAxisAngle(up, rng.range(0, 6.3)), new Vector3(s, s * rng.range(0.9, 1.3), s)));
-    }
-    const mesh = new InstancedMesh(new ConeGeometry(6, 19, 6, 1, true).translate(0, 9.5, 0),
-      new MeshLambertMaterial({ color: 0x3f6138 }), places.length);
-    places.forEach((m, i) => mesh.setMatrixAt(i, m));
-    mesh.computeBoundingSphere();
-    return mesh;
+  private quayLength(port: Port): number { return port.maxLength > 250 ? 460 : port.maxLength > 150 ? 320 : 200; }
+  /** Where lamp posts stand along the quay. */
+  private posts(port: Port): number[] {
+    const length = this.quayLength(port);
+    const n = Math.round(length / 65);
+    return Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * (length / n));
   }
 
   /** Built with +X out to sea and +Z along the shore, then turned into place. */
@@ -143,10 +86,11 @@ export class LandView {
     const b = new Builder();
     const { seaward, quay } = port;
     const groundAt = (x: number, z: number): number =>
-      this.land.height(quay.x + seaward.x * x - seaward.z * z, quay.z + seaward.z * x + seaward.x * z);
+      groundHeight(this.land, quay.x + seaward.x * x - seaward.z * z, quay.z + seaward.z * x + seaward.x * z);
     const big = port.maxLength > 250;
-    const length = big ? 460 : port.maxLength > 150 ? 320 : 200;
+    const length = this.quayLength(port);
     b.box(0, -14, 0, 70, 18, length, 0x8f8d86).box(0, 3.9, 0, 66, 0.25, length - 6, 0x6b6c69);
+    for (const z of this.posts(port)) b.post(29, 4, z, 15, 0.35, 0.2, 0x4c5558).box(24.5, 18.6, z, 9, 0.3, 0.3, 0x4c5558).lamp(20, 18.2, z, 0.9, 0xffd9a0);
     // Cranes on the quay
     const cranes = big ? 4 : 2;
     for (let i = 0; i < cranes; i++) {
@@ -180,9 +124,12 @@ export class LandView {
       const height = central && rng.next() < 0.45 ? rng.range(22, 58) : rng.range(6, 12);
       const w = rng.range(11, 20);
       const wall = walls[Math.floor(rng.next() * walls.length)]!;
+      b.glow = WINDOWS;
       b.box(x, y - 3, z, w, height + 3, w * rng.range(0.8, 1.4), wall);
+      b.glow = PLAIN;
       if (height < 15) b.box(x, y + height, z, w * 1.1, 3.5, w * 1.2, roofs[Math.floor(rng.next() * 3)]!, 0.3);
     }
+    b.glow = PLAIN;
     for (const w of works) this.factory(b, w.kind, w.x, w.z, groundAt(w.x, w.z));
     const mesh = b.build();
     mesh.castShadow = false;
@@ -244,6 +191,10 @@ export class LandView {
   /** One ring of buoys serves every port: it marks the nearest harbour. */
   update(waves: WaveField, time: number, viewer: Vector3): void {
     if (this.drawn !== this.world.estate!.revision) this.rebuild();
+    // All at once at the start and after a long jump, when there is nothing to disturb; otherwise bit by bit.
+    this.terrain.update(viewer, this.seen && this.seen.distanceTo(viewer) < 1500 ? 1 : 1e6);
+    this.seen = viewer.clone();
+    this.forest.update(viewer);
     const away = (p: Port): number => Math.hypot(p.centre.x - viewer.x, p.centre.z - viewer.z);
     const port = this.land.ports.reduce((a, b) => (away(b) < away(a) ? b : a));
     const near = away(port) < 6000;

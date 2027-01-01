@@ -85,7 +85,7 @@ export class FoamMap {
     }
   }
 
-  render(renderer: WebGLRenderer, focus: { x: number; z: number }, time: number): void {
+  centreOn(focus: { x: number; z: number }, time: number): void {
     // Move in whole texels so that foam does not crawl as the view follows a ship.
     const texel = SIZE / RESOLUTION;
     this.centre.set(Math.round(focus.x / texel) * texel, Math.round(focus.z / texel) * texel);
@@ -107,7 +107,9 @@ export class FoamMap {
     this.geometry.setDrawRange(0, quad * 6);
     this.geometry.attributes.position!.needsUpdate = true;
     this.geometry.attributes.data!.needsUpdate = true;
+  }
 
+  render(renderer: WebGLRenderer): void {
     const previous = renderer.getRenderTarget();
     const clear = renderer.getClearColor(new Color());
     renderer.setRenderTarget(this.target);

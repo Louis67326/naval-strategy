@@ -1,26 +1,26 @@
 /**
- * Keeps the frame rate at 60 by changing how many pixels are drawn.
+ * Keeps the frame rate at 60 by going up and down a ladder of settings, cheapest first.
  * Plain logic with no browser calls, so it can be tested.
  */
-export class ResolutionGovernor {
+export class Governor<T> {
   private level: number;
   private elapsed = 0;
   private frames = 0;
   private goodWindows = 0;
   /** Levels above this have already proved too slow. */
   private ceiling: number;
-  private beforeDrop: { level: number; average: number } | null = null;
-  /** Frames are slow for a reason other than pixels (for example Low Power Mode). */
+  private beforeDrop: { level: number; average: number; tries: number } | null = null;
+  /** Frames are slow for a reason other than drawing (for example Low Power Mode). */
   private futile = false;
 
-  constructor(private readonly levels: number[], start: number) {
-    this.level = start;
+  constructor(private readonly levels: readonly T[], start: number) {
+    this.level = Math.min(levels.length - 1, Math.max(0, start));
     this.ceiling = levels.length - 1;
   }
 
-  get ratio(): number { return this.levels[this.level]!; }
+  get current(): T { return this.levels[this.level]!; }
 
-  /** Feed each frame's duration in ms. Returns true when the ratio changed. */
+  /** Feed each frame's duration in ms. Returns true when the setting changed. */
   frame(ms: number): boolean {
     if (ms > 250) { this.elapsed = 0; this.frames = 0; return false; } // tab was hidden
     this.elapsed += ms;
@@ -34,8 +34,8 @@ export class ResolutionGovernor {
       this.goodWindows = 0;
       if (this.futile) return false;
       const last = this.beforeDrop;
-      if (last && average > last.average * 0.94) {
-        // Fewer pixels did not help: give the quality back and stop trying.
+      // One step down may save little, but several that change nothing mean that drawing is not the problem.
+      if (last && average > last.average * 0.94 && (last.tries >= 4 || this.level === 0)) {
         this.futile = true;
         this.beforeDrop = null;
         this.ceiling = last.level;
@@ -43,8 +43,8 @@ export class ResolutionGovernor {
         return true;
       }
       if (this.level === 0) return false;
-      this.beforeDrop ??= { level: this.level, average };
-      this.beforeDrop.average = average;
+      if (!last || average <= last.average * 0.94) this.beforeDrop = { level: this.level, average, tries: 1 };
+      else last.tries++;
       this.ceiling = this.level - 1;
       this.level--;
       return true;

@@ -5,6 +5,12 @@ export const readSave = (): string | null => { try { return localStorage.getItem
 export const writeSave = (text: string): boolean => {
   try { localStorage.setItem(KEY, text); return true; } catch { return false; }
 };
+/** Choices that belong to the device rather than to one game. */
+export const readChoice = (name: string): string | null => { try { return localStorage.getItem(`naval-strategy-${name}`); } catch { return null; } };
+export const writeChoice = (name: string, value: string): void => {
+  try { localStorage.setItem(`naval-strategy-${name}`, value); } catch { /* forgotten after this visit */ }
+};
+
 export const clearSave = (): void => { try { localStorage.removeItem(KEY); } catch { /* nothing stored */ } };
 
 export function downloadSave(text: string): void {

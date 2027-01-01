@@ -1,8 +1,9 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, Group, LatheGeometry, Matrix4, Mesh, MeshStandardMaterial, Vector2,
+  BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, Group, LatheGeometry, Matrix4, Mesh, SphereGeometry, Vector2,
 } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../sim/math';
+import { GLAZED, LAMP, PLAIN, modelMaterial } from './material';
 import {
   CARGO_SHIP, COASTER, CONTAINER_SHIP, FRIGATE, PATROL_SHIP, SUBMARINE, TANKER, WARSHIP, halfBreadth, type ShipSpec,
 } from '../sim/shipSpec';
@@ -10,6 +11,8 @@ import {
 /** Collects coloured shapes and merges them so that a whole ship costs one draw call. */
 export class Builder {
   private readonly parts: BufferGeometry[] = [];
+  /** What the next parts are: see material.ts. Dark glass is always glazed. */
+  glow: number = PLAIN;
 
   add(geometry: BufferGeometry, color: number, matrix?: Matrix4): this {
     const g = geometry.index ? geometry.toNonIndexed() : geometry;
@@ -22,7 +25,17 @@ export class Builder {
       for (let i = 0; i < n; i++) colors.set([c.r, c.g, c.b], i * 3);
       g.setAttribute('color', new BufferAttribute(colors, 3));
     }
+    const count = g.attributes.position!.count;
+    g.setAttribute('glow', new BufferAttribute(new Float32Array(count).fill(color === GLASS ? GLAZED : this.glow), 1));
     this.parts.push(g);
+    return this;
+  }
+
+  lamp(x: number, y: number, z: number, r: number, color: number): this {
+    const was = this.glow;
+    this.glow = LAMP;
+    this.add(new SphereGeometry(r, 6, 4), color, new Matrix4().makeTranslation(x, y, z));
+    this.glow = was;
     return this;
   }
 
@@ -49,9 +62,7 @@ export class Builder {
   }
 
   build(): Mesh {
-    const mesh = new Mesh(mergeGeometries(this.parts), new MeshStandardMaterial({
-      vertexColors: true, roughness: 0.72, metalness: 0.1,
-    }));
+    const mesh = new Mesh(mergeGeometries(this.parts), modelMaterial());
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     return mesh;
@@ -267,6 +278,10 @@ function bridge(
 /** Finish a model: one mesh for the ship, plus moving parts. */
 function plain(b: Builder, funnel: [number, number, number], spec: ShipSpec): ShipModel {
   const root = new Group();
+  // Lights that every ship shows at night: red to port, green to starboard, white aft and aloft.
+  const [x, y] = funnel;
+  b.post(x, y - 1, 0, 4, 0.14, 0.1, DARK).lamp(x, y + 3, 0, 0.45, 0xfff2d8).lamp(-spec.length * 0.49, spec.freeboard + 1.5, 0, 0.4, 0xfff2d8);
+  for (const side of [-1, 1]) b.lamp(spec.length * 0.12, spec.freeboard + 2, side * (spec.beam / 2 + 0.1), 0.4, side < 0 ? 0xff2a1a : 0x1aff5a);
   root.add(b.build());
   return { root, turrets: addTurrets(root, spec), funnel };
 }
