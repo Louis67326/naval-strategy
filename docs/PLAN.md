@@ -580,7 +580,9 @@ New ships are on sale now, but only under Shipyard in the Trade panel, and only 
 docked at a harbour with a yard (Westhaven, Eastmark and Tarn Harbour at the start). Nothing on the fleet map
 says so, and that is where ships of other companies are sold, so it is easy to miss.
 
-- A clear **Buy a new ship** button under Ships on the fleet map. It works at any time, wherever your ships are.
+- A clear **Buy a new ship** button under Ships on the fleet map.
+- **No ship has to be docked anywhere.** You can buy at any time, also with every ship at sea. The rule that a
+  ship of yours must be at the yard goes away, and a test checks it. The new ship waits for you at the yard that built it.
 - Choose the ship first, with picture, price and what it is for, then the yard that builds it. The nearest yard
   that is big enough is suggested, and prices include your discounts.
 - Ships being built are listed under Ships with the time left, and a message says when one is ready and where.
@@ -757,7 +759,7 @@ Tests run on every push. Only a passing build is published.
 | **10. More ships** (built) | 16 new kinds, two new goods, towing, salvage, supply at sea, helicopters, upgrades, colours | Every ship is the best choice for some job |
 | **11. Companies and shares** (built) | Companies with real money, ships and property, share trading, dividends, takeovers, bankruptcy | You can buy a company with what you earn, and its price follows what really happens to it |
 | **12. Politics** (built) | Relations, agreements, disputes, council votes, contracts, news | A vote or a deal changes your profit, and no dispute leads to an attack on you or a closed harbour |
-| **13. Graphics, second round** | Funnel smoke put right first, then a button to buy new ships from anywhere. After that finer ships, islands, buildings and harbours | Smoke looks right at every time speed, a new ship can be bought from the fleet map in three taps, a harbour and an island look good from close by, and Automatic still holds 60 fps on your iPad |
+| **13. Graphics, second round** | Funnel smoke put right first, then a button to buy new ships from anywhere. After that finer ships, islands, buildings and harbours | Smoke looks right at every time speed, a new ship can be bought in three taps with all your ships at sea, a harbour and an island look good from close by, and Automatic still holds 60 fps on your iPad |
 | **14. Cleaner interface** | One look everywhere, calmer view at sea, full-screen fleet map, better shipyard and trading, message list | Common tasks take three taps at most, in both orientations, and a new player still earns a profit within five minutes |
 | **15. New weapons** | 12 new weapons and 12 warships that use them | Every weapon is best at something, and every one has a counter that works |
 | **16. Many more ships** | About 24 cargo, passenger, fishing and support ships, new goods, passengers, liveries | Every one of about 60 ships is the best choice for some job |
