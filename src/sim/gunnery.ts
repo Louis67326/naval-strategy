@@ -1,0 +1,183 @@
+import { GRAVITY, add, approach, clamp, length, scale, unrotate, rotate, vec, type Rng, type Vec3 } from './math';
+import type { Ship } from './ship';
+import type { GunSpec } from './shipSpec';
+
+export interface Shell {
+  id: number;
+  ownerId: number;
+  position: Vec3;
+  prevPosition: Vec3;
+  velocity: Vec3;
+  drag: number;
+  age: number;
+}
+
+/** One step of flight under gravity and air drag (midpoint method). */
+export function flyShell(position: Vec3, velocity: Vec3, drag: number, dt: number): { position: Vec3; velocity: Vec3 } {
+  const acceleration = (v: Vec3): Vec3 => {
+    const d = -drag * length(v);
+    return vec(v.x * d, v.y * d - GRAVITY, v.z * d);
+  };
+  const mid = add(velocity, scale(acceleration(velocity), dt / 2));
+  return { position: add(position, scale(mid, dt)), velocity: add(velocity, scale(acceleration(mid), dt)) };
+}
+
+export interface FiringSolution {
+  /** World-space unit vector for the barrel. */
+  direction: Vec3;
+  timeOfFlight: number;
+  /** Predicted impact point. */
+  impact: Vec3;
+}
+
+const SOLVER_DT = 1 / 30;
+const LOFT_LIMIT = Math.PI / 4;
+
+/** Height relative to the muzzle when a shell has covered `range` metres; null if it never does. */
+function heightAtRange(gun: GunSpec, elevation: number, range: number, floor: number): number | null {
+  let p = vec();
+  let v = vec(gun.muzzleSpeed * Math.cos(elevation), gun.muzzleSpeed * Math.sin(elevation), 0);
+  for (let i = 0; i < 3000; i++) {
+    const next = flyShell(p, v, gun.drag, SOLVER_DT);
+    if (next.position.x >= range) {
+      const f = (range - p.x) / (next.position.x - p.x);
+      return p.y + (next.position.y - p.y) * f;
+    }
+    if (next.velocity.y < 0 && next.position.y < floor) return null;
+    p = next.position;
+    v = next.velocity;
+  }
+  return null;
+}
+
+function elevationFor(gun: GunSpec, range: number, drop: number): number | null {
+  const reaches = (e: number): boolean => {
+    const h = heightAtRange(gun, e, range, Math.min(drop, 0) - 1);
+    return h !== null && h >= drop;
+  };
+  let lo = gun.minElevation;
+  let hi = Math.min(LOFT_LIMIT, gun.maxElevation);
+  if (!reaches(hi)) return null;
+  for (let i = 0; i < 20; i++) {
+    const mid = (lo + hi) / 2;
+    if (reaches(mid)) hi = mid; else lo = mid;
+  }
+  return hi;
+}
+
+/**
+ * Where to point the gun to hit a target moving at constant velocity from a moving ship.
+ * Fires a trial shell, measures the miss, shifts the aim by it and repeats.
+ * Returns null when out of range.
+ */
+export function solveFiring(
+  gun: GunSpec, muzzle: Vec3, ownVelocity: Vec3, target: Vec3, targetVelocity: Vec3,
+): FiringSolution | null {
+  let aimX = target.x;
+  let aimZ = target.z;
+  let solution: FiringSolution | null = null;
+  for (let pass = 0; pass < 5; pass++) {
+    const dx = aimX - muzzle.x;
+    const dz = aimZ - muzzle.z;
+    const range = Math.hypot(dx, dz);
+    if (range < 1) return null;
+    const elevation = elevationFor(gun, range, target.y - muzzle.y);
+    if (elevation === null) return null;
+    const c = Math.cos(elevation) / range;
+    const direction = vec(dx * c, Math.sin(elevation), dz * c);
+
+    // Trial shot, followed until it reaches the target's distance.
+    let p = muzzle;
+    let v = add(scale(direction, gun.muzzleSpeed), ownVelocity);
+    let t = 0;
+    const reach = (q: Vec3): number => {
+      const tx = target.x + targetVelocity.x * t - muzzle.x;
+      const tz = target.z + targetVelocity.z * t - muzzle.z;
+      return ((q.x - muzzle.x) * tx + (q.z - muzzle.z) * tz) / (tx * tx + tz * tz);
+    };
+    while (t < 100) {
+      const next = flyShell(p, v, gun.drag, SOLVER_DT);
+      t += SOLVER_DT;
+      // Above the target plane until it falls through, or passes the target if firing upwards.
+      const fell = next.velocity.y < 0 && next.position.y <= target.y;
+      if (fell || (target.y > muzzle.y && reach(next.position) >= 1)) {
+        const f = fell ? clamp((p.y - target.y) / (p.y - next.position.y), 0, 1) : 1;
+        p = add(p, scale(add(next.position, scale(p, -1)), f));
+        t -= SOLVER_DT * (1 - f);
+        break;
+      }
+      p = next.position;
+      v = next.velocity;
+    }
+    solution = { direction, timeOfFlight: t, impact: p };
+    aimX += target.x + targetVelocity.x * t - p.x;
+    aimZ += target.z + targetVelocity.z * t - p.z;
+  }
+  return solution;
+}
+
+export type GunStatus = 'idle' | 'out-of-range' | 'blocked' | 'turning' | 'loading' | 'ready';
+
+/** A turret: turns at a limited rate, holds its aim as the ship rolls, and reloads. */
+export class Gun {
+  /** Radians from the bow, positive to starboard. */
+  traverse = 0;
+  elevation = 0;
+  cooldown = 0;
+  status: GunStatus = 'idle';
+  solution: FiringSolution | null = null;
+
+  constructor(readonly spec: GunSpec) {}
+
+  private localDirection(): Vec3 {
+    const c = Math.cos(this.elevation);
+    return vec(c * Math.cos(this.traverse), Math.sin(this.elevation), c * Math.sin(this.traverse));
+  }
+
+  muzzle(ship: Ship): Vec3 {
+    return ship.toWorld(add(this.spec.pivot, scale(this.localDirection(), this.spec.barrelLength)));
+  }
+
+  step(dt: number, ship: Ship, hasTarget: boolean): void {
+    this.cooldown = Math.max(0, this.cooldown - dt);
+    let traverse = 0;
+    let elevation = 0;
+    let blocked = false;
+    if (this.solution) {
+      const want = unrotate(ship.orientation, this.solution.direction);
+      const t = Math.atan2(want.z, want.x);
+      const e = Math.asin(clamp(want.y, -1, 1));
+      traverse = clamp(t, -this.spec.maxTraverse, this.spec.maxTraverse);
+      elevation = clamp(e, this.spec.minElevation, this.spec.maxElevation);
+      blocked = traverse !== t || elevation !== e;
+    }
+    // Plain difference, never wrapped: the turret may not swing through its own superstructure.
+    this.traverse = approach(this.traverse, traverse, this.spec.traverseRate * dt);
+    this.elevation = approach(this.elevation, elevation, this.spec.elevationRate * dt);
+    const aligned = Math.abs(this.traverse - traverse) < 0.001 && Math.abs(this.elevation - elevation) < 0.001;
+
+    if (!hasTarget) this.status = 'idle';
+    else if (!this.solution) this.status = 'out-of-range';
+    else if (blocked) this.status = 'blocked';
+    else if (!aligned) this.status = 'turning';
+    else this.status = this.cooldown > 0 ? 'loading' : 'ready';
+  }
+
+  /** Fires if ready. */
+  fire(ship: Ship, id: number, rng: Rng): Shell | null {
+    if (this.status !== 'ready') return null;
+    this.cooldown = this.spec.reload;
+    this.status = 'loading';
+    const position = this.muzzle(ship);
+    const local = this.localDirection();
+    const spread = this.spec.dispersion;
+    const bent = vec(
+      local.x + spread * rng.gaussian(), local.y + spread * rng.gaussian(), local.z + spread * rng.gaussian());
+    const direction = rotate(ship.orientation, scale(bent, 1 / length(bent)));
+    return {
+      id, ownerId: ship.id, position, prevPosition: position,
+      velocity: add(scale(direction, this.spec.muzzleSpeed), ship.velocity),
+      drag: this.spec.drag, age: 0,
+    };
+  }
+}

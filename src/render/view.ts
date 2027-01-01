@@ -1,0 +1,229 @@
+import {
+  ACESFilmicToneMapping, DirectionalLight, FogExp2, Group, HemisphereLight, PerspectiveCamera, Quaternion,
+  Scene, Vector3, WebGLRenderer,
+} from 'three';
+import { clamp, scale, sub, add, vec, wrapAngle, type Vec3 } from '../sim/math';
+import type { Ship } from '../sim/ship';
+import { TICK, type Aim, type World } from '../sim/world';
+import { Effects } from './effects';
+import { FoamMap } from './foam';
+import { FOG_DENSITY, HAZE, SUN_DIRECTION } from './glsl';
+import { Ocean } from './ocean';
+import { ResolutionGovernor } from './resolution';
+import { buildCargoShip, buildWarship, type ShipModel } from './shipModel';
+import { Sky } from './sky';
+
+interface ShipView { ship: Ship; group: Group; model: ShipModel; smoke: number }
+
+const NORMAL_FOV = 50;
+const SCOPE_FOV = 9;
+
+/** Draws the world. Reads the simulation and never changes it. */
+export class View {
+  readonly renderer: WebGLRenderer;
+  readonly camera = new PerspectiveCamera(NORMAL_FOV, 1, 2, 30000);
+  /** Orbit angles: yaw is relative to the ship's heading, or to the target when scoped. */
+  yaw = 0;
+  pitch = 0.2;
+  distance = 260;
+  scoped = false;
+
+  private readonly scene = new Scene();
+  private readonly ocean: Ocean;
+  private readonly sky: Sky;
+  private readonly foam: FoamMap;
+  private readonly effects: Effects;
+  private readonly sun = new DirectionalLight(0xffe2bd, 3.1);
+  private readonly ships: ShipView[];
+  private readonly governor: ResolutionGovernor;
+  private readonly focus = new Vector3();
+  private bearing = 0;
+  private followed: Ship | null = null;
+
+  constructor(canvas: HTMLCanvasElement, private readonly world: World) {
+    this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.toneMapping = ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.shadowMap.enabled = true;
+
+    const screen = Math.min(window.devicePixelRatio || 1, 2);
+    const levels = [0.7, 0.85, 1, 1.25, 1.5, 1.75, 2].filter((r) => r <= screen || r <= 1);
+    this.governor = new ResolutionGovernor(levels, levels.filter((r) => r <= 1.5).length - 1);
+
+    this.scene.fog = new FogExp2(HAZE, FOG_DENSITY);
+    this.scene.add(new HemisphereLight(0xb9d4ef, 0x2b4452, 2.5), this.sun, this.sun.target);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(1024, 1024);
+    Object.assign(this.sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 10, far: 700 });
+    this.sun.shadow.bias = -0.0008;
+    this.sun.shadow.normalBias = 0.4;
+
+    this.foam = new FoamMap(world.ships);
+    this.ocean = new Ocean(this.foam.target.texture, this.foam.size);
+    this.sky = new Sky(this.ocean.detail);
+    this.effects = new Effects(this.scene);
+    this.scene.add(this.ocean.mesh, this.sky.mesh);
+
+    this.ships = world.ships.map((ship) => {
+      const model = ship.spec.gun ? buildWarship(ship.spec) : buildCargoShip(ship.spec);
+      const group = new Group();
+      const c = ship.centreOfGravity;
+      model.root.position.set(-c.x, -c.y, -c.z);
+      group.add(model.root);
+      this.scene.add(group);
+      return { ship, group, model, smoke: 0 };
+    });
+    this.resize();
+  }
+
+  resize(): void {
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    this.renderer.setPixelRatio(this.governor.ratio);
+    this.renderer.setSize(width, height, false);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** `alpha` is how far we are between the last two simulation ticks. */
+  render(followed: Ship, aim: Aim | null, alpha: number, frameMs: number): void {
+    if (this.governor.frame(frameMs)) this.resize();
+    const dt = Math.min(frameMs / 1000, 0.1);
+    const time = this.world.time - TICK * (1 - alpha);
+
+    for (const event of this.world.drainEvents()) {
+      this.effects.handle(event);
+      if (event.type === 'splash') this.foam.addSplash(event.position.x, event.position.z, time);
+    }
+    for (const view of this.ships) this.poseShip(view, alpha, dt);
+    this.placeCamera(followed, aim, alpha, time, dt);
+
+    this.foam.record(time);
+    this.foam.render(this.renderer, this.scoped ? this.focus : this.groupOf(followed).position, time);
+    this.ocean.update(this.world.waves, time, this.camera.position, this.foam.centre);
+    this.sky.update(time);
+    const lit = this.scoped && aim?.kind === 'ship' ? this.world.ship(aim.shipId) : followed;
+    this.sun.target.position.copy(this.groupOf(lit).position);
+    this.sun.position.copy(this.sun.target.position).addScaledVector(SUN_DIRECTION, 350);
+
+    const pixels = this.renderer.domElement.height;
+    this.effects.update(dt, this.world.shells, alpha,
+      pixels / (2 * Math.tan((this.camera.fov * Math.PI) / 360)));
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private groupOf(ship: Ship): Group { return this.ships.find((v) => v.ship === ship)!.group; }
+
+  private poseShip(view: ShipView, alpha: number, dt: number): void {
+    const { ship, group, model } = view;
+    group.position.lerpVectors(ship.prevPosition as Vector3, ship.position as Vector3, alpha);
+    const a = ship.prevOrientation;
+    const b = ship.orientation;
+    group.quaternion.set(a.x, a.y, a.z, a.w).slerp(new Quaternion(b.x, b.y, b.z, b.w), alpha);
+    const gun = this.world.gun(ship.id);
+    if (gun && model.turret && model.barrel) {
+      model.turret.rotation.y = -gun.traverse;
+      model.barrel.rotation.z = gun.elevation;
+      // Recoil: back sharply, then eased forward.
+      const since = gun.spec.reload - gun.cooldown;
+      model.barrel.position.x = gun.cooldown > 0 ? -1.3 * Math.exp(-since * 4) : 0;
+    }
+    view.smoke += dt * (3 + 9 * Math.abs(ship.throttle));
+    while (view.smoke > 1) {
+      view.smoke--;
+      const [x, y, z] = model.funnel;
+      this.effects.funnelSmoke(ship.toWorld(vec(x, y, z)), Math.abs(ship.throttle));
+    }
+  }
+
+  private placeCamera(ship: Ship, aim: Aim | null, alpha: number, time: number, dt: number): void {
+    const at = this.groupOf(ship).position;
+    if (this.followed !== ship) { this.followed = ship; this.bearing = ship.heading; }
+    this.bearing += wrapAngle(ship.heading - this.bearing) * (1 - Math.exp(-dt * 1.5));
+
+    const target = this.scoped ? this.aimPoint(aim, alpha, time) : null;
+    const fov = this.scoped ? SCOPE_FOV : NORMAL_FOV;
+    if (Math.abs(this.camera.fov - fov) > 0.01) {
+      this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-dt * 10));
+      this.camera.updateProjectionMatrix();
+    }
+    if (this.scoped) {
+      // Optical sight above the bridge, steadied against roll.
+      const eye = new Vector3(at.x, 32, at.z);
+      let bearing = this.bearing;
+      let down = 0.02;
+      if (target) {
+        bearing = Math.atan2(target.x - eye.x, -(target.z - eye.z));
+        down = Math.atan2(eye.y - target.y, Math.hypot(target.x - eye.x, target.z - eye.z));
+      }
+      bearing += this.yaw;
+      const level = -down - (this.pitch - 0.2) * 0.3;
+      this.camera.position.copy(eye);
+      const look = new Vector3(
+        Math.sin(bearing) * Math.cos(level), Math.sin(level), -Math.cos(bearing) * Math.cos(level));
+      this.camera.lookAt(look.add(eye));
+      this.focus.copy(target ?? at);
+      return;
+    }
+    const bearing = this.bearing + this.yaw;
+    const flat = Math.cos(this.pitch) * this.distance;
+    this.focus.set(at.x, 9, at.z);
+    this.camera.position.set(
+      at.x - Math.sin(bearing) * flat, 9 + Math.sin(this.pitch) * this.distance, at.z + Math.cos(bearing) * flat);
+    const surface = this.world.waves.sample(this.camera.position.x, this.camera.position.z, time).height;
+    this.camera.position.y = Math.max(this.camera.position.y, surface + 4);
+    this.camera.lookAt(this.focus);
+  }
+
+  aimPoint(aim: Aim | null, alpha = 1, time = this.world.time): Vector3 | null {
+    if (!aim) return null;
+    if (aim.kind === 'ship') {
+      const ship = this.world.ship(aim.shipId);
+      const p = add(ship.prevPosition, scale(sub(ship.position, ship.prevPosition), alpha));
+      return new Vector3(p.x, 6, p.z);
+    }
+    return new Vector3(aim.x, this.world.waves.sample(aim.x, aim.z, time).height, aim.z);
+  }
+
+  /** Screen position in CSS pixels, or null when behind the camera. */
+  project(p: Vector3): { x: number; y: number } | null {
+    const q = p.clone().project(this.camera);
+    if (q.z > 1 || Math.abs(q.x) > 1 || Math.abs(q.y) > 1) return null;
+    return { x: (q.x * 0.5 + 0.5) * window.innerWidth, y: (0.5 - q.y * 0.5) * window.innerHeight };
+  }
+
+  /** What a tap at CSS pixel (px, py) selects. */
+  pick(px: number, py: number, shooter: Ship): Aim | null {
+    const ndc = new Vector3((px / window.innerWidth) * 2 - 1, 1 - (py / window.innerHeight) * 2, 0.5);
+    const eye = this.camera.position;
+    const ray = ndc.unproject(this.camera).sub(eye).normalize();
+    // A fingertip is wide: accept taps within about 28 pt of a ship.
+    const slack = Math.tan((this.camera.fov * Math.PI) / 360) * (56 / window.innerHeight);
+    let best: Ship | null = null;
+    let bestScore = 1;
+    for (const ship of this.world.ships) {
+      for (let i = -2; i <= 2; i++) {
+        const spot = ship.toWorld(vec((i * ship.spec.length) / 5, 6, 0));
+        const to = new Vector3(spot.x, spot.y, spot.z).sub(eye);
+        const along = to.dot(ray);
+        if (along <= 0) continue;
+        const miss = to.addScaledVector(ray, -along).length();
+        const score = miss / (ship.spec.length * 0.11 + along * slack);
+        if (score < bestScore) { bestScore = score; best = ship; }
+      }
+    }
+    if (best) return best === shooter ? null : { kind: 'ship', shipId: (best as Ship).id };
+    if (ray.y > -0.0005) return null;
+    const reach = -eye.y / ray.y;
+    const point: Vec3 = vec(eye.x + ray.x * reach, 0, eye.z + ray.z * reach);
+    return { kind: 'point', x: point.x, z: point.z };
+  }
+
+  orbit(dx: number, dy: number): void {
+    const speed = (0.0055 * this.camera.fov) / NORMAL_FOV;
+    this.yaw = wrapAngle(this.yaw + dx * speed);
+    this.pitch = clamp(this.pitch + dy * speed, 0.02, 1.45);
+  }
+  zoom(factor: number): void { this.distance = clamp(this.distance / factor, 110, 1400); }
+  toggleScope(): void { this.scoped = !this.scoped; this.yaw = 0; this.pitch = 0.2; }
+}
