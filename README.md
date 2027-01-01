@@ -43,7 +43,7 @@ torpedo at your ship, and Damage drill holes it.
 | Tow, salvage, supply | Fleet map, Ships, tap a tug, salvage or supply ship, then choose its task | |
 | Helicopters | On a helicopter carrier: aim, then Helicopters to search there or Air torpedo to attack | |
 | Name, colour and upgrades of a ship | Ship tab in harbour; upgrades need a shipyard | |
-| Sell a ship | Shipyard tab in harbour | |
+| Buy a new ship, or sell one | Dock at Westhaven, Eastmark or Tarn Harbour, Trade, Shipyard tab | |
 | Pause, speed up time | Pause and Time buttons | |
 | Trade | Trade button in harbour | |
 
