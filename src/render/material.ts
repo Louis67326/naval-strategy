@@ -6,6 +6,8 @@ interface Extra {
   key: string;
   uniforms?: Record<string, { value: unknown }>;
   vertexPars?: string;
+  /** Changes `objectNormal`. */
+  bend?: string;
   /** Bends the shape: changes `transformed`, in the space of the model. */
   shape?: string;
   /** Runs once the world position `vAir` is known. */
@@ -29,6 +31,7 @@ export function outdoors<T extends Material>(material: T, extra: Extra = { key: 
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, AIR, extra.uniforms);
     shader.vertexShader = shader.vertexShader
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${extra.bend ?? ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${extra.shape ?? ''}`)
       .replace('#include <common>', `#include <common>\nuniform float uClock;\nvarying vec3 vAir;\n${extra.vertexPars ?? ''}`)
       .replace('#include <fog_vertex>', /* glsl */ `
@@ -39,7 +42,7 @@ export function outdoors<T extends Material>(material: T, extra: Extra = { key: 
         vAir = (modelMatrix * airPosition).xyz;
         ${extra.vertex ?? ''}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vAir;\n${COMMON_GLSL}\n${extra.fragmentPars ?? ''}`)
+      .replace('#include <common>', `#include <common>\nuniform float uClock;\nvarying vec3 vAir;\n${COMMON_GLSL}\n${extra.fragmentPars ?? ''}`)
       .replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replace(SUNLIT, `${SUNLIT}\ndirectLight.color *= cloudShade(vAir);`))
       .replace('#include <color_fragment>', `#include <color_fragment>\n${extra.colour ?? ''}`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${extra.surface ?? ''}`)

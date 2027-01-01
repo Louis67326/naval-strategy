@@ -4,8 +4,9 @@ import { HARBOUR_RADIUS, type Land, type Port } from '../sim/land';
 import type { WaveField } from '../sim/waves';
 import type { World } from '../sim/world';
 import { Builder } from './builder';
-import { Forest } from './forest';
+import { Forest, type Tree } from './forest';
 import { AIR } from './glsl';
+import { layWays } from './landUse';
 import { Flags, HarbourView } from './harbourView';
 import type { Lamp } from './lamps';
 import { modelMaterial, newWear, outdoors } from './material';
@@ -58,9 +59,10 @@ export class LandView {
 
   constructor(private readonly scene: Scene, private readonly world: World) {
     this.land = world.land!;
-    this.terrain = new Terrain(this.land);
+    this.terrain = new Terrain(this.land, layWays(this.land));
     this.forest = new Forest(this.land);
     for (const port of this.land.ports) this.lay(port);
+    this.forest.plant(this.townTrees());
     this.buoys.frustumCulled = false;
     scene.add(this.terrain.group, this.forest.group, this.buoys, this.harbour.group, this.flags.mesh);
     this.drawn = world.estate!.revision;
@@ -104,6 +106,11 @@ export class LandView {
       port, plan, ground, frame, plants, lamps, simple: this.place(new Mesh(b.geometry(), this.material), frame),
       smoke: smoke.map((s) => ({ ...world(s.x, s.y, s.z), strength: s.strength })),
     };
+  }
+
+  private townTrees(): Tree[] {
+    const p = new Vector3();
+    return this.towns.flatMap((t) => t.plan.trees.map(({ x, z, size }) => { p.set(x, 0, z).applyMatrix4(t.frame); return { x: p.x, z: p.z, size }; }));
   }
 
   private forget(): void {
@@ -164,18 +171,19 @@ export class LandView {
     this.laid = this.size;
     AIR.uShore.value!.dispose();
     AIR.uShore.value = shoreMap(this.land);
-    this.terrain.reset();
+    this.terrain.reset(layWays(this.land));
     this.seen = null;
-    this.forest.plant();
+    this.forest.plant(this.townTrees());
   }
 
   /** One ring of buoys serves every port: it marks the nearest harbour. */
   update(waves: WaveField, time: number, viewer: Vector3, dt: number): void {
     if (this.drawn !== this.world.estate!.revision) this.rebuild();
     // All at once at the start and after a long jump, when there is nothing to disturb; otherwise bit by bit.
-    this.terrain.update(viewer, this.seen && this.seen.distanceTo(viewer) < 1500 ? 1 : 1e6);
+    const jump = !this.seen || this.seen.distanceTo(viewer) > 1500;
+    this.terrain.update(viewer, jump ? 1e6 : 1);
     this.seen = viewer.clone();
-    this.forest.update(viewer);
+    this.forest.update(viewer, jump);
     const away = (p: Port): number => Math.hypot(p.centre.x - viewer.x, p.centre.z - viewer.z);
     const port = this.land.ports.reduce((a, b) => (away(b) < away(a) ? b : a));
     this.attend(port, away(port));
