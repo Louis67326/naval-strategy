@@ -20,7 +20,7 @@ export interface TradeState {
   orders: Order[];
 }
 
-export type Result = { ok: true; message: string } | { ok: false; message: string };
+export type Result = { ok: true; message: string; profit?: number } | { ok: false; message: string };
 const fail = (message: string): Result => ({ ok: false, message });
 const tonnesText = (t: number): string => `${t.toLocaleString('en-US')} t`;
 export const moneyText = (m: number): string => `$${Math.round(m).toLocaleString('en-US')}`;
@@ -96,7 +96,7 @@ export class Trade {
     this.holds.set(shipId, lots.filter((l) => l.tonnes > 0));
     const profit = Math.round(value - paid);
     return {
-      ok: true,
+      ok: true, profit,
       message: `Sold ${tonnesText(tonnes)} of ${GOODS[good]!.name.toLowerCase()} for ${moneyText(value)}: `
         + `${profit >= 0 ? 'profit' : 'loss'} ${moneyText(Math.abs(profit))}.`,
     };

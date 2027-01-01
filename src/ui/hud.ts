@@ -3,6 +3,7 @@ import type { GunStatus } from '../sim/gunnery';
 import type { Ship } from '../sim/ship';
 import { moneyText } from '../sim/trade';
 import { SEA_STATES, type World } from '../sim/world';
+import { activity } from './activity';
 import { byId } from './dom';
 
 const STATUS: Record<GunStatus, string> = {
@@ -21,6 +22,7 @@ export interface HudState {
   scoped: boolean;
   aimRange: number | null;
   warp: number;
+  paused: boolean;
 }
 
 export class Hud {
@@ -64,6 +66,11 @@ export class Hud {
     byId('switch').hidden = !next;
     if (next) this.text('switch', `Sail ${next.name}`);
     this.text('warp', `Time ${warp}×`);
+    this.text('pause', state.paused ? 'Resume' : 'Pause');
+    byId('pause').classList.toggle('on', state.paused);
+    const handed = ship.duty?.paused === true && !ship.lost;
+    byId('resume').hidden = !handed;
+    if (handed) this.text('resume', ship.duty!.kind === 'route' ? 'Back to its route' : 'Back to escort');
 
     const gun = world.weapons(ship.id);
     document.body.classList.toggle('unarmed', !gun);
@@ -81,7 +88,7 @@ export class Hud {
       const capacity = world.classOf(ship).capacity;
       this.text('cargo', capacity
         ? `Cargo ${trade.loaded(ship.id).toLocaleString('en-US')} / ${capacity.toLocaleString('en-US')} t` : 'No cargo space');
-      status = this.passage(world, ship);
+      status = activity(world, ship);
     } else if (!gun) status = ship.waypoints ? 'On its own route. Move a slider to take over.' : 'You have the helm';
     this.portButton(world, ship);
     if (gun && (!trade || world.aim(ship.id) || !status)) status = this.gunText(world, ship, state.aimRange);
@@ -92,25 +99,12 @@ export class Hud {
     return true;
   }
 
-  private passage(world: World, ship: Ship): string {
-    if (ship.aground) return 'Aground. Go astern to get off.';
-    if (ship.dockedAt !== null) return '';
-    if (ship.destination !== null) {
-      let from = ship.position as { x: number; z: number };
-      let left = 0;
-      for (const p of ship.waypoints!.slice(ship.waypointIndex)) { left += Math.hypot(p.x - from.x, p.z - from.z); from = p; }
-      const minutes = left / (0.9 * ship.spec.maxSpeed) / 60;
-      return `To ${world.land!.ports[ship.destination]!.name}: ${(left / 1000).toFixed(1)} km, about ${Math.ceil(minutes)} min`;
-    }
-    return world.land!.harbourAt(ship.position.x, ship.position.z) ? '' : 'You have the helm';
-  }
-
   /** One button does the sensible thing in harbour: dock, or open the market. */
   private portButton(world: World, ship: Ship): void {
     const button = byId<HTMLButtonElement>('port');
     const port = world.land && (ship.dockedAt !== null ? world.land.ports[ship.dockedAt]!
       : world.land.harbourAt(ship.position.x, ship.position.z));
-    button.hidden = !port || ship.destination !== null;
+    button.hidden = !port || ship.destination !== null || ship.duty?.kind === 'escort' && !ship.duty.paused;
     if (!port) return;
     const problem = ship.dockedAt === null ? world.dockingProblem(ship.id) : null;
     button.disabled = problem !== null;

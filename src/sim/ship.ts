@@ -2,6 +2,7 @@ import {
   GRAVITY, SEA_DENSITY, add, approach, bearingOf, clamp, cross, dot, integrateQuat,
   quatFromHeading, rotate, sub, unrotate, vec, type Quat, type Rng, type Vec3,
 } from './math';
+import type { Duty } from './fleet';
 import { Damage, type Surroundings } from './damage';
 import { halfBreadth, type ShipSpec } from './shipSpec';
 import type { WaveField } from './waves';
@@ -44,6 +45,10 @@ export class Ship {
   destination: number | null = null;
   /** Port this ship is tied up at. */
   dockedAt: number | null = null;
+  /** Place along that port's quay, chosen on docking. */
+  berth: number | null = null;
+  /** Standing orders: a trade route, or a ship to guard. */
+  duty: Duty | null = null;
   /** Turn rate from harbour tugs, rad/s clockwise. */
   tugTurn = 0;
   aground = false;

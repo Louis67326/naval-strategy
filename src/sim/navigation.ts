@@ -33,7 +33,8 @@ export class Navigator {
     return j * SIDE + i;
   }
 
-  private clear(a: Point, b: Point): boolean {
+  /** True if a ship could sail straight between two points with room to spare. */
+  clear(a: Point, b: Point): boolean {
     const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 60);
     for (let k = 0; k <= n; k++) {
       const f = k / Math.max(1, n);
