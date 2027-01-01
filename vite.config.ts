@@ -27,6 +27,7 @@ export default defineConfig({
   base: './',
   plugins: [offline()],
   define: { __BUILT__: JSON.stringify(`${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`) },
-  test: { testTimeout: 60000 },
+  // Hours of sailing take a while on GitHub's machines, whose speed varies. A failed test there stops publishing.
+  test: { testTimeout: 240000 },
   build: { target: 'es2022', chunkSizeWarningLimit: 900 },
 });

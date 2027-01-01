@@ -152,24 +152,22 @@ describe('consequences', () => {
     expect(trader.hitsTaken).toBe(0);
   });
 
-  it('sends the navy, which gives up when the trail goes cold or the fine is paid', () => {
-    for (const pay of [true, false]) {
-      const { world, raider, prey } = scene(0.4);
-      world.piracy!.raid(raider.id, prey.id);
-      board(world, raider, prey);
-      world.piracy!.takeShip(raider.id, prey.id);
-      expect(world.piracy!.wanted).toBeGreaterThan(1);
-      expect(run(world, 300, () => world.ships.some((s) => s.foreign?.role === 'navy'))).toBe(true);
-      raider.duty = null;
-      world.sendTo(raider, 7);
-      if (pay) {
-        world.trade!.money = 1e6;
-        const { fine } = world.piracy!;
-        expect(world.piracy!.payFine().ok).toBe(true);
-        expect(world.trade!.money).toBe(1e6 - fine);
-      }
-      expect(run(world, pay ? 1500 : 6500, () => world.piracy!.wanted === 0 && !world.ships.some((s) => s.foreign?.role === 'navy'))).toBe(true);
+  it.each([['the fine is paid', true], ['the trail goes cold', false]] as const)('sends the navy, which gives up when %s', (_, pay) => {
+    const { world, raider, prey } = scene(0.4);
+    world.piracy!.raid(raider.id, prey.id);
+    board(world, raider, prey);
+    world.piracy!.takeShip(raider.id, prey.id);
+    expect(world.piracy!.wanted).toBeGreaterThan(1);
+    expect(run(world, 300, () => world.ships.some((s) => s.foreign?.role === 'navy'))).toBe(true);
+    raider.duty = null;
+    world.sendTo(raider, 7);
+    if (pay) {
+      world.trade!.money = 1e6;
+      const { fine } = world.piracy!;
+      expect(world.piracy!.payFine().ok).toBe(true);
+      expect(world.trade!.money).toBe(1e6 - fine);
     }
+    expect(run(world, pay ? 1500 : 6500, () => world.piracy!.wanted === 0 && !world.ships.some((s) => s.foreign?.role === 'navy'))).toBe(true);
   });
 
   it('saves a chase in the middle and carries on the same', () => {
