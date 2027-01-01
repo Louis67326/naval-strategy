@@ -184,7 +184,12 @@ export class Ocean {
           float breaking = smoothstep(0.38, 0.75, vPinch) * smoothstep(0.55, 0.85, lace + 0.1);
           vec2 uv = (vLocal.xz - uFoamCentre) / uFoamSize + 0.5;
           vec2 edge = smoothstep(vec2(0.0), vec2(0.06), uv) * smoothstep(vec2(0.0), vec2(0.06), 1.0 - uv);
-          float churn = texture2D(uFoamMap, uv).r * edge.x * edge.y;
+          vec2 marks = texture2D(uFoamMap, uv).rg * edge.x * edge.y;
+          float churn = marks.r;
+          // Oil: dark, calm, and with a rainbow where it is thin.
+          float film = smoothstep(0.10, 0.5, marks.g * (0.45 + 1.1 * texture2D(uCloudMap, world.xz / 130.0).r));
+          vec3 rainbow = 0.5 + 0.5 * cos(6.2832 * (film * 1.6 + d2.b * 0.5 + vec3(0.0, 0.33, 0.67)));
+          color = mix(color, color * 0.35 + reflection * 0.22 * (0.35 + rainbow * (1.0 - 0.7 * film)), film * 0.85);
           if (shore < 90.0) {
             // Rows of breakers that roll in and run up the sand.
             float wander = texture2D(uCloudMap, world.xz / 700.0).r * 9.0;

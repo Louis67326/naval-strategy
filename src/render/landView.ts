@@ -9,8 +9,8 @@ import type { World } from '../sim/world';
 import { Forest } from './forest';
 import { AIR } from './glsl';
 import type { Lamp } from './lamps';
-import { PLAIN, WINDOWS, outdoors } from './material';
-import { Builder } from './shipModel';
+import { PAINT, WINDOWS, outdoors } from './material';
+import { Builder } from './builder';
 import { Terrain, groundHeight, shoreMap } from './terrain';
 
 const BUOYS = 10;
@@ -124,12 +124,12 @@ export class LandView {
       const height = central && rng.next() < 0.45 ? rng.range(22, 58) : rng.range(6, 12);
       const w = rng.range(11, 20);
       const wall = walls[Math.floor(rng.next() * walls.length)]!;
-      b.glow = WINDOWS;
+      b.kind = WINDOWS;
       b.box(x, y - 3, z, w, height + 3, w * rng.range(0.8, 1.4), wall);
-      b.glow = PLAIN;
+      b.kind = PAINT;
       if (height < 15) b.box(x, y + height, z, w * 1.1, 3.5, w * 1.2, roofs[Math.floor(rng.next() * 3)]!, 0.3);
     }
-    b.glow = PLAIN;
+    b.kind = PAINT;
     for (const w of works) this.factory(b, w.kind, w.x, w.z, groundAt(w.x, w.z));
     const mesh = b.build();
     mesh.castShadow = false;

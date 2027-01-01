@@ -1,9 +1,10 @@
 import {
   ACESFilmicToneMapping, Color, DirectionalLight, Group, HemisphereLight, PerspectiveCamera, Quaternion,
-  InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Scene, SphereGeometry, Vector2, Vector3, WebGLRenderer, type Material,
+  Mesh, Scene, Vector2, Vector3, WebGLRenderer, type Material,
 } from 'three';
 import { clamp, scale, sub, add, vec, wrapAngle, type Vec3 } from '../sim/math';
 import type { Ship } from '../sim/ship';
+import { halfBreadth } from '../sim/shipSpec';
 import { TICK, type Aim, type SimEvent, type World } from '../sim/world';
 import { Effects } from './effects';
 import { FoamMap } from './foam';
@@ -18,15 +19,15 @@ import { groundHeight, shoreMap } from './terrain';
 import { Ocean } from './ocean';
 import { Governor } from './resolution';
 import { LandView } from './landView';
-import { buildShip, type ShipModel } from './shipModel';
+import { Scars } from './scars';
+import { MODELLED, buildShip, shapesOf, type ShipModel } from './shipModel';
 import { Sky } from './sky';
-import { WeatherView } from './weatherView';
+import { WIND, WeatherView } from './weatherView';
 
 interface ShipView {
-  ship: Ship; group: Group; model: ShipModel; ghost: boolean; smoke: number; burning: number; bubbles: number; scars: InstancedMesh | null;
+  ship: Ship; group: Group; model: ShipModel; ghost: boolean; smoke: number; burning: number; bubbles: number;
+  spray: number; oil: number; close: boolean; scars: Scars;
 }
-
-const MAX_SCARS = 30;
 
 const NORMAL_FOV = 50;
 const SCOPE_FOV = 9;
@@ -87,8 +88,11 @@ export class View {
     this.ocean = new Ocean(this.foam.target.texture, this.foam.size);
     this.sky = new Sky();
     this.effects3d = new Effects(this.scene);
+    this.effects3d.particles.wind = WIND;
     this.scene.add(this.ocean.mesh, this.sky.mesh);
 
+    // Made now, so that no ship costs a moment when it first comes into sight.
+    for (const spec of MODELLED) shapesOf(spec);
     this.lamps = new Lamps(this.scene);
     this.picture = new Picture(this.renderer);
 
@@ -112,6 +116,8 @@ export class View {
     this.picture.glow = e.glow;
     this.sky.steps = e.clouds;
     if (this.land) this.land.forest.density = e.trees;
+    this.effects3d.particles.density = e.particles;
+    for (const v of this.ships) this.chooseModel(v);
     const { shadow } = this.sun;
     if (shadow.mapSize.x !== e.shadow) {
       shadow.mapSize.set(e.shadow, e.shadow);
@@ -135,7 +141,7 @@ export class View {
       model.root.position.set(-c.x, -c.y, -c.z);
       group.add(model.root);
       this.scene.add(group);
-      view = { ship, group, model, ghost: false, smoke: 0, burning: 0, bubbles: 0, scars: null };
+      view = { ship, group, model, ghost: false, smoke: 0, burning: 0, bubbles: 0, spray: 0, oil: 0, close: true, scars: new Scars(ship, model.root, model.hull, model.wear) };
       this.ships.push(view);
     }
     return view;
@@ -166,13 +172,14 @@ export class View {
     }
     for (const view of this.ships.filter((v) => !this.world.ships.includes(v.ship))) {
       this.scene.remove(view.group);
-      view.group.traverse((o) => {
-        if (o instanceof Mesh) { o.geometry.dispose(); (o.material as Material).dispose(); }
-      });
+      for (const m of view.model.materials) m.dispose(); // the shapes are shared with other ships
+      view.scars.dispose();
       this.ships.splice(this.ships.indexOf(view), 1);
     }
     for (const ship of this.world.ships) this.poseShip(this.viewOf(ship), alpha, dt);
     this.placeCamera(followed, aim, alpha, time, dt);
+    // The sight stands among the masts of the ship, which would block the view.
+    if (this.scoped) this.groupOf(followed).visible = false;
 
     this.foam.record(time);
     this.foam.centreOn(this.scoped ? this.focus : this.groupOf(followed).position, time);
@@ -191,9 +198,7 @@ export class View {
     }
     this.light(followed, aim);
 
-    const pixels = this.renderer.domElement.height;
-    this.effects3d.update(dt, this.world.shells, this.world.ordnance.items, alpha,
-      pixels / (2 * Math.tan((this.camera.fov * Math.PI) / 360)));
+    this.effects3d.update(dt, this.world.shells, this.world.ordnance.items, alpha);
     this.draw();
   }
 
@@ -208,6 +213,7 @@ export class View {
       lamps.push(heat > 0.05 ? { at: new Vector3(at.x, at.y, at.z), colour: FIRELIGHT, power: 200 * Math.min(1.5, heat) * (0.85 + 0.15 * Math.random()) }
         : { at: new Vector3(at.x, at.y, at.z), colour: DECK_LIGHT, power: 70 });
     }
+    for (const f of this.effects3d.flashes) lamps.push({ at: new Vector3(f.x, f.y + 3, f.z), colour: FIRELIGHT, power: f.power * Math.max(0, f.left / f.life) });
     let beam: { from: Vector3; to: Vector3 } | null = null;
     const target = aim?.kind === 'ship' && !this.guess(this.world.ship(aim.shipId)) ? this.groupOf(this.world.ship(aim.shipId)).position : null;
     if (target && followed.spec.guns && !followed.submerged) {
@@ -227,7 +233,12 @@ export class View {
     renderer.info.reset();
     this.foam.render(renderer);
     const mirrored = this.effectsNow.mirror > 0;
-    if (mirrored) this.mirror.render(renderer, scene, camera, [this.ocean.mesh, this.sky.mesh, this.effects3d.points, this.weather.rain, this.lamps.beam]);
+    if (mirrored) {
+      // Simple models will do for a reflection that the waves break up.
+      for (const v of this.ships) this.showModel(v, false);
+      this.mirror.render(renderer, scene, camera, [this.ocean.mesh, this.sky.mesh, this.effects3d.particles.mesh, this.weather.rain, this.lamps.beam]);
+      for (const v of this.ships) this.showModel(v, v.close);
+    }
     this.ocean.reflect(mirrored ? this.mirror.target.texture : null, this.mirror.matrix, new Vector3().setFromMatrixColumn(camera.matrixWorld, 0));
     this.sky.render(renderer, camera);
     this.picture.render(scene, camera);
@@ -269,13 +280,41 @@ export class View {
     });
     this.showDamage(view, dt);
     this.showThroughWater(view);
-    if (group.position.distanceTo(this.camera.position) > 2500) return;
+    // The gun sight brings things nearer.
+    const away = group.position.distanceTo(this.camera.position);
+    const seen = away * (this.camera.fov / NORMAL_FOV);
+    this.chooseModel(view);
+    if (model.radar && !ship.lost) model.radar.rotation.y -= dt * (ship.dockedAt === null ? 2.2 : 0);
+    if (away > 2500) return;
+    if (!ship.lost && !ship.submerged && seen < 1400) this.throwSpray(view, dt);
     view.smoke += dt * (ship.dockedAt === null ? 3 + 9 * Math.abs(ship.throttle) : 1);
     if (ship.lost || ship.spec.submarine) view.smoke = 0;
     while (view.smoke > 1) {
       view.smoke--;
       const [x, y, z] = model.funnel;
       this.effects3d.funnelSmoke(ship.toWorld(vec(x, y, z)), Math.abs(ship.throttle));
+    }
+  }
+
+  /** Spray from the bow, more at speed and when the ship pitches into a wave. */
+  private throwSpray(view: ShipView, dt: number): void {
+    const { ship } = view;
+    const speed = Math.max(0, ship.speed);
+    if (speed < 3.5) return;
+    const { spec } = ship;
+    const at = spec.length * 0.46;
+    const bow = ship.toWorld(vec(at, 0, 0));
+    const wave = this.world.waves.sample(bow.x, bow.z, this.world.time).height;
+    const dip = clamp((wave - bow.y) / 2.5, -0.5, 1.5);
+    const force = clamp((speed - 3) / 11, 0, 1.3) + Math.max(0, dip) * 0.9;
+    view.spray += dt * 130 * force * force * this.effectsNow.particles;
+    const h = ship.heading;
+    const ahead = { x: Math.sin(h), z: -Math.cos(h) };
+    for (; view.spray > 1; view.spray--) {
+      const side = Math.random() < 0.5 ? 1 : -1;
+      const along = at - Math.random() * spec.length * 0.1;
+      const p = ship.toWorld(vec(along, 0, side * (halfBreadth(spec, along) + 1.1)));
+      this.effects3d.bowSpray({ x: p.x, y: wave, z: p.z }, { x: -ahead.z * side, z: ahead.x * side }, ahead, force);
     }
   }
 
@@ -297,34 +336,39 @@ export class View {
     });
   }
 
+  private chooseModel(view: ShipView): void {
+    const seen = view.group.position.distanceTo(this.camera.position) * (this.camera.fov / NORMAL_FOV);
+    view.close = seen < this.effectsNow.detail * (view.close ? 1.1 : 1);
+    this.showModel(view, view.close);
+  }
+  private showModel(view: ShipView, close: boolean): void {
+    for (const m of view.model.fine) m.visible = close;
+    view.model.simple.visible = !close;
+  }
+
   /** Scorched holes on the hull, fires, and the boil of water over a sinking ship. */
   private showDamage(view: ShipView, dt: number): void {
-    const { ship, model } = view;
+    const { ship } = view;
     const { damage } = ship;
-    if (damage.holes.length && !view.scars) {
-      view.scars = new InstancedMesh(
-        new SphereGeometry(1, 10, 6), new MeshBasicMaterial({ color: 0x0c0b0a }), MAX_SCARS);
-      view.scars.frustumCulled = false;
-      model.root.add(view.scars);
-    }
-    if (view.scars) {
-      const m = new Matrix4();
-      view.scars.count = Math.min(MAX_SCARS, damage.holes.length);
-      damage.holes.slice(0, MAX_SCARS).forEach((h, i) => {
-        const r = 0.5 + Math.sqrt(h.area) * 0.6;
-        view.scars!.setMatrixAt(i, m.makeScale(r * 1.2, r, 0.3).setPosition(h.x, h.y, h.z));
-      });
-      view.scars.instanceMatrix.needsUpdate = true;
-    }
+    view.scars.update(view.close);
     const heat = damage.fire.reduce((a, b) => a + b, 0);
-    view.burning += dt * 22 * Math.min(2, heat);
+    view.burning += dt * 20 * Math.min(2, heat) * (0.35 + 0.65 * this.effectsNow.particles);
     while (view.burning > 1) {
       view.burning--;
       let pick = Math.random() * heat;
       const i = Math.max(0, damage.fire.findIndex((f) => (pick -= f) < 0));
       this.effects3d.blaze(ship.toWorld(vec(
-        damage.centreX(i) + (Math.random() - 0.5) * damage.length, ship.spec.freeboard + 1,
+        damage.centreX(i) + (Math.random() - 0.5) * damage.length, ship.spec.freeboard + view.model.cargo + 1,
         (Math.random() - 0.5) * damage.halfWidth[i]!)), damage.fire[i]!);
+    }
+    // Fuel leaks from a holed ship, and much more from one that goes down.
+    if (ship.lost ? ship.position.y > -45 : damage.holes.length > 2) {
+      view.oil += dt * (ship.lost ? 0.7 : 0.12);
+      if (view.oil > 1) {
+        view.oil = 0;
+        const p = ship.toWorld(vec((Math.random() - 0.7) * ship.spec.length * 0.6, 0, 0));
+        this.foam.addOil(p.x + (Math.random() - 0.5) * 14, p.z + (Math.random() - 0.5) * 14, this.world.time, ship.lost ? 1.6 : 1);
+      }
     }
     if (ship.lost && ship.position.y > -45) {
       view.bubbles += dt * 2.5;
@@ -370,10 +414,14 @@ export class View {
       return;
     }
     const bearing = this.bearing + this.yaw;
-    const flat = Math.cos(this.pitch) * this.distance;
+    // As near as the player likes, but never inside the ship.
+    const { length, beam, freeboard } = ship.spec;
+    const nearest = 1 / Math.hypot(Math.cos(this.yaw) / (length / 2 + 22), Math.sin(this.yaw) / (beam / 2 + 22));
+    const distance = Math.max(this.distance, nearest, freeboard + 0.2 * length);
+    const flat = Math.cos(this.pitch) * distance;
     this.focus.set(at.x, Math.max(2, at.y + 7), at.z); // stay at the surface when a ship goes down
     this.camera.position.set(
-      at.x - Math.sin(bearing) * flat, 9 + Math.sin(this.pitch) * this.distance, at.z + Math.cos(bearing) * flat);
+      at.x - Math.sin(bearing) * flat, 9 + Math.sin(this.pitch) * distance, at.z + Math.cos(bearing) * flat);
     const surface = this.world.waves.sample(this.camera.position.x, this.camera.position.z, time).height;
     const ground = this.world.land ? groundHeight(this.world.land, this.camera.position.x, this.camera.position.z) : -Infinity;
     this.camera.position.y = Math.max(this.camera.position.y, surface + 4, ground + 12);
@@ -441,6 +489,6 @@ export class View {
     this.yaw = wrapAngle(this.yaw + dx * speed);
     this.pitch = clamp(this.pitch + dy * speed, 0.02, 1.45);
   }
-  zoom(factor: number): void { this.distance = clamp(this.distance / factor, 110, 1400); }
+  zoom(factor: number): void { this.distance = clamp(this.distance / factor, 30, 1400); }
   toggleScope(): void { this.scoped = !this.scoped; this.yaw = 0; this.pitch = 0.2; }
 }

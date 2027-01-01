@@ -4,8 +4,8 @@ A modern naval strategy game for iPad Safari, built with TypeScript, Three.js an
 
 Play: https://louis67326.github.io/naval-strategy/
 
-The full design and milestones are in [docs/PLAN.md](docs/PLAN.md). Milestones 1 to 8 are
-built; 9 to 12 are planned: detailed ship models, more ships, and companies with shares and politics.
+The full design and milestones are in [docs/PLAN.md](docs/PLAN.md). Milestones 1 to 9 are
+built; 10 to 12 are planned: more ships, and companies with shares and politics.
 
 You start with a coaster and $60,000. Buy goods where they are cheap, sail them to a port that
 pays more, and spend the profit on bigger ships, factories, harbours and islands. Prices move as you trade. To try the
@@ -47,6 +47,9 @@ the game is on your Home Screen; Menu, Save to a file makes a copy.
 Menu, Graphics chooses Automatic, Low, Medium or High. Automatic gives up effects when frames run late.
 Menu, Graphics test shows the same scenes for about a minute and lists the frame rate and the cost of each
 effect.
+
+When "Update ready" appears in the top bar, tap it to load the newest version. Menu shows the date of the
+version you have.
 
 For full screen on iPad: Share, then Add to Home Screen. After one visit with a connection it also
 works offline.

@@ -4,7 +4,7 @@ A modern naval strategy game for iPad Safari. You start with a cargo ship, buy g
 one port, sell them for more at another, and use the profit to build a bigger merchant
 fleet. Warships let you rob other companies' ships, if you can live with the consequences.
 
-**Status:** milestones 1 to 8 are built. Milestones 9 to 12 are planned: sections 9 to 11 describe
+**Status:** milestones 1 to 9 are built. Milestones 10 to 12 are planned: sections 10 and 11 describe
 them. Passages marked "Later" are ideas, and all numbers can still be tuned by playing.
 
 ## 1. Principles
@@ -343,15 +343,19 @@ the first tap. It can be switched off in the menu.
 
 **Offline.** After one visit with a connection, the game starts and runs without one.
 
-## 9. Graphics overhaul (milestone 8 built, milestone 9 planned)
+**Updates.** The game looks for a newer version when it is opened and every 10 minutes. "Update ready" then
+appears in the top bar; tapping it saves and loads the new version. The menu shows the date of the version.
+
+## 9. Graphics overhaul (built, milestones 8 and 9)
 
 The look changes; the rules do not. Nothing in `src/sim` may change for this, and the same 12
 waves still carry the ships.
 
 ### What a frame consists of (built)
-1. Foam map, as before.
+1. Foam map, which now also holds oil slicks.
 2. Clouds, at a third of the resolution with up to 24 samples per line of sight, then smoothed.
-3. Mirror picture at half resolution: everything above the water seen from below the surface.
+3. Mirror picture at half resolution: everything above the water seen from below the surface,
+   with the simple ship models.
 4. Shadow map, fitted to the length of the ship being watched.
 5. The scene, with its full range of brightness and four samples per pixel edge.
 6. Light shafts at quarter resolution, in the shadow of clouds and ship, plus the glow of up to 8 lamps.
@@ -361,6 +365,19 @@ One file, `glsl.ts`, holds the light, haze, clouds and lamps for every material,
 weather or hour reaches them all. A day lasts 4 hours of game time, 2 h 43 min of it with the sun up;
 the menu can hold it at midday. Darkness and the time of day do not affect radar, sight or trade.
 
+### Ships up close (built)
+- **Two models for each class**, made in code when the game starts (0.3 s for all eight) and shared by all
+  ships of the class. The detailed one has 8,000 to 72,000 triangles and is used up to 900 m away on High,
+  550 m on Medium and 260 m on Low. The gun sight counts as being nearer. The hull follows the same outline
+  that the simulation floats.
+- **One material with many kinds of surface:** painted plates with weld seams, rust and streaks, decks that
+  get wet and dry again, bare metal, containers, glass, rope and rubber. All the parts of a hull cost one draw call.
+- **Damage:** every open hole shows torn plates at the place where the simulation has it. Soot stays after
+  the crew has patched it, until a port has repaired the ship.
+- **Particles:** up to 9,000 at once. The processor describes each one only when it starts; the graphics chip
+  works out its path from drag, gravity and wind. Ships leak oil when holed and when they sink.
+- **Camera:** comes as near as about 20 m from the side of a ship. The ship you look from is hidden in the gun sight.
+
 ### What changes
 | Part | Before | After |
 |---|---|---|
@@ -368,15 +385,15 @@ the menu can hold it at midday. Darkness and the time of day do not affect radar
 | Water (built) | Reflects the sky only | **Planar reflections** of ships, islands and harbour lights, broken up by the waves. Clearer shallows |
 | Light (built) | Sun, one shadow map, flat haze | Sharper shadows near the ship, **volumetric light**: sun shafts through cloud and fog, glowing smoke and searchlights. Time of day, with lit harbours and ships at night |
 | Clouds (built) | Painted on the sky | Layered clouds that match the weather and cast shadows on the sea |
-| Particles (milestone 9) | A few hundred simple puffs | Thousands, moved by the graphics chip: funnel smoke that drifts with the wind, bow spray, shell splashes, fire, sparks, debris, oil slicks |
-| Ships (milestone 9) | Simple shapes in plain colours | **High-poly models** with rails, cranes, containers, antennas and lifeboats, and simpler versions for distance |
-| Materials (milestone 9) | Plain colour | **PBR materials**: painted steel, rust, wet decks, glass and wood that react properly to light. Damage leaves scorch marks and torn plates |
+| Particles (built) | A few hundred simple puffs | Thousands, moved by the graphics chip: funnel smoke that drifts with the wind, bow spray, shell splashes, fire, sparks, debris, oil slicks |
+| Ships (built) | Simple shapes in plain colours | **High-poly models** with rails, cranes, containers, antennas and lifeboats, and simpler versions for distance |
+| Materials (built) | Plain colour | **PBR materials**: painted steel, rust, wet decks, glass and wood that react properly to light. Damage leaves scorch marks and torn plates |
 | Camera (built) | Direct picture | Soft glow on bright lights and sun, gentle colour grading |
 
 ### Keeping 60 fps
 - **Settings:** Automatic, Low, Medium and High in the menu. Automatic is the default. When frames
   run late it gives things up in this order: volumetric light, reflection sharpness, number of
-  trees (and later of particles), shadow sharpness, and only then resolution. With Low, Medium or High
+  trees and amount of smoke and spray, shadow sharpness, and only then resolution. With Low, Medium or High
   only the resolution adapts.
 - **Budget on High,** out of 16.6 ms per frame on the graphics chip:
 
@@ -513,7 +530,7 @@ harbours to each other.
 | Property and navy | Free supplies only with the right property; building costs and takes time; the navy never has more ships or ammunition than it paid for |
 | Guide | Following it gives a first profit within five minutes |
 | Whole game | Same seed gives the same state; save then load changes nothing |
-| Graphics | Light changes without jumps and never comes from below; quality is given up in the right order; the drawn coast is the simulated coast |
+| Graphics | Light changes without jumps and never comes from below; quality is given up in the right order; the drawn coast is the simulated coast; ship models have the simulated size, stay within their triangle limits and carry every gun on something solid |
 | New ships (planned) | Each floats, steers and survives one open compartment; no ship is beaten by another at everything |
 | Companies (planned) | Money is conserved; no endless money from shares; 20 hours without all companies going bankrupt or one owning everything; at the worst relations, no attack on an innocent player and every harbour still open and trading |
 | Harbours | Every harbour completely fills every ship that fits it, with every good, ten times in a row; filling up with local goods raises the price by 30% at most |
@@ -532,7 +549,7 @@ Tests run on every push. Only a passing build is published.
 | **6. Full combat** (built) | Missiles, torpedoes, sonar, submarines, countermeasures | Every weapon has a counter that works |
 | **7. Finish** (built) | Sound, tutorial, balance, weather, offline play | A new player trades in the first five minutes without help |
 | **8. Light, water and land** (built; speed on a real iPad still to be confirmed) | First, harbours that never run out. Then graphics test and settings, planar reflections, volumetric light, clouds, time of day, detailed terrain | Any ship can be filled in any harbour it fits, and Automatic holds 60 fps on your iPad after 20 minutes of play |
-| **9. Ships up close** | High-poly models, PBR materials, visible damage, particles moved by the graphics chip | The eight existing ships look right from 20 m away, and a battle with 20 ships holds 60 fps |
+| **9. Ships up close** (built; speed on a real iPad still to be confirmed) | High-poly models, PBR materials, visible damage, particles moved by the graphics chip | The eight existing ships look right from 20 m away, and a battle with 20 ships holds 60 fps |
 | **10. More ships** | 16 new kinds, two new goods, towing, salvage, supply at sea, helicopters, upgrades, colours | Every ship is the best choice for some job |
 | **11. Companies and shares** | Companies with real money, ships and property, share trading, dividends, takeovers, bankruptcy | You can buy a company with what you earn, and its price follows what really happens to it |
 | **12. Politics** | Relations, agreements, disputes, council votes, contracts, news | A vote or a deal changes your profit, and no dispute leads to an attack on you or a closed harbour |

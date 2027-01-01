@@ -15,6 +15,8 @@ const TRAIL_SPACING = 7;
 const TRAIL_SECONDS = 75;
 const MAX_RINGS = 24;
 const RING_SECONDS = 9;
+const MAX_OIL = 60;
+const OIL_SECONDS = 420;
 
 interface TrailPoint { x: number; z: number; time: number; strength: number }
 interface Ring { x: number; z: number; time: number }
@@ -31,12 +33,13 @@ export class FoamMap {
   private readonly uniforms = { uHalf: { value: SIZE / 2 } };
   private readonly trails = new Map<Ship, TrailPoint[]>();
   private readonly rings: Ring[] = [];
+  private readonly oil: (Ring & { size: number })[] = [];
   private readonly positions: Float32Array;
   private readonly data: Float32Array;
   private readonly geometry = new BufferGeometry();
 
   constructor(private readonly ships: readonly Ship[]) {
-    const quads = MAX_TRAILS * TRAIL_POINTS + MAX_RINGS;
+    const quads = MAX_TRAILS * TRAIL_POINTS + MAX_RINGS + MAX_OIL;
     this.positions = new Float32Array(quads * 4 * 3);
     this.data = new Float32Array(quads * 4 * 4);
     const index = new Uint32Array(quads * 6);
@@ -50,7 +53,7 @@ export class FoamMap {
       blending: CustomBlending, blendEquation: MaxEquation, blendSrc: OneFactor, blendDst: OneFactor,
       vertexShader: /* glsl */ `
         uniform float uHalf;
-        attribute vec4 data; // u, v, strength, 1 for a ring
+        attribute vec4 data; // u, v, strength, 1 for a ring or 2 for oil
         varying vec4 vData;
         void main() { vData = data; gl_Position = vec4(position.xz / uHalf, 0.0, 1.0); }`,
       fragmentShader: /* glsl */ `
@@ -60,7 +63,8 @@ export class FoamMap {
           float wake = smoothstep(1.0, 0.8, across) * (0.45 + 0.55 * smoothstep(0.35, 0.85, across));
           float r = length(vData.xy);
           float ring = smoothstep(1.0, 0.6, r);
-          gl_FragColor = vec4(vec3(mix(wake, ring, vData.w) * vData.z), 1.0);
+          if (vData.w > 1.5) { gl_FragColor = vec4(0.0, smoothstep(1.0, 0.1, r) * vData.z, 0.0, 1.0); return; }
+          gl_FragColor = vec4(mix(wake, ring, vData.w) * vData.z, 0.0, 0.0, 1.0);
         }`,
     }));
     mesh.frustumCulled = false;
@@ -70,6 +74,11 @@ export class FoamMap {
   addSplash(x: number, z: number, time: number): void {
     this.rings.push({ x, z, time });
     if (this.rings.length > MAX_RINGS) this.rings.shift();
+  }
+
+  addOil(x: number, z: number, time: number, size: number): void {
+    this.oil.push({ x, z, time, size });
+    if (this.oil.length > MAX_OIL) this.oil.shift();
   }
 
   /** Call once per simulation step batch. */
@@ -101,6 +110,17 @@ export class FoamMap {
         const u = i & 1 ? 1 : -1;
         const v = i & 2 ? 1 : -1;
         this.vertex(quad * 4 + i, ring.x + u * r, ring.z + v * r, u, v, 1 - age, 1);
+      }
+      quad++;
+    }
+    for (const spot of this.oil) {
+      const age = (time - spot.time) / OIL_SECONDS;
+      if (age < 0 || age >= 1) continue;
+      const r = (7 + 55 * Math.sqrt(age)) * spot.size;
+      for (let i = 0; i < 4; i++) {
+        const u = i & 1 ? 1 : -1;
+        const v = i & 2 ? 1 : -1;
+        this.vertex(quad * 4 + i, spot.x + u * r, spot.z + v * r, u, v, Math.min(1, 1.5 * (1 - age)), 2);
       }
       quad++;
     }
