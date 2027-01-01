@@ -1,5 +1,8 @@
-import { bulkIn, shipClass } from './catalog';
-import { GOODS, goodIndex } from './market';
+import { shipClass, type ShipClass } from './catalog';
+import { MANNERS, type Company } from './companies';
+import { newStop, planLoad, type Stop } from './fleet';
+import { GOODS } from './market';
+import { DUTY } from './navy';
 import type { Ship } from './ship';
 import { armed } from './shipSpec';
 import type { Lot } from './trade';
@@ -28,22 +31,21 @@ export interface Foreign {
   retiring: boolean;
   /** Shells left in the magazines. Only the navy counts them. */
   shells?: number;
+  /** Profit expected from the cargo aboard. */
+  hopes?: number;
+  /** To be sold at the next port. */
+  leaving?: boolean;
+  /** One of the player's routes, given by an owner with more than half the shares. */
+  route?: { id: number; stop: number } | null;
 }
 
 export interface TrafficState { enabled: boolean; nextAt: number }
 
-export const COMPANIES = ['Northern Line', 'Calder Shipping', 'Sable & Sons', 'Blue Anchor'];
 const NAMES = [
   'Albatross', 'Bering Star', 'Cormorant', 'Dunlin', 'Evening Tide', 'Fulmar', 'Grey Heron', 'Halcyon', 'Isbrook',
   'Juniper', 'Kestrel Bay', 'Lapwing', 'Meridian', 'Nordic Rose', 'Osprey', 'Petrel', 'Quillon', 'Redshank',
   'Solway', 'Turnstone', 'Ursa', 'Velden', 'Whimbrel', 'Yarrow',
 ];
-const MERCHANTS = 8;
-const CLASSES = ['coaster', 'coaster', 'feeder', 'feeder', 'freighter', 'freighter', 'bulk', 'reefer', 'tanker', 'carcarrier', 'gas', 'container', 'supertanker', 'giant'];
-/** What sails with the most valuable ships. Others make do with a patrol ship. */
-const GUARDS: Record<string, string> = { giant: 'frigate', container: 'frigate', supertanker: 'corvette', gas: 'corvette' };
-const SPAWN_EVERY = 90;
-
 export const cargoValue = (cargo: readonly Lot[]): number =>
   cargo.reduce((a, l) => a + l.tonnes * GOODS[l.good]!.base, 0);
 
@@ -65,8 +67,9 @@ export class Traffic {
   /** Fill the sea lanes at once, as if ships had been sailing all along. */
   populate(): void {
     this.enabled = true;
-    while (this.merchants().length < MERCHANTS) {
-      const ship = this.launch();
+    const companies = this.world.companies!;
+    if (!companies.list.length) companies.found();
+    for (const ship of companies.list.flatMap((c) => companies.firstFleet(c).map((id) => this.launch(c, id)))) {
       this.load(ship);
       this.depart(ship);
       if (!ship.waypoints) continue;
@@ -80,62 +83,94 @@ export class Traffic {
       ship.waypointIndex = leg;
       for (const e of this.escortsOf(ship)) this.world.place(e, ship.position.x + 300, ship.position.z + 300, b);
     }
+    companies.adopt();
   }
 
+  guarded(ship: Ship): boolean { return this.escortsOf(ship).length > 0; }
   private escortsOf(ship: Ship): Ship[] {
     return this.world.ships.filter((s) => s.foreign?.role === 'escort' && s.duty?.kind === 'escort' && s.duty.target.id === ship.id);
   }
 
   private pick<T>(from: readonly T[]): T { return from[Math.floor(this.world.rng.next() * from.length)]!; }
 
-  private launch(): Ship {
+  /** A company's new ship, tied up where it can find something to load or where it was built. */
+  launch(company: Company, classId: string, portId?: number): Ship {
     const { world } = this;
-    const type = shipClass(this.pick(CLASSES));
-    const ports = world.land!.ports.filter((p) => p.maxLength >= type.spec.length
-      && p.makes.some((g) => !type.refuses.includes(g)));
-    const port = this.pick(ports);
-    const ship = world.berthNew(type.spec, port.id);
+    const type = shipClass(classId);
+    const ports = world.land!.ports.filter((p) => p.maxLength >= type.spec.length && p.makes.some((g) => !type.refuses.includes(g)));
+    const port = portId ?? this.pick(ports).id;
+    const ship = world.berthNew(type.spec, port);
     const taken = world.ships.map((s) => s.name);
-    ship.name = this.pick(NAMES.filter((n) => !taken.includes(n)));
+    const names = NAMES.filter((n) => !taken.includes(n));
+    ship.name = names.length ? this.pick(names) : `${type.spec.name} ${ship.id}`;
+    ship.paint = company.paint;
     ship.foreign = {
-      company: this.pick(COMPANIES), role: 'merchant', cargo: [], bound: null, nextAt: world.time + world.rng.range(10, 120),
+      company: company.name, role: 'merchant', cargo: [], bound: null, nextAt: world.time + world.rng.range(10, 120),
       courage: world.rng.range(0.4, 1.5), fear: 0, threats: 0, surrendered: false, robbed: false, prey: null, retiring: false,
     };
-    // Valuable ships often have company.
-    const chance = { giant: 0.8, container: 0.6, supertanker: 0.6, gas: 0.5, tanker: 0.35, carcarrier: 0.35, freighter: 0.15 }[type.id] ?? 0;
-    if (world.rng.next() < chance) {
-      const guard = world.berthNew(shipClass(GUARDS[type.id] ?? 'patrol').spec, port.id);
-      guard.name = `${ship.name}'s escort`;
-      guard.foreign = { ...ship.foreign, role: 'escort', cargo: [], courage: 9 };
-      guard.duty = { kind: 'escort', target: { kind: 'ship', id: ship.id }, guarding: ship.id, paused: false };
-    }
+    if (portId === undefined && world.companies!.wantsGuard(company, type)) this.guard(ship, world.companies!.guardFor(type));
     return ship;
   }
+  /** Valuable ships often have company. */
+  guard(ship: Ship, classId: string): void {
+    const guard = this.world.berthNew(shipClass(classId).spec, ship.dockedAt!);
+    guard.name = `${ship.name}'s escort`;
+    guard.foreign = { ...ship.foreign!, role: 'escort', cargo: [], courage: 9, hopes: 0, route: null };
+    guard.duty = { kind: 'escort', target: { kind: 'ship', id: ship.id }, guarding: ship.id, paused: false };
+  }
 
-  /** Goods this port makes, and the best port to take them to. */
+  /** Where to go next: a stop on the route it was given, or wherever there is money to be made. */
+  private nextPort(ship: Ship, type: ShipClass, company: Company): { to: number; stop: Stop } {
+    const { world } = this;
+    const f = ship.foreign!;
+    const from = ship.dockedAt!;
+    const route = f.route && world.fleet!.route(f.route.id);
+    if (f.route && route && world.companies!.controls(company) && route.stops.every((s) => world.land!.ports[s.portId]!.maxLength >= ship.spec.length)) {
+      const here = route.stops[f.route.stop % route.stops.length]!;
+      const at = here.portId === from ? here : null;
+      if (at) f.route.stop = (f.route.stop + 1) % route.stops.length;
+      const to = route.stops[f.route.stop % route.stops.length]!.portId;
+      if (to !== from) return { to, stop: at ?? { ...newStop(from), load: 'none' } };
+    }
+    f.route = null;
+    const ports = world.land!.ports.filter((p) => p.id !== from && p.maxLength >= ship.spec.length);
+    const away = (a: number, b: number): number => 2500 + Math.hypot(world.land!.ports[a]!.centre.x - world.land!.ports[b]!.centre.x, world.land!.ports[a]!.centre.z - world.land!.ports[b]!.centre.z);
+    const rate = (a: number, b: number): number => world.companies!.prospect(type, a, b) / away(a, b);
+    const best = ports.map((p) => ({ id: p.id, rate: rate(from, p.id) })).filter((p) => p.rate > 0).sort((a, b) => b.rate - a.rate);
+    // Nothing worth carrying from here: go empty to where there is.
+    if (!best.length) return { to: ports.map((p) => ({ id: p.id, rate: Math.max(...ports.filter((q) => q !== p).map((q) => rate(p.id, q.id))) / away(from, p.id) })).sort((a, b) => b.rate - a.rate)[0]!.id, stop: newStop(from) };
+    const choice = company.character === 'rival' ? 0 : Math.floor(world.rng.next() ** 1.5 * Math.min(4, best.length));
+    return { to: best[choice]!.id, stop: newStop(from) };
+  }
+
+  /** Buys a cargo for the next port with the company's own money. */
   private load(ship: Ship): void {
     const { world } = this;
+    const f = ship.foreign!;
+    const company = world.companies!.find(f.company);
+    if (!company) return;
     const type = world.classOf(ship);
     const from = ship.dockedAt!;
-    const options = world.land!.ports.filter((p) => p.id !== from && p.maxLength >= ship.spec.length);
-    const makes = world.land!.ports[from]!.makes.filter((g) => !type.refuses.includes(g));
-    const wanted = options.filter((p) => p.needs.some((g) => makes.includes(g)));
-    // With nothing to load here, go to where there is.
-    const source = options.filter((p) => p.makes.some((g) => !type.refuses.includes(g)));
-    const to = this.pick(wanted.length ? wanted : makes.length || !source.length ? options : source);
-    const needs = to.needs;
-    let space = type.capacity;
-    const f = ship.foreign!;
+    const { to, stop } = this.nextPort(ship, type, company);
+    const { markets } = world.trade!;
+    // Cargo already on its way there will have lowered the price.
+    const inbound = GOODS.map((_, good) => this.merchants().filter((s) => s.foreign!.bound === to)
+      .reduce((a, s) => a + s.foreign!.cargo.reduce((b, l) => b + (l.good === good ? l.tonnes : 0), 0), 0));
     f.cargo = [];
     f.robbed = false;
-    for (const id of [...makes].sort((a, b) => Number(needs.includes(b)) - Number(needs.includes(a)))) {
-      const good = goodIndex(id);
-      const { base } = GOODS[good]!;
-      const bulk = bulkIn(type, good);
-      const tonnes = Math.floor(Math.min(space / bulk, (LOT_VALUE * world.rng.range(0.6, 1.4)) / base));
-      if (tonnes > 0) { f.cargo.push({ good, tonnes, paid: 0 }); space -= tonnes * bulk; }
+    f.hopes = 0;
+    const most = LOT_VALUE * MANNERS[company.character].daring * world.rng.range(0.6, 1.4);
+    for (const { good, tonnes } of planLoad(markets[from]!, markets[to]!, type, stop, 0, Math.max(0, 0.95 * company.money), inbound)) {
+      const n = Math.min(tonnes, Math.floor(most / GOODS[good]!.base));
+      if (n <= 0) continue;
+      const paid = markets[from]!.costOf(good, n);
+      markets[from]!.take(good, n);
+      world.companies!.enter(company, 'cargo', -paid);
+      f.cargo.push({ good, tonnes: n, paid });
+      f.hopes += markets[to]!.valueOf(good, inbound[good]! + n) - markets[to]!.valueOf(good, inbound[good]!) - paid - DUTY * n * GOODS[good]!.base;
     }
-    f.bound = to.id;
+    f.hopes = Math.max(0, Math.round(f.hopes));
+    f.bound = to;
   }
 
   private depart(ship: Ship): void { this.world.sendTo(ship, ship.foreign!.bound!); }
@@ -144,17 +179,14 @@ export class Traffic {
   step(): void {
     if (!this.enabled) return;
     const { world } = this;
-    const { time } = world;
-    if (time >= this.nextAt) {
-      this.nextAt = time + SPAWN_EVERY;
-      if (this.merchants().length < MERCHANTS) this.launch();
-    }
     for (const ship of world.ships.filter((s) => s.foreign && !s.lost)) {
       const f = ship.foreign!;
       if (f.retiring) { this.retire(ship); continue; }
       if (f.role === 'escort' && f.prey === null && !world.ships.some((s) => s.id === (ship.duty?.kind === 'escort' ? ship.duty.target.id : -1) && s.foreign && !s.lost)) {
-        f.retiring = true;
-        ship.duty = null;
+        // Its charge is gone. Look after another of the company's ships, or go home.
+        const ward = world.ships.find((s) => s.foreign?.role === 'merchant' && s.foreign.company === f.company && !s.lost && !s.foreign.leaving && !this.guarded(s));
+        ship.duty = ward && world.companies!.find(f.company) ? { kind: 'escort', target: { kind: 'ship', id: ward.id }, guarding: ward.id, paused: false } : null;
+        if (ship.duty) ship.name = `${ward!.name}'s escort`; else f.retiring = true;
       }
       if (f.role === 'merchant') this.trade(ship);
     }
@@ -180,26 +212,43 @@ export class Traffic {
       return;
     }
     if (f.bound === ship.dockedAt) { // just arrived
-      this.world.navy!.tax(f.cargo);
+      this.unload(ship);
       this.world.estate!.dues(ship);
-      f.cargo = [];
       f.bound = null;
       f.fear = 0;
       f.threats = 0;
       f.nextAt = time + this.world.rng.range(60, 200);
     }
-    if (time < f.nextAt || !this.world.fairwayClear(ship)) return;
-    ship.damage.repairAll();
-    for (const e of this.escortsOf(ship)) e.damage.repairAll();
+    const companies = this.world.companies!;
+    if (f.leaving) { companies.sell(ship); return; }
+    if (time < f.nextAt || !companies.find(f.company) || !this.world.fairwayClear(ship)) return;
+    companies.refit(ship);
+    for (const e of this.escortsOf(ship)) companies.refit(e);
     this.load(ship);
     this.depart(ship);
+  }
+
+  /** Everything aboard is sold here, and duty paid on it. */
+  private unload(ship: Ship): void {
+    const { world } = this;
+    const f = ship.foreign!;
+    const company = world.companies!.find(f.company);
+    const market = world.trade!.markets[ship.dockedAt!]!;
+    world.navy!.receive(DUTY * cargoValue(f.cargo));
+    if (company) world.companies!.enter(company, 'duty', -DUTY * cargoValue(f.cargo));
+    for (const l of f.cargo) {
+      if (company) world.companies!.enter(company, 'cargo', market.valueOf(l.good, l.tonnes));
+      market.add(l.good, l.tonnes);
+    }
+    f.cargo = [];
+    f.hopes = 0;
   }
 
   /** Sail to the nearest port and leave the game there. */
   private retire(ship: Ship): void {
     if (ship.dockedAt !== null) {
       if (ship.foreign!.role === 'navy') this.world.navy!.takeIn(ship);
-      this.world.removeShip(ship);
+      if (ship.foreign!.role === 'navy') this.world.removeShip(ship); else this.world.companies!.sell(ship);
       return;
     }
     if (ship.destination !== null) return;

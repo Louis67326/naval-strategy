@@ -202,6 +202,7 @@ export class Piracy {
     if (money <= 0) return fail(`${target.name} has nothing left to give.`);
     this.crime(this.world.ship(shipId), 0.5, target);
     this.trade.money += money;
+    this.world.companies!.charge(target.foreign!.company, 'robbery', money);
     const f = target.foreign!;
     f.robbed = true;
     f.surrendered = false;

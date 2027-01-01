@@ -17,9 +17,11 @@ function scene(courage: number, mine = 'patrol', escorted = false, seed = 2): { 
   const prey = world.traffic!.merchants().find((s) => {
     const guard = world.ships.some((e) => e.duty?.kind === 'escort' && e.duty.target.id === s.id);
     return guard === escorted && s.dockedAt === null && world.land!.shoreDistance(s.position.x, s.position.z) > 1500
-      && !world.land!.harbourAt(s.position.x, s.position.z);
-  })!;
-  expect(prey).toBeDefined();
+      && world.land!.ports.every((p) => Math.hypot(p.centre.x - s.position.x, p.centre.z - s.position.z) > 2500);
+  });
+  // Not every world has one to begin with.
+  if (!prey && seed < 40) return scene(courage, mine, escorted, seed + 1);
+  if (!prey) throw new Error('No merchant to chase');
   prey.foreign!.courage = courage;
   const raider = world.berthNew(shipClass(mine).spec, 7);
   raider.name = 'Raider';

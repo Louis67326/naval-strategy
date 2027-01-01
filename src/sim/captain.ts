@@ -26,6 +26,7 @@ export class Captain {
     if (!ship.course || time >= ship.course.planAt) {
       ship.course = { path: this.world.passage(ship.position, to, []) ?? [], planAt: time + REPLAN };
     }
+    if (this.world.standOff(ship)) return;
     const { path } = ship.course;
     if (path.length > 1 && this.away(ship, path[0]!) < ship.spec.length * 1.5) path.shift();
     const error = this.world.steerTowards(ship, path.length > 1 ? path[0]! : to, this.world.avoidance(ship));
@@ -35,13 +36,15 @@ export class Captain {
   /** Take and hold a place, either at rest (no velocity) or on a moving ship's beam. */
   keepStation(ship: Ship, point: Point, moving: Point | null, dt: number): void {
     const distance = this.away(ship, point);
-    if (distance > FAR) { this.travel(ship, point); return; }
+    // Far off, or with a headland between: go round by a safe way.
+    if (distance > FAR || this.world.landAhead(ship, point)) { this.travel(ship, point); return; }
     ship.course = null;
     if (!moving && distance < 150) {
       ship.rudderOrder = 0;
       ship.throttleOrder = approach(ship.throttleOrder, clamp(-0.3 * ship.speed, -0.4, 0), dt);
       return;
     }
+    if (this.world.standOff(ship)) return;
     const v = moving ?? { x: 0, z: 0 };
     // Aim at where the station will be, so the ship settles on a parallel course.
     const lead = moving ? 45 : 0;

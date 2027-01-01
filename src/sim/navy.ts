@@ -4,8 +4,6 @@ import type { Point } from './navigation';
 import { STORE_PRICE } from './ordnance';
 import type { Ship } from './ship';
 import type { ShipSpec, StoreKind, Stores } from './shipSpec';
-import type { Lot } from './trade';
-import { cargoValue } from './traffic';
 import type { World } from './world';
 
 /** A navy ship lying in port, with only what has been paid for aboard. */
@@ -27,7 +25,7 @@ export interface NavyState {
 }
 
 /** Share of every cargo landed by other companies. This is all the navy lives on, apart from fines. */
-const DUTY = 0.1;
+export const DUTY = 0.1;
 const START_MONEY = 1_500_000;
 /** What it does not spend goes back to the companies. */
 const MOST_MONEY = 10_000_000;
@@ -76,7 +74,6 @@ export class Navy {
     return parts.length ? parts.join(', ') : 'no ships left';
   }
 
-  tax(cargo: readonly Lot[]): void { this.receive(DUTY * cargoValue(cargo)); }
   receive(amount: number): void { this.money = Math.min(MOST_MONEY, this.money + amount); }
 
   private commission(classId: string, portId: number, armed: boolean): void {
