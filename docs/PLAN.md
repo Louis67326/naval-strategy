@@ -4,7 +4,7 @@ A modern naval strategy game for iPad Safari. You start with a cargo ship, buy g
 one port, sell them for more at another, and use the profit to build a bigger merchant
 fleet. Warships let you rob other companies' ships, if you can live with the consequences.
 
-**Status:** milestones 1 to 9 are built. Milestones 10 to 12 are planned: sections 10 and 11 describe
+**Status:** milestones 1 to 10 are built. Milestones 11 and 12 are planned: section 11 describes
 them. Passages marked "Later" are ideas, and all numbers can still be tuned by playing.
 
 ## 1. Principles
@@ -186,7 +186,9 @@ Later: loading time in proportion to cargo, and repairs.
 | Coal | 55 | Bulk, heavy |
 | Crude oil | 90 | Needs a tanker |
 | Steel | 140 | Heavy |
+| Liquid gas | 260 | Needs a gas carrier |
 | Vehicles | 420 | Needs a large hull |
+| Fresh food | 480 | Needs a refrigerated ship, and 1% of it spoils every minute at sea |
 | Machinery | 600 | Strong demand swings |
 | Electronics | 1,500 | Little weight, high risk |
 
@@ -229,7 +231,7 @@ Ships are bought at shipyards with money and delivered after a build time.
 | Destroyer | none | 32 kn | 4,000,000 |
 | Submarine | none | 20 kn | 3,000,000 |
 
-All of them can be bought now. Running costs are fuel, repairs and ammunition, all paid in money. Fuel never puts
+These were the first eight; section 10 lists the sixteen that came later. All can be bought now. Running costs are fuel, repairs and ammunition, all paid in money. Fuel never puts
 you in debt. A player who docks with almost no money, no cargo and no order gets a $20,000
 advance, so the game cannot be lost for good.
 
@@ -240,6 +242,8 @@ map. Property earns money by itself, and selling it returns 60%.
 | Property | Buy or build | What it does |
 |---|---|---|
 | Farm, mine, steelworks, car works, machine works, electronics factory | $0.3 to 1.5 million | Income, and more of its goods in that port |
+| Fishery | $0.6 million | Income, and more fresh food in that port |
+| Gas terminal | $1.3 million | Income, and more liquid gas in that port |
 | Oil field | $1.2 million | Income, and **fuel is free** for your whole fleet |
 | Munitions factory | $1.5 million | Income, and **shells, missiles, torpedoes and decoys are free** |
 | Shipyard | $2.5 million | Ships there cost 20% less and repairs are free |
@@ -421,19 +425,19 @@ the menu can hold it at midday. Darkness and the time of day do not affect radar
 - Models and surfaces are made in code, or taken from free (CC0) sources listed in the repository.
   The whole download stays under 20 MB, so that offline play keeps working.
 
-## 10. More ships (planned, milestone 10)
+## 10. More ships (built in milestone 10)
 
 From 8 kinds of ship to 24. Each new one has a job at which nothing else is better, so no ship makes
-another pointless. Numbers are starting values.
+another pointless. A test compares every pair.
 
 ### Cargo ships
 | Ship | Cargo | Speed | Price | What it is for |
 |---|---|---|---|---|
-| Feeder | 6,000 t | 18 kn | 300,000 | Fast, fits every port |
-| Bulk carrier | 30,000 t | 14 kn | 700,000 | Cheapest way to move grain and coal |
-| Refrigerated ship | 8,000 t | 21 kn | 800,000 | Fresh food |
-| Car carrier | 15,000 t | 20 kn | 1,400,000 | Vehicles, loaded very quickly |
-| Gas carrier | 20,000 t gas | 19 kn | 2,000,000 | Liquid gas |
+| Feeder | 6,000 t | 18 kn | 300,000 | Fast, and the largest that fits every port |
+| Bulk carrier | 30,000 t | 14 kn | 700,000 | Cheapest way to move grain and coal, and takes nothing else |
+| Refrigerated ship | 8,000 t | 21 kn | 800,000 | The only ship for fresh food |
+| Car carrier | 15,000 t | 20 kn | 1,400,000 | Vehicles only: twice as many as others its size, loaded very quickly |
+| Gas carrier | 20,000 t gas | 19 kn | 2,000,000 | The only ship for liquid gas |
 | Supertanker | 90,000 t oil | 14 kn | 4,000,000 | Large ports only |
 | Giant container ship | 120,000 t | 23 kn | 8,000,000 | Large ports only, slow to turn |
 
@@ -455,10 +459,19 @@ another pointless. Numbers are starting values.
 | Battleship | 28 kn | 15,000,000 | Heaviest guns and armour, but helpless against submarines |
 
 ### What comes with them
-- **Two new goods.** Fresh food loses value every minute at sea. Gas needs its own ship and pays
-  well. Each gets a producer that can be built: a fishery and a gas terminal.
+- **Two new goods.** One per cent of fresh food spoils every minute at sea. Gas needs its own ship and
+  pays well. Each has a producer that can be built: a fishery and a gas terminal.
+- **Support ships work by themselves.** Pick one on the fleet map and choose whom to help. A tug also
+  fights fire and flooding, then tows the ship to the nearest harbour that can take it. A salvage ship goes to a wreck
+  shown on the map, brings up part of the cargo and keeps it to sell. Old wrecks are found from time to
+  time, and every loaded ship that sinks leaves one. A supply ship stays with a warship.
+- **Helicopters** fly up to 15 km from their carrier. They search where you aim, or round the ship, and
+  carry its torpedoes. A carrier on escort duty keeps one in the air by itself.
+- **The cruiser** shoots at missiles aimed at any friendly ship near it.
+- **The battleship** has armour, which lowers the damage of every hit.
 - **Your own colours:** hull colour and name for each ship.
-- **Upgrades** at a shipyard, for money: engine, hold, hull, radar. Two per ship.
+- **Upgrades** at a shipyard, for money: engine, hold (magazines on a warship), hull, radar. Two per
+  ship. They raise the selling price of the ship too.
 - Companies and the navy use the new ships as well. The navy still has to pay for its own.
 - The shipyard gets a picture and a comparison for each ship, sorted into cargo, support and war.
 - Later: aeroplanes, mines, passenger ships.
@@ -531,7 +544,7 @@ harbours to each other.
 | Guide | Following it gives a first profit within five minutes |
 | Whole game | Same seed gives the same state; save then load changes nothing |
 | Graphics | Light changes without jumps and never comes from below; quality is given up in the right order; the drawn coast is the simulated coast; ship models have the simulated size, stay within their triangle limits and carry every gun on something solid |
-| New ships (planned) | Each floats, steers and survives one open compartment; no ship is beaten by another at everything |
+| New ships | Each floats, steers and survives one open compartment; no ship is beaten by another at everything; towing, salvage, supply and helicopters do their work; upgrades keep a ship afloat and seaworthy |
 | Companies (planned) | Money is conserved; no endless money from shares; 20 hours without all companies going bankrupt or one owning everything; at the worst relations, no attack on an innocent player and every harbour still open and trading |
 | Harbours | Every harbour completely fills every ship that fits it, with every good, ten times in a row; filling up with local goods raises the price by 30% at most |
 
@@ -550,7 +563,7 @@ Tests run on every push. Only a passing build is published.
 | **7. Finish** (built) | Sound, tutorial, balance, weather, offline play | A new player trades in the first five minutes without help |
 | **8. Light, water and land** (built; speed on a real iPad still to be confirmed) | First, harbours that never run out. Then graphics test and settings, planar reflections, volumetric light, clouds, time of day, detailed terrain | Any ship can be filled in any harbour it fits, and Automatic holds 60 fps on your iPad after 20 minutes of play |
 | **9. Ships up close** (built; speed on a real iPad still to be confirmed) | High-poly models, PBR materials, visible damage, particles moved by the graphics chip | The eight existing ships look right from 20 m away, and a battle with 20 ships holds 60 fps |
-| **10. More ships** | 16 new kinds, two new goods, towing, salvage, supply at sea, helicopters, upgrades, colours | Every ship is the best choice for some job |
+| **10. More ships** (built) | 16 new kinds, two new goods, towing, salvage, supply at sea, helicopters, upgrades, colours | Every ship is the best choice for some job |
 | **11. Companies and shares** | Companies with real money, ships and property, share trading, dividends, takeovers, bankruptcy | You can buy a company with what you earn, and its price follows what really happens to it |
 | **12. Politics** | Relations, agreements, disputes, council votes, contracts, news | A vote or a deal changes your profit, and no dispute leads to an attack on you or a closed harbour |
 

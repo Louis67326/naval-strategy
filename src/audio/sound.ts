@@ -172,8 +172,9 @@ export class Sound {
     // Far away only the low notes are left.
     const dull = Math.max(0.15, 1 - distance / 6000);
     if (event.type === 'fired') {
-      this.burst({ filter: 'lowpass', from: 2600 * dull, to: 120, seconds: 0.55, loud: 0.8 }, loud, wait);
-      this.tone('sine', 110, 38, 0.4, 0.7 * loud, wait);
+      const heavy = event.calibre > 200;
+      this.burst({ filter: 'lowpass', from: (heavy ? 1500 : 2600) * dull, to: heavy ? 50 : 120, seconds: heavy ? 1.9 : 0.55, loud: heavy ? 1.1 : 0.8 }, loud, wait);
+      this.tone('sine', heavy ? 62 : 110, heavy ? 22 : 38, heavy ? 1.2 : 0.4, 0.7 * loud, wait);
     } else if (event.type === 'explosion' || event.type === 'hit') {
       const big = event.type === 'explosion' ? 1 : 0.6;
       this.burst({ filter: 'lowpass', from: 1500 * dull, to: 50, seconds: 2.2 * big, loud: big }, loud, wait);

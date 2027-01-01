@@ -12,6 +12,7 @@ const DEPTHS: [number, string][] = [[0, 'Surface'], [15, '15 m'], [40, '40 m'], 
 export class ArmsPanel {
   private readonly missile = this.weapon('missiles', 'Missile');
   private readonly torpedo = this.weapon('torpedoes', 'Torpedo');
+  private readonly search: HTMLButtonElement;
   private readonly decoy: HTMLButtonElement;
   private readonly sonar: HTMLButtonElement;
   private readonly depths: HTMLButtonElement[];
@@ -20,10 +21,15 @@ export class ArmsPanel {
 
   constructor(private readonly world: World, private readonly say: (message: string) => void) {
     this.decoy = this.button(() => this.tell(this.world.ordnance.decoy(this.ship!.id)));
+    this.search = this.button(() => {
+      const aim = this.world.aim(this.ship!.id);
+      const contact = aim?.kind === 'ship' ? this.world.contacts?.list.get(aim.shipId) : undefined;
+      this.say(this.world.air.search(this.ship!.id, aim?.kind === 'point' ? aim : contact ?? null).message);
+    });
     this.sonar = this.button(() => this.world.setPinging(this.ship!.id, !this.ship!.pinging));
     this.depths = DEPTHS.map(([depth, text]) => make('button', { text, on: () => { this.world.setDepth(this.ship!.id, depth); this.refresh(this.ship!); } }));
     this.depthBox = make('div', { class: 'depths' }, ...this.depths);
-    byId('arms').append(this.depthBox, this.sonar, this.decoy, this.torpedo.button, this.missile.button);
+    byId('arms').append(this.depthBox, this.search, this.sonar, this.decoy, this.torpedo.button, this.missile.button);
   }
 
   private tell(result: Result): void { if (!result.ok) this.say(result.message); }
@@ -57,11 +63,19 @@ export class ArmsPanel {
       const problem = target?.foreign?.surrendered ? 'It has surrendered' : this.world.ordnance.problem(ship, kind, target);
       button.classList.toggle('ready', !problem);
       button.classList.toggle('off', !!problem);
-      this.label(button, `${name}  ${stores[kind]}`, problem ?? 'Ready');
+      const byAir = kind === 'torpedoes' && spec.helicopters;
+      this.label(button, `${byAir ? 'Air torpedo' : name}  ${stores[kind]}`, problem ?? 'Ready');
     }
     const threats = this.world.ordnance.threats(ship);
     this.decoy.classList.toggle('alarm', threats.length > 0);
-    this.label(this.decoy, 'Decoys', spec.stores!.chaff ? `Foil ${stores.chaff}, noise ${stores.noisemakers}` : `Noise ${stores.noisemakers}`);
+    this.label(this.decoy, 'Decoys', spec.stores!.chaff && !spec.stores!.noisemakers ? `Foil ${stores.chaff}` : spec.stores!.chaff ? `Foil ${stores.chaff}, noise ${stores.noisemakers}` : `Noise ${stores.noisemakers}`);
+    this.search.hidden = !spec.helicopters;
+    if (spec.helicopters) {
+      const problem = this.world.air.problem(ship);
+      this.search.classList.toggle('off', problem !== null);
+      this.label(this.search, `Helicopters  ${this.world.air.ready(ship)}`, problem ?? (aim ? 'Search there' : 'Search round here'));
+    }
+    this.sonar.hidden = !spec.sonar;
     this.sonar.classList.toggle('on', ship.pinging);
     this.label(this.sonar, 'Sonar', ship.pinging ? 'Pinging: all can hear' : 'Listening');
     this.depthBox.hidden = !spec.submarine;

@@ -179,13 +179,20 @@ export class Gun {
     else this.status = this.cooldown > 0 ? 'loading' : 'ready';
   }
 
-  /** Fires if ready. */
-  fire(ship: Ship, id: number, rng: Rng, kind: ShellKind = 'HE'): Shell | null {
-    if (this.status !== 'ready') return null;
+  /** Fires every barrel if ready. */
+  salvo(ship: Ship, nextId: () => number, rng: Rng, kind: ShellKind = 'HE'): Shell[] {
+    if (this.status !== 'ready') return [];
     this.cooldown = this.spec.reload;
     this.status = 'loading';
-    const position = this.muzzle(ship);
+    return Array.from({ length: this.spec.barrels }, (_, i) => this.shot(ship, nextId(), rng, kind, i - (this.spec.barrels - 1) / 2));
+  }
+
+  /** One shell, from a barrel so many places to the side of the middle of the turret. */
+  private shot(ship: Ship, id: number, rng: Rng, kind: ShellKind, place: number): Shell {
     const local = this.localDirection();
+    const level = Math.hypot(local.x, local.z) || 1;
+    const off = (place * this.spec.calibre * 7) / 1000;
+    const position = ship.toWorld(add(add(this.spec.pivot, scale(local, this.spec.barrelLength)), vec((-local.z / level) * off, 0, (local.x / level) * off)));
     const spread = this.spec.dispersion;
     const bent = vec(
       local.x + spread * rng.gaussian(), local.y + spread * rng.gaussian(), local.z + spread * rng.gaussian());

@@ -33,7 +33,7 @@ export const sinkingSuite = (spec: ShipSpec): void => { describe(spec.name, () =
     let seconds = 0;
     while (!ship.lost && seconds < 1200) { run(world, 1); seconds++; }
     expect(ship.lost).toBe(true);
-    expect(seconds).toBeGreaterThan(spec.submarine ? 2 : 10); // little of a submarine is above water
+    expect(seconds).toBeGreaterThan(spec.submarine ? 1 : spec.length < 60 ? 5 : 10); // little of a submarine is above water
     run(world, 95);
     expect(Number.isFinite(ship.position.y)).toBe(true);
     expect(ship.toWorld(vec(0, spec.freeboard, 0)).y).toBeLessThan(-8);

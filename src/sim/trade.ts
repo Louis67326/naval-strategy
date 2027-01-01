@@ -1,9 +1,9 @@
-import { shipClass, type ShipClass } from './catalog';
+import { bulkIn, shipClass, type ShipClass } from './catalog';
 import type { Land, Port } from './land';
 import { GOODS, Market, type Quote } from './market';
 
 export const STARTING_MONEY = 60_000;
-export const MAX_FLEET = 12;
+export const MAX_FLEET = 16;
 const ADVANCE = 20_000;
 const RESALE = 0.25;
 
@@ -37,7 +37,7 @@ export class Trade {
   constructor(readonly land: Land, saved?: TradeState) {
     this.money = saved?.money ?? STARTING_MONEY;
     this.markets = land.ports.map((p) => new Market(p.id, saved?.stocks[p.id], p));
-    this.reports = saved ? structuredCloneOf(saved.reports) : this.markets.map((m) => ({ time: 0, quotes: quotesOf(m) }));
+    this.reports = saved ? structuredCloneOf(saved.reports).map((r, i) => ({ ...r, quotes: quotesOf(this.markets[i]!).map((q, g) => r.quotes[g] ?? q) })) : this.markets.map((m) => ({ time: 0, quotes: quotesOf(m) }));
     this.orders = saved ? structuredCloneOf(saved.orders) : [];
     this.holds = new Map(saved ? structuredCloneOf(saved.holds) : []);
   }
@@ -60,14 +60,14 @@ export class Trade {
   hold(shipId: number): readonly Lot[] { return this.holds.get(shipId) ?? []; }
   loaded(shipId: number): number { return this.hold(shipId).reduce((s, l) => s + l.tonnes, 0); }
   /** Room taken up, in tonnes of capacity. */
-  filled(shipId: number): number { return this.hold(shipId).reduce((s, l) => s + l.tonnes * GOODS[l.good]!.bulk, 0); }
+  filled(shipId: number, type: ShipClass): number { return this.hold(shipId).reduce((s, l) => s + l.tonnes * bulkIn(type, l.good), 0); }
   carrying(shipId: number, good: number): number { return this.hold(shipId).find((l) => l.good === good)?.tonnes ?? 0; }
 
   /** Most the ship could buy here, limited by space and money. */
   maxBuy(shipId: number, type: ShipClass, portId: number, good: number): number {
     if (type.refuses.includes(GOODS[good]!.id)) return 0;
     const market = this.markets[portId]!;
-    let hi = Math.floor(Math.max(0, type.capacity - this.filled(shipId)) / GOODS[good]!.bulk);
+    let hi = Math.floor(Math.max(0, type.capacity - this.filled(shipId, type)) / bulkIn(type, good));
     if (market.costOf(good, hi) <= this.money) return hi;
     let lo = 0;
     while (hi - lo > 1) {
@@ -129,6 +129,20 @@ export class Trade {
     if (!lots) return;
     for (const lot of lots) lot.tonnes = Math.floor(lot.tonnes * (1 - share));
     this.holds.set(shipId, lots.filter((l) => l.tonnes > 0));
+  }
+  /** A minute at sea: fresh goods go off. What is left keeps its cost. */
+  spoil(shipId: number): void {
+    const lots = this.holds.get(shipId);
+    if (!lots?.some((l) => GOODS[l.good]!.spoils)) return;
+    for (const lot of lots) lot.tonnes -= Math.ceil(lot.tonnes * (GOODS[lot.good]!.spoils ?? 0));
+    this.holds.set(shipId, lots.filter((l) => l.tonnes > 0));
+  }
+  /** Goods brought up from the sea bed. */
+  find(shipId: number, good: number, tonnes: number): void {
+    const lots = this.holds.get(shipId) ?? [];
+    const lot = lots.find((l) => l.good === good);
+    if (lot) lot.tonnes += tonnes; else lots.push({ good, tonnes, paid: 0 });
+    this.holds.set(shipId, lots);
   }
   /** Cargo that cost nothing. */
   seize(shipId: number, cargo: readonly Lot[]): void { this.holds.set(shipId, cargo.map((l) => ({ ...l, paid: 0 }))); }

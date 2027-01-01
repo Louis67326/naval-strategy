@@ -1,10 +1,12 @@
-import type { ShipClass } from './catalog';
+import { bulkIn, trades, type ShipClass } from './catalog';
 import { GOODS, type Market } from './market';
 import type { Port } from './land';
 import type { Point } from './navigation';
 import type { RaidDuty } from './piracy';
 import type { Ship } from './ship';
 import type { Result, Trade } from './trade';
+import { armed } from './shipSpec';
+import type { ServiceDuty } from './support';
 import type { World } from './world';
 
 /** What to take on at a stop: a kind of goods, whatever pays best at the next stop, or nothing. */
@@ -59,13 +61,12 @@ export interface EscortDuty {
   guarding: number | null;
   paused: boolean;
 }
-export type Duty = RouteDuty | EscortDuty | RaidDuty;
+export type Duty = RouteDuty | EscortDuty | RaidDuty | ServiceDuty;
 
 export interface FleetState { routes: Route[]; nextRouteId: number; reserve: number }
 
 const SLOT = 600;
 const SLOTS = 6;
-const TURNAROUND = 25; // seconds alongside
 const RETRY = 5;
 const CHUNKS = 40;
 const STANDOFF = 850;
@@ -90,8 +91,8 @@ export function planLoad(
   const options = GOODS.map((g, good) => ({ g, good }))
     .filter(({ g, good }) => !type.refuses.includes(g.id) && (stop.load === 'best' || stop.load === good))
     .map(({ g, good }) => ({
-      good, base: g.base, bulk: g.bulk, tonnes: 0,
-      chunk: Math.ceil(Math.min(space / g.bulk, money / from.quote(good).buy) / CHUNKS),
+      good, base: g.base, bulk: bulkIn(type, good), tonnes: 0,
+      chunk: Math.ceil(Math.min(space / bulkIn(type, good), money / from.quote(good).buy) / CHUNKS),
     }));
   while (space > 0) {
     let best: { option: (typeof options)[number]; n: number; cost: number; gain: number } | null = null;
@@ -211,7 +212,7 @@ export class Fleet {
     const ship = this.world.ship(shipId);
     const route = this.route(routeId);
     if (!route || ship.lost) return fail('That is no longer possible.');
-    if (this.world.classOf(ship).capacity === 0) return fail(`${ship.name} carries no cargo.`);
+    if (!trades(this.world.classOf(ship))) return fail(`${ship.name} is not a cargo ship.`);
     const problem = this.tooBig(ship, route.stops);
     if (problem) return fail(problem);
     const away = (i: number): number => {
@@ -226,7 +227,7 @@ export class Fleet {
   assignEscort(shipId: number, target: Protected): Result {
     const ship = this.world.ship(shipId);
     if (ship.spec.submarine) return fail('Submarines hunt alone.');
-    if (!ship.spec.guns) return fail(`${ship.name} is not a warship.`);
+    if (!armed(ship.spec)) return fail(`${ship.name} is not a warship.`);
     if (ship.lost) return fail(`${ship.name} is sinking.`);
     let name: string;
     if (target.kind === 'ship') {
@@ -317,7 +318,7 @@ export class Fleet {
     if (duty.ready === null) {
       this.repair(ship);
       this.sell(ship, stop);
-      duty.ready = time + TURNAROUND;
+      duty.ready = time + this.world.classOf(ship).turnaround;
       return;
     }
     // Nobody puts to sea on fire or taking water.
@@ -366,11 +367,11 @@ export class Fleet {
   /** Returns true once the hold is as full as ordered. */
   private buy(ship: Ship, stop: Stop, nextPort: number): boolean {
     const type = this.world.classOf(ship);
-    const filled = this.trade.filled(ship.id);
+    const filled = this.trade.filled(ship.id, type);
     const plan = planLoad(this.trade.markets[stop.portId]!, this.trade.markets[nextPort]!, type, stop, filled, this.budget,
       this.inbound(nextPort, ship));
     for (const { good, tonnes } of plan) this.world.buyGoods(ship.id, good, tonnes);
-    return stop.load === 'none' || this.trade.filled(ship.id) >= Math.floor(type.capacity * stop.fill) - Math.max(...GOODS.map((g) => g.bulk));
+    return stop.load === 'none' || this.trade.filled(ship.id, type) >= Math.floor(type.capacity * stop.fill) - Math.max(...GOODS.map((g) => g.bulk));
   }
 
   /** Cargo other ships on routes are already carrying to a port. */

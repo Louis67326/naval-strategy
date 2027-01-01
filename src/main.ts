@@ -8,6 +8,7 @@ import {
 } from './sim/world';
 import { Sound } from './audio/sound';
 import { View } from './render/view';
+import { DUTY } from './ui/activity';
 import { Chart } from './ui/chart';
 import { Controls } from './ui/controls';
 import { DamagePanel } from './ui/damagePanel';
@@ -99,7 +100,7 @@ function start(): void {
     ordered: (ship) => { if (ship === controlled) controls.sync(controlled.throttleOrder, 0); },
   }) : null;
   const portPanel = world.trade ? new PortPanel(world, () => { save(); }, () => openChart(),
-    () => { const next = nextShip(); if (next) sail(next); }, () => sound.coins()) : null;
+    () => { const next = nextShip(); if (next) sail(next); }, () => sound.coins(), view.portraits) : null;
   const notify = (message: string): void => {
     if (portPanel?.open) portPanel.say(message); else if (chart?.open) chart.say(message); else hud.toast(message);
   };
@@ -146,7 +147,7 @@ function start(): void {
       if (aim.kind === 'ship' && world.ship(aim.shipId).foreign?.role === 'merchant') world.setAimHeight(controlled.id, 'deck');
     },
     helm: (throttle, rudder) => {
-      if (onDuty(controlled)) notify(`You have the helm. The ${{ route: 'route', escort: 'escort', raid: 'chase' }[controlled.duty!.kind]} is interrupted.`);
+      if (onDuty(controlled)) notify(`You have the helm. The ${DUTY[controlled.duty!.kind].name} is interrupted.`);
       else if (controlled.destination !== null) notify('You have the helm. Course cancelled.');
       world.setHelm(controlled.id, throttle, rudder);
       if (throttle !== 0) portPanel?.hide();
@@ -293,7 +294,7 @@ function start(): void {
       notify(`${ship.name} docked at ${port.name}.`);
       save();
     } else if (event.type === 'aground') {
-      notify(`${world.ship(event.shipId).name} is aground. Go astern to get off.`);
+      notify(`${world.ship(event.shipId).name} is aground. Go astern to get off, or send a tug.`);
       warp = 1;
     } else if (event.type === 'collision') {
       notify(`${world.ship(event.shipId).name} has collided with ${world.ship(event.otherId).name}.`);

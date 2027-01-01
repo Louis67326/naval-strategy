@@ -40,6 +40,8 @@ export interface Surroundings {
   lost: boolean;
   /** Submarines keep their hatches shut. */
   sealed?: boolean;
+  /** Another ship's crew lends a hand. */
+  helped?: boolean;
 }
 
 /** Share of a compartment that water can fill; the rest is machinery, cargo and structure. */
@@ -81,9 +83,9 @@ export class Damage {
   /** Water coming in through holes, m^3/s. */
   inflow = 0;
   private readonly depth: number;
-  private readonly pumps: number;
+  private pumps: number;
 
-  constructor(readonly spec: ShipSpec) {
+  constructor(public spec: ShipSpec) {
     this.count = spec.compartments;
     this.length = spec.length / this.count;
     this.depth = spec.draft + spec.freeboard;
@@ -107,6 +109,14 @@ export class Damage {
       ...(spec.stores ? [system('sensors', 'Radar and sonar', 0.08 * spec.length), system('launchers', 'Launchers', spec.submarine ? 0.4 * spec.length : 0.22 * spec.length)] : []),
     ];
   }
+
+  refit(spec: ShipSpec): void {
+    this.spec = spec;
+    this.pumps = spec.pumps;
+    this.teams = new Array<number | null>(spec.repairTeams).fill(null);
+  }
+  /** Share of a hit that gets through the armour. Heavy shells are made to. */
+  private through(calibre: number): number { return 1 - (this.spec.armour ?? 0) * (calibre > 200 ? 0.6 : 1); }
 
   centreX(i: number): number { return -this.spec.length / 2 + (i + 0.5) * this.length; }
   compartmentAt(x: number): number {
@@ -153,7 +163,7 @@ export class Damage {
 
   /** A shell arriving at a design-space point, travelling along `direction`. */
   shellHit(at: Vec3, direction: Vec3, calibre: number, kind: ShellKind, rng: Rng): void {
-    const power = (calibre / 127) ** 2;
+    const power = Math.min(5, (calibre / 127) ** 2) * this.through(calibre);
     const i = this.compartmentAt(at.x);
     const inHull = at.y <= this.spec.freeboard;
     if (kind === 'HE') {
@@ -181,16 +191,17 @@ export class Damage {
   /** A missile's warhead going off inside the side: fire, wreckage and a hole that reaches the waterline. */
   missileHit(at: Vec3, rng: Rng): void {
     const i = this.compartmentAt(at.x);
-    this.openHole(vec(at.x, clamp(at.y - 4, -1, this.spec.freeboard), at.z), 7);
-    this.wreck[i] = Math.min(1, this.wreck[i]! + 0.7);
-    this.ignite(i, 0.7);
-    this.harmSystems(i, 1, 0.9, rng);
+    const k = this.through(0);
+    this.openHole(vec(at.x, clamp(at.y - 4, -1, this.spec.freeboard), at.z), 7 * k);
+    this.wreck[i] = Math.min(1, this.wreck[i]! + 0.7 * k);
+    this.ignite(i, 0.7 * k);
+    this.harmSystems(i, k, 0.9, rng);
     for (const j of [i - 1, i + 1]) {
       if (j < 0 || j >= this.count) continue;
-      this.openHole(vec(this.centreX(j), -0.3, at.z), 1.5);
-      this.wreck[j] = Math.min(1, this.wreck[j]! + 0.25);
-      if (rng.next() < 0.5) this.ignite(j, 0.3);
-      this.harmSystems(j, 0.4, 0.5, rng);
+      this.openHole(vec(this.centreX(j), -0.3, at.z), 1.5 * k);
+      this.wreck[j] = Math.min(1, this.wreck[j]! + 0.25 * k);
+      if (rng.next() < 0.5) this.ignite(j, 0.3 * k);
+      this.harmSystems(j, 0.4 * k, 0.5, rng);
     }
   }
 
@@ -288,7 +299,7 @@ export class Damage {
 
     if (around.lost) return;
     const wet = this.water.filter((w) => w > 0).length;
-    const rate = (this.pumps * this.output('pumps') + 0.1) * (around.inPort ? 12 : 1);
+    const rate = (this.pumps * this.output('pumps') + 0.1) * (around.inPort ? 12 : 1) + (around.helped ? 4 : 0);
     for (let k = 0; k < this.water.length; k++) {
       if (this.water[k]! > 0) this.water[k] = Math.max(0, this.water[k]! - (rate * dt) / wet);
     }
@@ -314,6 +325,7 @@ export class Damage {
       let change = 0.004 * this.spec.flammability * fuel - 0.003 * (1 - fuel);
       if (this.filled(i) > 0.5) change -= 0.05;
       if (around.inPort) change -= 0.05;
+      if (around.helped) change -= 0.02;
       this.fire[i] = clamp(f + change * dt, 0, 1);
       this.wreck[i] = Math.min(1, this.wreck[i]! + 0.0012 * f * dt);
       this.cargoBurnt += (0.0012 * f * dt) / this.count;
@@ -340,7 +352,7 @@ export class Damage {
       const sunkBy = -around.heightOf(h);
       // Holes well above the water can wait.
       jobs.push({ compartment: i, urgency: (sunkBy > -1.5 ? 2 + 2 * h.area : 0.3) * weight('flooding', i),
-        act: () => { h.area -= PATCH_RATE * (around.inPort ? 8 : 1) * dt; } });
+        act: () => { h.area -= PATCH_RATE * (around.inPort ? 8 : around.helped ? 3 : 1) * dt; } });
     }
     for (const s of this.systems) {
       if (s.health >= FIELD_REPAIR || this.filled(s.compartment) > FLOODED_OUT) continue;
@@ -366,6 +378,11 @@ export class Damage {
     const wreck = this.wreck.reduce((a, b) => a + b, 0) / this.count;
     const systems = this.systems.reduce((a, s) => a + 1 - s.health, 0);
     return 0.002 + 0.3 * wreck + 0.02 * systems;
+  }
+  /** Full repairs at sea from a supply ship, a little at a time. */
+  mend(dt: number): void {
+    for (const s of this.systems) s.health = Math.min(1, s.health + 0.01 * dt);
+    this.wreck = this.wreck.map((w) => Math.max(0, w - 0.004 * dt));
   }
   repairAll(): void {
     this.water.fill(0);

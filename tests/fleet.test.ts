@@ -42,19 +42,19 @@ describe('cargo planning', () => {
   });
   it('keeps to price limits and the chosen goods, and allows for cargo already on its way', () => {
     const coal = (stop: Partial<Stop>, inbound = none): number =>
-      planLoad(grainPort, hungry, shipClass('container'), { ...newStop(7), load: 1, ...stop }, 0, 1e9, inbound)[0]?.tonnes ?? 0;
+      planLoad(grainPort, hungry, shipClass('giant'), { ...newStop(7), load: 1, ...stop }, 0, 1e9, inbound)[0]?.tonnes ?? 0;
     const free = coal({});
     expect(free).toBeGreaterThan(1000);
     expect(coal({ payUpTo: 0.85 })).toBeLessThan(free);
     expect(coal({ payUpTo: 0.3 })).toBe(0);
-    expect(coal({}, none.map(() => 8000))).toBeLessThan(free);
+    expect(coal({}, none.map(() => 90_000))).toBeLessThan(free);
     expect(coal({ load: 'none' })).toBe(0);
   });
   it('sells down to the floor price and no further', () => {
-    const sold = planSale(hungry, 1, 30000, 1);
+    const sold = planSale(hungry, 1, 200_000, 1);
     expect(sold).toBeGreaterThan(0);
-    expect(sold).toBeLessThan(30000);
-    expect(planSale(hungry, 1, 30000, null)).toBe(30000);
+    expect(sold).toBeLessThan(200_000);
+    expect(planSale(hungry, 1, 200_000, null)).toBe(200_000);
   });
 });
 

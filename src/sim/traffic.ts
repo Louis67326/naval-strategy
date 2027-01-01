@@ -1,4 +1,4 @@
-import { shipClass } from './catalog';
+import { bulkIn, shipClass } from './catalog';
 import { GOODS, goodIndex } from './market';
 import type { Ship } from './ship';
 import { armed } from './shipSpec';
@@ -39,7 +39,9 @@ const NAMES = [
   'Solway', 'Turnstone', 'Ursa', 'Velden', 'Whimbrel', 'Yarrow',
 ];
 const MERCHANTS = 8;
-const CLASSES = ['coaster', 'coaster', 'coaster', 'freighter', 'freighter', 'freighter', 'tanker', 'container'];
+const CLASSES = ['coaster', 'coaster', 'feeder', 'feeder', 'freighter', 'freighter', 'bulk', 'reefer', 'tanker', 'carcarrier', 'gas', 'container', 'supertanker', 'giant'];
+/** What sails with the most valuable ships. Others make do with a patrol ship. */
+const GUARDS: Record<string, string> = { giant: 'frigate', container: 'frigate', supertanker: 'corvette', gas: 'corvette' };
 const SPAWN_EVERY = 90;
 
 export const cargoValue = (cargo: readonly Lot[]): number =>
@@ -100,9 +102,9 @@ export class Traffic {
       courage: world.rng.range(0.4, 1.5), fear: 0, threats: 0, surrendered: false, robbed: false, prey: null, retiring: false,
     };
     // Valuable ships often have company.
-    const chance = { container: 0.6, tanker: 0.35, freighter: 0.15 }[type.id] ?? 0;
+    const chance = { giant: 0.8, container: 0.6, supertanker: 0.6, gas: 0.5, tanker: 0.35, carcarrier: 0.35, freighter: 0.15 }[type.id] ?? 0;
     if (world.rng.next() < chance) {
-      const guard = world.berthNew(shipClass(type.id === 'container' ? 'frigate' : 'patrol').spec, port.id);
+      const guard = world.berthNew(shipClass(GUARDS[type.id] ?? 'patrol').spec, port.id);
       guard.name = `${ship.name}'s escort`;
       guard.foreign = { ...ship.foreign, role: 'escort', cargo: [], courage: 9 };
       guard.duty = { kind: 'escort', target: { kind: 'ship', id: ship.id }, guarding: ship.id, paused: false };
@@ -128,7 +130,8 @@ export class Traffic {
     f.robbed = false;
     for (const id of [...makes].sort((a, b) => Number(needs.includes(b)) - Number(needs.includes(a)))) {
       const good = goodIndex(id);
-      const { base, bulk } = GOODS[good]!;
+      const { base } = GOODS[good]!;
+      const bulk = bulkIn(type, good);
       const tonnes = Math.floor(Math.min(space / bulk, (LOT_VALUE * world.rng.range(0.6, 1.4)) / base));
       if (tonnes > 0) { f.cargo.push({ good, tonnes, paid: 0 }); space -= tonnes * bulk; }
     }

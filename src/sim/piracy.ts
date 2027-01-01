@@ -1,3 +1,4 @@
+import { gunReach } from './captain';
 import { clamp } from './math';
 import { PERISCOPE_DEPTH, detects } from './sensors';
 import type { Ship } from './ship';
@@ -26,7 +27,7 @@ const RANSOM = 0.3;
 const SAFE = 0.01;
 const WORDS = 0.7;
 /** Ships the navy sends out at each level. */
-const RESPONSE: string[][] = [[], ['patrol'], ['patrol', 'frigate'], ['frigate', 'frigate'], ['frigate', 'destroyer', 'submarine'], ['frigate', 'destroyer', 'destroyer', 'submarine']];
+const RESPONSE: string[][] = [[], ['patrol'], ['corvette', 'frigate'], ['frigate', 'frigate', 'missileboat'], ['frigate', 'destroyer', 'submarine'], ['cruiser', 'destroyer', 'destroyer', 'submarine']];
 /** The navy keeps its missiles and torpedoes for serious criminals. */
 const ALL_OUT = 3;
 const NAVY_SCATTER = 0.022;
@@ -294,7 +295,7 @@ export class Piracy {
 
   /** The player's other ships defend themselves, and press home a raid. The one being steered is the player's to fight. */
   private stepOwn(ship: Ship): void {
-    if (!ship.spec.guns || ship.lost) return;
+    if (!armed(ship.spec) || ship.lost) return;
     const { world } = this;
     const duty = ship.duty?.kind === 'raid' && !ship.duty.paused ? ship.duty : null;
     const target = duty ? world.ships.find((s) => s.id === duty.targetId && s.foreign && !s.lost) ?? null : null;
@@ -323,7 +324,7 @@ export class Piracy {
   }
 
   private foeOf(ship: Ship): Ship | null {
-    return this.world.ships.filter((s) => s.foreign && s.foreign.prey !== null && !s.lost && gap(s, ship) < 4500)
+    return this.world.ships.filter((s) => s.foreign && s.foreign.prey !== null && !s.lost && gap(s, ship) < (ship.spec.helicopters ? 9000 : gunReach(ship)))
       .sort((a, b) => gap(a, ship) - gap(b, ship))[0] ?? null;
   }
 

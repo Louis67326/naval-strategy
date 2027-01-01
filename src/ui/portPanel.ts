@@ -1,11 +1,13 @@
-import { SHIP_CLASSES } from '../sim/catalog';
+import { SHIP_CLASSES, bulkIn, type Group, type ShipClass } from '../sim/catalog';
 import { GOODS } from '../sim/market';
 import { KNOT } from '../sim/math';
 import { STORE_NAME } from '../sim/ordnance';
-import type { StoreKind } from '../sim/shipSpec';
+import { PAINTS } from '../render/paints';
+import type { ShipSpec, StoreKind } from '../sim/shipSpec';
 import type { Ship } from '../sim/ship';
 import { moneyText } from '../sim/trade';
 import type { World } from '../sim/world';
+import { MAX_UPGRADES, UPGRADES, upgradeText } from '../sim/upgrades';
 import { byId, make } from './dom';
 
 const perTonne = (p: number): string => `$${p < 100 ? p.toFixed(1) : Math.round(p).toLocaleString('en-US')}`;
@@ -13,10 +15,31 @@ const tonnes = (t: number): string => `${Math.floor(t).toLocaleString('en-US')} 
 const age = (seconds: number): string =>
   seconds < 90 ? 'now' : seconds < 5400 ? `${Math.round(seconds / 60)} min ago` : `${(seconds / 3600).toFixed(1)} h ago`;
 
+type Tab = 'market' | 'yard' | 'ship' | 'repair' | 'arms' | 'law';
+const GROUPS: [Group, string][] = [['cargo', 'Cargo ships'], ['support', 'Support ships'], ['war', 'Warships']];
+/** Draws pictures of ships. */
+export interface Pictures { ready(spec: ShipSpec): string | null; of(spec: ShipSpec): string }
+
+/** What is worth comparing between ships of one group. */
+const MEASURES: Record<Group, [string, (c: ShipClass) => number][]> = {
+  cargo: [['Hold', (c) => c.capacity], ['Speed', (c) => c.spec.maxSpeed], ['Tonnes for the price', (c) => c.capacity / c.price], ['Tonnes for the fuel', (c) => c.capacity / c.fuel]],
+  support: [['Speed', (c) => c.spec.maxSpeed], ['Toughness', (c) => toughness(c)]],
+  war: [
+    ['Speed', (c) => c.spec.maxSpeed], ['Toughness', (c) => toughness(c)],
+    ['Guns', (c) => Math.sqrt((c.spec.guns ?? []).reduce((a, g) => a + (g.barrels * (g.calibre / 127) ** 2) / g.reload, 0))],
+    ['Missiles', (c) => c.spec.stores?.missiles ?? 0], ['Torpedoes', (c) => c.spec.stores?.torpedoes ?? 0],
+    ['Missile defence', (c) => c.spec.stores?.interceptors ?? 0], ['Sonar', (c) => c.spec.sonar ?? 0]],
+};
+const toughness = (c: ShipClass): number => Math.sqrt((c.spec.length * c.spec.beam * c.spec.draft) / (1 - 0.6 * (c.spec.armour ?? 0)));
+const most = (group: Group, of: (c: ShipClass) => number): number => Math.max(...SHIP_CLASSES.filter((c) => c.group === group).map(of));
+
 /** Market and shipyard of the port where the ship is tied up. */
 export class PortPanel {
   private readonly panel = byId('port-panel');
-  private tab: 'market' | 'yard' | 'repair' | 'arms' | 'law' = 'market';
+  private tab: Tab = 'market';
+  private group: Group = 'cargo';
+  /** Ships on the page whose pictures are still to be drawn. */
+  private readonly blank: { spec: ShipSpec; img: HTMLImageElement }[] = [];
   private good = 0;
   private side: 'buy' | 'sell' = 'buy';
   private amount = 0;
@@ -32,6 +55,7 @@ export class PortPanel {
     private readonly onLeave: () => void,
     private readonly onSold: () => void,
     private readonly onMoney: () => void,
+    private readonly pictures: Pictures,
   ) {
     // Replacing a button under a finger would lose the tap.
     this.panel.addEventListener('pointerdown', () => { this.touching = true; });
@@ -60,7 +84,11 @@ export class PortPanel {
 
   /** Prices drift while the panel is open. Redraws only when a shown figure has changed. */
   refresh(): void {
-    if (!this.open || this.touching) return;
+    if (!this.open) return;
+    // One picture at a time, so that the sea keeps moving.
+    const next = this.blank.shift();
+    if (next?.img.isConnected) next.img.src = this.pictures.of(next.spec);
+    if (this.touching) return;
     if (this.snapshot() !== this.drawn) this.draw();
     // Other ships spend and earn all the time, so money alone must not rebuild the panel.
     else this.panel.querySelector('.money')!.textContent = moneyText(this.world.trade!.money);
@@ -78,6 +106,7 @@ export class PortPanel {
       SHIP_CLASSES.map((c) => this.world.estate!.shipPrice(c.price, port) <= trade.money),
       this.world.piracy!.wanted > 0, this.tab === 'law' && [this.world.piracy!.fine, this.world.piracy!.fine <= trade.money],
       this.tab === 'yard' && this.world.salePrice(this.ship!.id),
+      this.tab === 'ship' && [this.ship!.upgrades, this.ship!.paint, this.ship!.name, UPGRADES.map((u) => this.world.upgradeProblem(this.ship!.id, u))],
       this.ship!.damage.damaged, this.world.ordnance.rearmCost(this.ship!.id), this.world.estate!.income, this.tab === 'repair' && [this.world.repairCost(this.ship!.id), this.world.repairCost(this.ship!.id) <= trade.money],
       this.tab === 'market' && trade.markets[port]!.stock.map((_, i) => perTonne(trade.markets[port]!.quote(i).buy)),
       this.tab === 'market' && trade.reports.map((r) => minute(this.world.time - r.time)),
@@ -108,11 +137,13 @@ export class PortPanel {
     const type = this.world.classOf(ship);
 
     const tabs = make('div', { class: 'tabs' });
-    const tab = (id: 'market' | 'yard' | 'repair' | 'arms' | 'law', text: string): void => {
+    const tab = (id: Tab, text: string): void => {
       tabs.append(make('button', { class: this.tab === id ? 'on' : '', text, on: () => { this.tab = id; this.draw(); } }));
     };
     tab('market', 'Market');
     if (port.shipyard) tab('yard', 'Shipyard');
+    else if (this.tab === 'yard') this.tab = 'market';
+    tab('ship', 'Ship');
     if (ship.damage.damaged) tab('repair', 'Repairs');
     else if (this.tab === 'repair') this.tab = 'market';
     if (this.world.ordnance.rearmCost(ship.id) > 0) tab('arms', 'Weapons');
@@ -127,10 +158,10 @@ export class PortPanel {
         make('div', { class: 'money', text: moneyText(trade.money) }),
         make('button', { text: 'Close', on: () => this.hide() })),
       make('p', { class: 'sub', text: type.capacity
-        ? `${ship.name}: hold ${Math.min(100, Math.round((100 * trade.filled(ship.id)) / type.capacity))}% full, ${tonnes(trade.loaded(ship.id))} aboard. Room for ${tonnes(type.capacity)} in all.`
+        ? `${ship.name}: hold ${Math.min(100, Math.round((100 * trade.filled(ship.id, type)) / type.capacity))}% full, ${tonnes(trade.loaded(ship.id))} aboard. Room for ${tonnes(type.capacity)} in all.`
         : `${ship.name} carries no cargo` }),
       tabs,
-      ...(this.tab === 'market' ? this.market(ship, port.id) : [this.tab === 'yard' ? this.yard(ship, port.id) : this.tab === 'law' ? this.law() : this.tab === 'arms' ? this.arms(ship) : this.repairs(ship)]),
+      ...(this.tab === 'market' ? this.market(ship, port.id) : [this.tab === 'yard' ? this.yard(ship, port.id) : this.tab === 'ship' ? this.own(ship) : this.tab === 'law' ? this.law() : this.tab === 'arms' ? this.arms(ship) : this.repairs(ship)]),
     );
     const list = this.panel.querySelector('.scroll');
     if (list) list.scrollTop = scroll;
@@ -166,6 +197,7 @@ export class PortPanel {
     });
 
     const g = GOODS[this.good]!;
+    const bulk = bulkIn(type, this.good);
     const limit = this.limit();
     this.amount = Math.min(this.amount, limit);
     const market = trade.markets[portId]!;
@@ -180,9 +212,9 @@ export class PortPanel {
       if (n <= 0) {
         note.textContent = !buying ? `No ${g.name.toLowerCase()} aboard`
           : type.refuses.includes(g.id) ? `This ship cannot carry ${g.name.toLowerCase()}`
-            : type.capacity - trade.filled(ship.id) < g.bulk ? 'The hold is full' : 'Not enough money';
+            : type.capacity - trade.filled(ship.id, type) < bulk ? 'The hold is full' : 'Not enough money';
       } else if (buying) {
-        note.textContent = `Average ${perTonne(total / n)} per tonne. Buying more raises the price.${g.bulk > 1 ? ` Bulky: 1 t takes the room of ${g.bulk} t.` : ''}`;
+        note.textContent = `Average ${perTonne(total / n)} per tonne. Buying more raises the price.${bulk > 1 ? ` Bulky: 1 t takes the room of ${bulk} t.` : ''}${g.spoils ? ` ${Math.round(g.spoils * 100)}% spoils every minute at sea.` : ''}`;
       } else {
         const lot = trade.hold(ship.id).find((l) => l.good === this.good)!;
         const profit = Math.round(total - (lot.paid * n) / lot.tonnes);
@@ -254,6 +286,41 @@ export class PortPanel {
         on: () => { this.result = this.world.repair(ship.id).message; this.onDeal(); this.draw(); } })));
   }
 
+  /** Name, colour and upgrades of the ship in harbour. */
+  private own(ship: Ship): HTMLElement {
+    const { world } = this;
+    const type = world.classOf(ship);
+    const said = (message: string): void => { this.result = message; this.onDeal(); this.draw(); };
+    const colours = make('div', { class: 'colours' });
+    const swatch = (name: string, paint: number | null, colour: string | null): void => {
+      const b = make('button', { class: ship.paint === paint ? 'on' : '', text: colour ? '' : name, on: () => { world.paint(ship.id, paint); said(`${ship.name} is painted.`); } });
+      b.setAttribute('aria-label', name);
+      if (colour) b.style.background = colour;
+      colours.append(b);
+    };
+    swatch('As built', null, null);
+    PAINTS.forEach((p, i) => swatch(p.name, i, `#${p.colour.toString(16).padStart(6, '0')}`));
+    const list = make('div', { class: 'scroll yard' },
+      make('div', { class: 'ship' }, make('div', {}, make('strong', { text: ship.name }), make('p', { text: type.spec.name })),
+        make('button', { text: 'Change the name', on: () => {
+          const name = prompt('Name of the ship', ship.name);
+          if (name !== null) said(world.rename(ship.id, name).message);
+        } })),
+      make('div', { class: 'ship' }, make('div', {}, make('strong', { text: 'Hull colour' }), colours)),
+      make('p', { class: 'sub', text: `Upgrades: ${ship.upgrades.length} of ${MAX_UPGRADES} fitted` }));
+    for (const id of UPGRADES) {
+      const text = upgradeText(type, id);
+      if (!text) continue;
+      const problem = world.upgradeProblem(ship.id, id);
+      const cost = world.upgradeCost(ship.id, id);
+      const price = cost ? moneyText(cost) : 'nothing';
+      list.append(make('div', { class: 'ship' },
+        make('div', {}, make('strong', { text: text.name }), make('p', { text: text.does }), ...(problem && problem !== 'Fitted' ? [make('small', { text: `${problem}.` })] : [])),
+        make('button', { class: 'primary', disabled: problem !== null, text: problem === 'Fitted' ? 'Fitted' : problem ? price : `Fit for ${price}`, on: () => { const r = world.upgrade(ship.id, id); said(r.message); if (r.ok) this.onMoney(); } })));
+    }
+    return list;
+  }
+
   private yard(ship: Ship, portId: number): HTMLElement {
     const trade = this.world.trade!;
     const list = make('div', { class: 'scroll yard' });
@@ -265,7 +332,7 @@ export class PortPanel {
     const price = this.world.salePrice(ship.id);
     list.append(make('div', { class: 'ship' },
       make('div', {}, make('strong', { text: `Sell ${ship.name}` }),
-        make('p', { text: typeof price === 'string' ? price : 'The yard pays at most a quarter of the price of a new ship.' })),
+        make('p', { text: typeof price === 'string' ? price : 'The yard pays at most a quarter of what the ship and its upgrades cost.' })),
       make('button', { disabled: typeof price === 'string', text: typeof price === 'string' ? 'Sell' : `Sell for ${moneyText(price)}`,
         on: () => {
           if (!confirm(`Sell ${ship.name}?`)) return;
@@ -273,20 +340,33 @@ export class PortPanel {
           this.onDeal();
           if (result.ok) { this.hide(); this.onSold(); } else { this.result = result.message; this.draw(); }
         } })));
+    list.append(make('div', { class: 'tabs groups' }, ...GROUPS.map(([id, text]) =>
+      make('button', { class: this.group === id ? 'on' : '', text, on: () => { this.group = id; this.draw(); } }))));
+    this.blank.length = 0;
     for (const c of SHIP_CLASSES) {
+      if (c.group !== this.group) continue;
       const cost = this.world.estate!.shipPrice(c.price, portId);
       const short = cost - trade.money;
-      const facts = [c.capacity ? tonnes(c.capacity) : 'No cargo', `${Math.round(c.spec.maxSpeed / KNOT)} kn`,
+      const tooLong = c.spec.length > trade.port(portId).maxLength;
+      const facts = [...(c.capacity ? [tonnes(c.capacity)] : []), `${Math.round(c.spec.maxSpeed / KNOT)} kn`,
         `${c.spec.length} m`, `fuel ${moneyText(c.fuel)}/km`, `${Math.ceil(c.buildTime / 60)} min to build`].join('  ·  ');
-      list.append(make('div', { class: 'ship' },
-        make('div', {}, make('strong', { text: c.spec.name }), make('p', { text: c.summary }), make('small', { text: facts })),
-        make('button', { class: 'primary', disabled: short > 0 || c.spec.length > trade.port(portId).maxLength,
-          text: short > 0 ? moneyText(cost) : `Buy for ${moneyText(cost)}`,
+      const img = make('img');
+      img.alt = '';
+      const ready = this.pictures.ready(c.spec);
+      if (ready) img.src = ready; else this.blank.push({ spec: c.spec, img });
+      const bars = make('div', { class: 'bars' }, ...MEASURES[c.group].map(([name, of]) => {
+        const bar = make('i');
+        bar.style.setProperty('--share', String(of(c) / most(c.group, of)));
+        return make('div', {}, make('span', { text: name }), bar);
+      }));
+      list.append(make('div', { class: 'ship offer' }, make('div', { class: 'look' }, img, make('button', { class: 'primary', disabled: short > 0 || tooLong,
+          text: tooLong ? 'Too long for this port' : short > 0 ? moneyText(cost) : `Buy for ${moneyText(cost)}`,
           on: () => {
             this.result = this.world.orderShip(ship.id, c.id).message;
             this.onDeal();
             this.draw();
-          } })));
+          } })),
+      make('div', { class: 'about' }, make('strong', { text: c.spec.name }), make('p', { text: c.summary }), make('small', { text: facts }), bars)));
     }
     return list;
   }
