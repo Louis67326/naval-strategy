@@ -4,7 +4,7 @@ import {
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../sim/math';
 import {
-  CARGO_SHIP, COASTER, CONTAINER_SHIP, TANKER, WARSHIP, halfBreadth, type ShipSpec,
+  CARGO_SHIP, COASTER, CONTAINER_SHIP, FRIGATE, PATROL_SHIP, TANKER, WARSHIP, halfBreadth, type ShipSpec,
 } from '../sim/shipSpec';
 
 /** Collects coloured shapes and merges them so that a whole ship costs one draw call. */
@@ -118,8 +118,8 @@ function hull(spec: ShipSpec, side: number, deck: number, flare: number, sheer: 
 export interface ShipModel {
   /** Design-space group: origin amidships on the waterline. */
   root: Group;
-  turret: Group | null;
-  barrel: Group | null;
+  /** One per gun, in the order of the ship's design. */
+  turrets: { mount: Group; barrel: Group }[];
   /** Top of the funnel, design space. */
   funnel: [number, number, number];
 }
@@ -132,7 +132,6 @@ const WHITE = 0xd9dcd8;
 const CONTAINERS = [0xa63d2f, 0x2f6f9f, 0xc98a2b, 0x3f7d57, 0xb9bdbb, 0x7b4a8c, 0x2c4a63];
 
 function buildWarship(spec: ShipSpec): ShipModel {
-  const gun = spec.gun!;
   const d = spec.freeboard;
   const b = new Builder();
   b.add(hull(spec, GREY, 0x50585e, 0.35, 2.2), 0);
@@ -157,19 +156,50 @@ function buildWarship(spec: ShipSpec): ShipModel {
   b.box(-60, d, 0, 22, 0.12, 13, 0x43494e).box(-60, d + 0.1, 0, 0.5, 0.1, 9, 0xd8dcdf).box(-60, d + 0.1, 0, 9, 0.1, 0.5, 0xd8dcdf);
   for (const z of [-7.4, 7.4]) b.box(-10, d + 1, z, 7, 1.5, 2, 0xb5651d, 0.8);
   b.post(70, d + 1.6, 0, 3, 0.12, 0.06, DARK).post(-73, d, 0, 4, 0.12, 0.06, DARK);
-  b.post(gun.pivot.x, d, 0, gun.pivot.y - d - 1.1, 3, 2.8, GREY);
+  // The after gun stands on the deckhouse.
+  return plain(b, [-4, d + 11, 0], spec);
+}
 
-  const root = new Group();
-  root.add(b.build());
+/** Gunhouse and barrel sized to the calibre, on a fixed ring. */
+function addTurrets(root: Group, spec: ShipSpec): ShipModel['turrets'] {
+  return (spec.guns ?? []).map((gun) => {
+    const k = gun.calibre / 127;
+    const mount = new Group();
+    mount.position.set(gun.pivot.x, gun.pivot.y, gun.pivot.z);
+    mount.add(new Builder().box(-0.6 * k, -1.2 * k, 0, 7 * k, 3 * k, 4.8 * k, LIGHT, 0.72)
+      .post(0, -2.8 * k, 0, 1.8 * k, 3 * k, 2.8 * k, GREY).build());
+    const barrel = new Group();
+    barrel.add(new Builder().barrel(0, 0, 0, gun.barrelLength, 0.24 * k, DARK)
+      .barrel(1.5 * k, 0, 0, 2 * k, 0.42 * k, GREY).build());
+    mount.add(barrel);
+    root.add(mount);
+    return { mount, barrel };
+  });
+}
 
-  const turret = new Group();
-  turret.position.set(gun.pivot.x, gun.pivot.y, gun.pivot.z);
-  turret.add(new Builder().box(-0.6, -1.2, 0, 7, 3, 4.8, LIGHT, 0.72).build());
-  const barrel = new Group();
-  barrel.add(new Builder().barrel(0, 0, 0, gun.barrelLength, 0.24, DARK).barrel(1.5, 0, 0, 2, 0.42, GREY).build());
-  turret.add(barrel);
-  root.add(turret);
-  return { root, turret, barrel, funnel: [-4, d + 11, 0] };
+function buildFrigate(spec: ShipSpec): ShipModel {
+  const d = spec.freeboard;
+  const b = new Builder();
+  b.add(hull(spec, 0x8b969d, 0x50585e, 0.35, 2), 0);
+  b.box(11, d, 0, 30, 5.5, 12.5, GREY, 0.93).box(13, d + 5.5, 0, 20, 4.6, 10.6, LIGHT, 0.9)
+    .box(15, d + 9.6, 0, 11, 2.6, 10, LIGHT, 0.92).box(15.3, d + 10.3, 0, 11, 1.1, 10.3, GLASS, 0.95)
+    .post(6, d + 10, 0, 13, 1.6, 0.5, GREY).post(6, d + 21, 0, 3, 1.6, 1.6, LIGHT).box(6, d + 17, 0, 0.5, 0.4, 7, DARK)
+    .box(-22, d, 0, 28, 6, 11.5, GREY, 0.95).box(-14, d + 6, 0, 8, 5, 6, GREY, 0.75).box(-14, d + 10.8, 0, 5.6, 0.9, 4.2, DARK)
+    .box(-48, d, 0, 20, 0.12, 11, 0x43494e).box(-48, d + 0.1, 0, 0.5, 0.1, 8, 0xd8dcdf).box(-48, d + 0.1, 0, 8, 0.1, 0.5, 0xd8dcdf);
+  for (let i = 0; i < 4; i++) for (const z of [-1.2, 1.2]) b.box(29 + i * 1.9, d, z, 1.5, 0.35, 1.5, DARK);
+  for (const z of [-6.2, 6.2]) b.box(-3, d + 1, z, 6, 1.4, 1.8, 0xb5651d, 0.8);
+  return plain(b, [-14, d + 12, 0], spec);
+}
+
+function buildPatrolShip(spec: ShipSpec): ShipModel {
+  const d = spec.freeboard;
+  const b = new Builder();
+  b.add(hull(spec, 0x98a3a8, 0x565e63, 0.35, 1.6), 0);
+  b.box(-1, d, 0, 30, 4, 10, LIGHT, 0.94).box(4, d + 4, 0, 13, 3, 8.4, LIGHT, 0.92).box(4.3, d + 4.9, 0, 13, 1.1, 8.7, GLASS, 0.94)
+    .post(-1, d + 7, 0, 9, 0.9, 0.3, GREY).box(-1, d + 12, 0, 0.4, 0.4, 5, DARK)
+    .box(-11, d + 4, 0, 5, 3.4, 4.4, GREY, 0.8).box(-11, d + 7.2, 0, 3.8, 0.7, 3.4, DARK)
+    .box(-29, d, 0, 12, 1, 6, 0xb5651d, 0.8);
+  return plain(b, [-11, d + 8, 0], spec);
 }
 
 function buildFreighter(spec: ShipSpec): ShipModel {
@@ -197,9 +227,7 @@ function buildFreighter(spec: ShipSpec): ShipModel {
   }
   for (const x of [-42.8, -2.9, 37]) for (const z of [-12.4, 12.4]) b.post(x, d, z, 9, 0.4, 0.4, 0xe0a030);
   b.box(74, d + 1, 0, 6, 2, 8, WHITE, 0.9).post(78, d + 1, 0, 10, 0.4, 0.2, WHITE);
-  const root = new Group();
-  root.add(b.build());
-  return { root, turret: null, barrel: null, funnel: [-80, d + 17.5, 0] };
+  return plain(b, [-80, d + 17.5, 0], spec);
 }
 
 /** Crew block with a glazed bridge, funnel behind it. Returns the funnel top. */
@@ -217,11 +245,12 @@ function bridge(
   return [fx, d + fh + 1, 0];
 }
 
-const plain = (b: Builder, funnel: [number, number, number]): ShipModel => {
+/** Finish a model: one mesh for the ship, plus moving parts. */
+function plain(b: Builder, funnel: [number, number, number], spec: ShipSpec): ShipModel {
   const root = new Group();
   root.add(b.build());
-  return { root, turret: null, barrel: null, funnel };
-};
+  return { root, turrets: addTurrets(root, spec), funnel };
+}
 
 function buildCoaster(spec: ShipSpec): ShipModel {
   const d = spec.freeboard;
@@ -232,7 +261,7 @@ function buildCoaster(spec: ShipSpec): ShipModel {
   for (let i = 0; i < 3; i++) b.box(-14 + i * 18, d, 0, 15.5, 1.8, 10, 0x8a8f86, 0.96).box(-14 + i * 18, d + 1.8, 0, 15, 0.5, 9.4, 0x5f665e);
   for (const x of [-4.8, 13.2]) b.post(x, d, 4, 9, 0.5, 0.35, 0xe0a030).barrel(x, d + 9, 4, 11, 0.3, 0xe0a030);
   b.post(39, d + 1, 0, 6, 0.25, 0.12, WHITE).box(36, d + 0.8, 0, 3, 1.4, 4, WHITE, 0.9);
-  return plain(b, funnel);
+  return plain(b, funnel, spec);
 }
 
 function buildTanker(spec: ShipSpec): ShipModel {
@@ -248,7 +277,7 @@ function buildTanker(spec: ShipSpec): ShipModel {
   for (let x = -62; x < 70; x += 18) for (const z of [-9, 9]) b.post(x, d, z, 1.3, 1.5, 1.5, 0xb9683f);
   for (const z of [-8, 8]) b.post(0, d, z, 11, 0.6, 0.4, 0xe0a030).barrel(0, d + 11, z, 9, 0.35, 0xe0a030);
   b.post(92, d + 1.5, 0, 9, 0.4, 0.2, WHITE);
-  return plain(b, funnel);
+  return plain(b, funnel, spec);
 }
 
 function buildContainerShip(spec: ShipSpec): ShipModel {
@@ -272,12 +301,12 @@ function buildContainerShip(spec: ShipSpec): ShipModel {
   for (let i = 0; i < 2; i++) stack(-112 + i * 13.4, 5);
   for (let i = 0; i < 12; i++) stack(-60 + i * 13.4, i > 9 ? 4 : 6);
   b.post(118, d + 2.5, 0, 12, 0.5, 0.2, WHITE);
-  return plain(b, funnel);
+  return plain(b, funnel, spec);
 }
 
 const BUILDERS = new Map<ShipSpec, (spec: ShipSpec) => ShipModel>([
   [WARSHIP, buildWarship], [CARGO_SHIP, buildFreighter], [COASTER, buildCoaster],
-  [TANKER, buildTanker], [CONTAINER_SHIP, buildContainerShip],
+  [TANKER, buildTanker], [FRIGATE, buildFrigate], [PATROL_SHIP, buildPatrolShip], [CONTAINER_SHIP, buildContainerShip],
 ]);
 
 export function buildShip(spec: ShipSpec): ShipModel {

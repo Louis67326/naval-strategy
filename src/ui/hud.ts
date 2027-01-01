@@ -8,7 +8,10 @@ import { byId } from './dom';
 const STATUS: Record<GunStatus, string> = {
   idle: 'Tap a ship or the sea to aim', 'out-of-range': 'Out of range',
   blocked: 'Turn the ship: gun is blocked', turning: 'Gun turning', loading: 'Loading', ready: 'Ready',
+  damaged: 'Gun out of action',
 };
+/** With several guns, report the one most able to fire. */
+const BEST: GunStatus[] = ['ready', 'loading', 'turning', 'blocked', 'out-of-range', 'idle', 'damaged'];
 const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 
 export interface HudState {
@@ -62,8 +65,16 @@ export class Hud {
     if (next) this.text('switch', `Sail ${next.name}`);
     this.text('warp', `Time ${warp}×`);
 
-    const gun = world.gun(ship.id);
+    const gun = world.weapons(ship.id);
     document.body.classList.toggle('unarmed', !gun);
+    if (gun) {
+      this.text('shell', gun.shell === 'HE' ? 'Explosive' : 'Armour-piercing');
+      this.text('height', gun.height === 'waterline' ? 'Aim: waterline' : 'Aim: deck');
+    }
+    const { damage } = ship;
+    const button = byId('damage');
+    button.classList.toggle('alarm', damage.active || ship.lost);
+    button.classList.toggle('calm', !damage.damaged);
     let status = '';
     if (trade) {
       this.text('money', moneyText(trade.money));
@@ -74,7 +85,10 @@ export class Hud {
     } else if (!gun) status = ship.waypoints ? 'On its own route. Move a slider to take over.' : 'You have the helm';
     this.portButton(world, ship);
     if (gun && (!trade || world.aim(ship.id) || !status)) status = this.gunText(world, ship, state.aimRange);
-    this.text('status', status);
+    const alarm = ship.lost ? `${ship.name} is sinking`
+      : damage.fire.some((f) => f > 0) ? 'Fire aboard'
+        : damage.inflow > 0.02 ? 'Taking on water' : damage.output('engine') === 0 ? 'Engine out of action' : '';
+    this.text('status', [alarm, ship.lost ? '' : status].filter(Boolean).join('  ·  '));
     return true;
   }
 
@@ -104,14 +118,19 @@ export class Hud {
   }
 
   private gunText(world: World, ship: Ship, range: number | null): string {
-    const gun = world.gun(ship.id)!;
-    const aim = world.aim(ship.id);
+    const arm = world.weapons(ship.id)!;
+    const aim = arm.aim;
+    const gun = BEST.map((b) => arm.guns.find((g) => g.status === b)).find((g) => g)!;
     const parts = [STATUS[gun.status]];
+    if (arm.guns.length > 1 && aim) {
+      const able = arm.guns.filter((g) => g.status === 'ready' || g.status === 'loading').length;
+      parts.push(`${able} of ${arm.guns.length} guns bear`);
+    }
     if (range !== null) parts.push(`${(range / 1000).toFixed(1)} km`);
     if (gun.solution) parts.push(`${gun.solution.timeOfFlight.toFixed(1)} s flight`);
     if (aim?.kind === 'ship') {
-      const hits = world.ship(aim.shipId).hitsTaken;
-      parts.push(`${hits} ${hits === 1 ? 'hit' : 'hits'}`);
+      const target = world.ship(aim.shipId);
+      parts.push(target.lost ? 'Target sinking' : `${target.hitsTaken} ${target.hitsTaken === 1 ? 'hit' : 'hits'}`);
     }
     byId('fire').dataset.state = gun.status;
     return parts.join('  ·  ');

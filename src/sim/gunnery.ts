@@ -1,4 +1,5 @@
-import { GRAVITY, add, approach, clamp, length, scale, unrotate, rotate, vec, type Rng, type Vec3 } from './math';
+import { GRAVITY, add, approach, clamp, length, scale, unrotate, rotate, vec, wrapAngle, type Rng, type Vec3 } from './math';
+import type { ShellKind } from './damage';
 import type { Ship } from './ship';
 import type { GunSpec } from './shipSpec';
 
@@ -10,6 +11,8 @@ export interface Shell {
   velocity: Vec3;
   drag: number;
   age: number;
+  calibre: number;
+  kind: ShellKind;
 }
 
 /** One step of flight under gravity and air drag (midpoint method). */
@@ -116,22 +119,24 @@ export function solveFiring(
   return solution;
 }
 
-export type GunStatus = 'idle' | 'out-of-range' | 'blocked' | 'turning' | 'loading' | 'ready';
+export type GunStatus = 'idle' | 'out-of-range' | 'blocked' | 'turning' | 'loading' | 'ready' | 'damaged';
 
 /** A turret: turns at a limited rate, holds its aim as the ship rolls, and reloads. */
 export class Gun {
-  /** Radians from the bow, positive to starboard. */
+  /** Radians from the mount's facing, positive clockwise. */
   traverse = 0;
   elevation = 0;
   cooldown = 0;
   status: GunStatus = 'idle';
   solution: FiringSolution | null = null;
 
-  constructor(readonly spec: GunSpec) {}
+  /** `systemId` is the gun's entry in the ship's damage report. */
+  constructor(readonly spec: GunSpec, readonly systemId: string) {}
 
   private localDirection(): Vec3 {
     const c = Math.cos(this.elevation);
-    return vec(c * Math.cos(this.traverse), Math.sin(this.elevation), c * Math.sin(this.traverse));
+    const a = this.spec.facing + this.traverse;
+    return vec(c * Math.cos(a), Math.sin(this.elevation), c * Math.sin(a));
   }
 
   muzzle(ship: Ship): Vec3 {
@@ -140,12 +145,13 @@ export class Gun {
 
   step(dt: number, ship: Ship, hasTarget: boolean): void {
     this.cooldown = Math.max(0, this.cooldown - dt);
+    if (ship.lost || ship.damage.output(this.systemId) === 0) { this.status = 'damaged'; return; }
     let traverse = 0;
     let elevation = 0;
     let blocked = false;
     if (this.solution) {
       const want = unrotate(ship.orientation, this.solution.direction);
-      const t = Math.atan2(want.z, want.x);
+      const t = wrapAngle(Math.atan2(want.z, want.x) - this.spec.facing);
       const e = Math.asin(clamp(want.y, -1, 1));
       traverse = clamp(t, -this.spec.maxTraverse, this.spec.maxTraverse);
       elevation = clamp(e, this.spec.minElevation, this.spec.maxElevation);
@@ -164,7 +170,7 @@ export class Gun {
   }
 
   /** Fires if ready. */
-  fire(ship: Ship, id: number, rng: Rng): Shell | null {
+  fire(ship: Ship, id: number, rng: Rng, kind: ShellKind = 'HE'): Shell | null {
     if (this.status !== 'ready') return null;
     this.cooldown = this.spec.reload;
     this.status = 'loading';
@@ -177,7 +183,7 @@ export class Gun {
     return {
       id, ownerId: ship.id, position, prevPosition: position,
       velocity: add(scale(direction, this.spec.muzzleSpeed), ship.velocity),
-      drag: this.spec.drag, age: 0,
+      drag: this.spec.drag, age: 0, calibre: this.spec.calibre, kind,
     };
   }
 }

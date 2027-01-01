@@ -83,7 +83,7 @@ describe('trading', () => {
   });
   it('never lets money run out for good', () => {
     const t = new Trade(land);
-    t.payFuel(1e9);
+    t.payRunning(1e9);
     expect(t.money).toBe(0);
     expect(t.relieve()).toBe(true);
     expect(t.maxBuy(1, coaster, 7, 0)).toBeGreaterThan(100);

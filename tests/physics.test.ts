@@ -48,7 +48,7 @@ it('ships that collide do not pass through each other', () => {
   let touched = false;
   for (let i = 0; i < 60 * 90; i++) {
     a.step(DT, flat(), 0); b.step(DT, flat(), 0);
-    touched = collideShips(a, b) || touched;
+    touched = collideShips(a, b) !== null || touched;
     if (i % 60 === 0 && touched) {
       // Bow may not come out of the other side of the freighter.
       const bow = b.toDesign(a.toWorld(vec(75, 0, 0)));

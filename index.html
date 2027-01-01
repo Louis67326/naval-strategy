@@ -25,6 +25,7 @@
       <div id="bar">
         <button id="switch" type="button"></button>
         <button id="warp" class="trading" type="button"></button>
+        <button id="damage" type="button">Damage</button>
         <button id="chart" class="trading" type="button">Chart</button>
         <button id="menu" type="button">Menu</button>
       </div>
@@ -35,15 +36,21 @@
       <div id="rudder-label"><span>Port</span><span>Starboard</span></div>
       <div id="status"></div>
       <button id="port" class="trading" type="button" hidden></button>
-      <button id="scope" type="button"></button>
+      <div id="gunnery">
+        <button id="shell" type="button"></button>
+        <button id="height" type="button"></button>
+        <button id="scope" type="button"></button>
+      </div>
       <button id="fire" type="button">Fire</button>
       <div id="reticle" hidden></div>
     </div>
     <section id="chart-panel" class="panel" hidden></section>
     <section id="port-panel" class="panel" hidden></section>
+    <section id="damage-panel" class="panel" hidden></section>
     <section id="menu-panel" class="panel" hidden>
       <button id="sea" type="button"></button>
       <button id="mode" type="button"></button>
+      <button id="drill" class="drill" type="button">Damage drill</button>
       <button id="export" class="trading" type="button">Save to a file</button>
       <button id="import" class="trading" type="button">Load from a file</button>
       <button id="new-game" class="trading" type="button">Start again</button>

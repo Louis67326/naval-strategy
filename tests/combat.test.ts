@@ -4,7 +4,7 @@ import { add, scale, vec } from '../src/sim/math';
 import { CARGO_SHIP, WARSHIP } from '../src/sim/shipSpec';
 import { TICK, World, createMilestoneOne, type SimEvent } from '../src/sim/world';
 
-const gun = WARSHIP.gun!;
+const gun = WARSHIP.guns![0]!;
 
 describe('fire control', () => {
   it.each([500, 2000, 6000, 12000])('hits a moving target at %i m from a moving ship', (range) => {
@@ -31,6 +31,7 @@ function battle(range: number, seconds: number, aft = false): { events: SimEvent
   const a = world.addShip(WARSHIP, 0, 0, aft ? Math.PI : 0.3);
   const b = world.addShip(CARGO_SHIP, 0, -range, Math.PI / 2);
   world.setHelm(a.id, 0.5, 0); world.setHelm(b.id, 0.8, 0);
+  world.setAimHeight(a.id, 'deck');
   world.setAim(a.id, { kind: 'ship', shipId: b.id });
   world.setTrigger(a.id, true);
   for (let i = 0; i < seconds * 60; i++) world.step();
@@ -48,9 +49,11 @@ describe('gun in the world', () => {
     expect(world.ships[1]!.hitsTaken).toBe(hits);
   });
   it('will not fire through its own superstructure', () => {
-    const { events, world } = battle(2000, 20, true);
-    expect(events.some((e) => e.type === 'fired')).toBe(false);
-    expect(world.gun(1)!.status).toBe('blocked');
+    const { world } = battle(2000, 20, true);
+    const [fore, aft] = world.weapons(1)!.guns;
+    expect(fore!.status).toBe('blocked');
+    expect(fore!.cooldown).toBe(0);
+    expect(['ready', 'loading', 'turning']).toContain(aft!.status); // the after gun bears
   });
   it('makes splashes when aimed at the sea', () => {
     const world = new World(2);

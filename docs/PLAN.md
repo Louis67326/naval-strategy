@@ -4,7 +4,7 @@ A modern naval strategy game for iPad Safari. You start with a cargo ship, buy g
 one port, sell them for more at another, and use the profit to build a bigger merchant
 fleet and the warships that protect it.
 
-**Status:** milestones 1 and 2 are built. Everything else here is a design, and its numbers are
+**Status:** milestones 1 to 3 are built. Everything else here is a design, and its numbers are
 starting values to tune by playing.
 
 ## 1. Principles
@@ -101,6 +101,11 @@ turning away and speed.
   the same buoyancy code.
 - Pumps, counter-flooding and repair teams fight it. Fires damage systems and spread.
 - Ships are lost by running out of buoyancy or capsizing, not by a health bar.
+- Built in milestone 3: every ship survives any one compartment opened to the sea. Explosive
+  shells make large holes and fires; armour-piercing shells go through both sides and can strike
+  below the waterline. Crews restore systems to 70% at sea; structural damage needs a port and
+  money. Running aground or colliding at speed also holes the hull. A lost ship takes its cargo
+  with it, and a player left with no ships is given a coaster.
 
 ## 5. Economy and trade
 
@@ -167,7 +172,7 @@ Ships are bought at shipyards with money and delivered after a build time.
 | Destroyer | none | 32 kn | 4,000,000 |
 | Submarine | none | 24 kn | 3,500,000 |
 
-Patrol ship, frigate and submarine arrive with the combat milestones; the rest can be bought
+The submarine arrives with the full combat milestone; the rest can be bought
 now. Running costs are fuel, later repairs and ammunition, all paid in money. Fuel never puts
 you in debt. A player who docks with almost no money, no cargo and no order gets a $20,000
 advance, so the game cannot be lost for good.
@@ -232,7 +237,7 @@ Tests run on every push. Only a passing build is published.
 |---|---|---|
 | **1. At sea** (built) | Waves, buoyancy, steering, one warship, one cargo ship, working gun, touch controls, publishing | You can sail both ships and hit the cargo ship with the gun |
 | **2. Trade** (built) | Map with land, 8 ports, autopilot, time speed-up, docking, goods, prices, buying and selling, buying ships, saving | You can go from the starter ship to a second ship by trading |
-| **3. Damage** | Compartments, flooding, fire, repair, sinking, more guns | Ships sink believably and can be saved |
+| **3. Damage** (built) | Compartments, flooding, fire, repair, sinking, more guns | Ships sink believably and can be saved |
 | **4. Fleet** | Strategic map, several ships, automatic routes, escorts, time controls | A 10-ship fleet runs itself |
 | **5. Enemies** | Pirates, raiders, radar and contacts, AI layers | Unescorted rich routes get attacked; escorts pay off |
 | **6. Full combat** | Missiles, torpedoes, sonar, submarines, countermeasures | Every weapon has a counter that works |

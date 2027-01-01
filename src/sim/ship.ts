@@ -1,7 +1,8 @@
 import {
   GRAVITY, SEA_DENSITY, add, approach, bearingOf, clamp, cross, dot, integrateQuat,
-  quatFromHeading, rotate, sub, unrotate, vec, type Quat, type Vec3,
+  quatFromHeading, rotate, sub, unrotate, vec, type Quat, type Rng, type Vec3,
 } from './math';
+import { Damage, type Surroundings } from './damage';
 import { halfBreadth, type ShipSpec } from './shipSpec';
 import type { WaveField } from './waves';
 
@@ -47,6 +48,11 @@ export class Ship {
   tugTurn = 0;
   aground = false;
   name: string;
+  readonly damage: Damage;
+  /** Past saving: capsized or foundering. */
+  lost = false;
+  /** Seconds since she was lost. */
+  sinkingFor = 0;
 
   readonly mass: number;
   /** Centre of gravity in design space. */
@@ -58,6 +64,7 @@ export class Ship {
 
   constructor(readonly id: number, readonly spec: ShipSpec, x: number, z: number, heading: number) {
     this.name = spec.name;
+    this.damage = new Damage(spec);
     const dx = spec.length / STATIONS;
     let area = 0;
     let moment = 0;
@@ -133,8 +140,10 @@ export class Ship {
     this.prevOrientation = this.orientation;
     const { spec, mass } = this;
 
-    this.throttle = approach(this.throttle, clamp(this.throttleOrder, -0.4, 1), dt / spec.engineLag);
-    this.rudder = approach(this.rudder, clamp(this.rudderOrder, -1, 1) * spec.maxRudder, spec.rudderRate * dt);
+    this.throttle = approach(
+      this.throttle, clamp(this.throttleOrder, -0.4, 1) * this.enginePower, dt / spec.engineLag);
+    this.rudder = approach(
+      this.rudder, clamp(this.rudderOrder, -1, 1) * spec.maxRudder, spec.rudderRate * this.damage.output('steering') * dt);
 
     // Buoyancy: every column pushes up with the weight of the water it displaces.
     let lift = 0;
@@ -152,20 +161,40 @@ export class Ship {
       // Heave and pitch damping act on the centreline; roll has its own, much weaker term.
       const spine = rotate(this.orientation, vec(c.x, 0, 0));
       const rise = this.velocity.y + cross(this.angularVelocity, spine).y;
-      const damping = this.heaveDampingPerArea * c.area * (water.verticalVelocity - rise);
+      // A wreck goes down broadside to the flow, and slowly.
+      const damping = (this.lost ? 5 : 1) * this.heaveDampingPerArea * c.area * (water.verticalVelocity - rise);
       torque = add(torque, cross(spine, vec(0, damping, 0)));
       lift += buoyancy + damping;
     }
 
+    // Water aboard is dead weight wherever it lies.
+    let waterMass = 0;
+    if (waves) {
+      const { damage, centreOfGravity: cg } = this;
+      for (let k = 0; k < damage.water.length; k++) {
+        const volume = damage.water[k]!;
+        if (volume <= 0) continue;
+        const i = k >> 1;
+        const weight = SEA_DENSITY * volume;
+        const level = (depth * volume) / damage.capacity[i]!;
+        const at = rotate(this.orientation, vec(
+          damage.centreX(i) - cg.x, -spec.kg + level / 2, (k & 1 ? 0.5 : -0.5) * damage.halfWidth[i]! - cg.z));
+        torque = add(torque, cross(at, vec(0, -weight * GRAVITY, 0)));
+        lift -= weight * GRAVITY;
+        waterMass += weight;
+      }
+    }
+    const loading = mass / (mass + waterMass);
+
     // Horizontal motion in the ship's own axes.
     const f = this.forward;
-    const n = 1 / Math.hypot(f.x, f.z);
+    const n = 1 / Math.max(0.05, Math.hypot(f.x, f.z));
     const ahead = vec(f.x * n, 0, f.z * n);
     const abeam = vec(-ahead.z, 0, ahead.x);
     const u = dot(this.velocity, ahead);
     const v = dot(this.velocity, abeam);
     const mooring = this.dockedAt === null ? 0 : 0.5; // lines hold the ship still
-    const surge = -mooring * u + spec.acceleration
+    const surge = -mooring * u + spec.acceleration * loading
       * (this.throttle * Math.abs(this.throttle) - (u * Math.abs(u)) / spec.maxSpeed ** 2);
     const sway = -mooring * v + (-v * SIDE_GRIP * (Math.abs(u) + 2 * Math.abs(v) + 0.5)) / spec.length;
     // Side force acts on the underwater hull, below the centre of gravity: heels the ship.
@@ -200,7 +229,7 @@ export class Ship {
 
     this.velocity = vec(
       this.velocity.x + (ahead.x * surge + abeam.x * sway) * dt,
-      this.velocity.y + ((lift - mass * GRAVITY) / (mass * (1 + HEAVE_ADDED_MASS))) * dt,
+      this.velocity.y + ((lift - mass * GRAVITY) / (mass * (1 + HEAVE_ADDED_MASS) + waterMass)) * dt,
       this.velocity.z + (ahead.z * surge + abeam.z * sway) * dt,
     );
     this.angularVelocity = add(this.angularVelocity, vec(
@@ -222,4 +251,26 @@ export class Ship {
   }
 
   get yawInertia(): number { return this.inertia.y; }
+
+  /** Share of engine power available, 0..1. */
+  get enginePower(): number { return this.lost ? 0 : this.damage.output('engine'); }
+
+  /** 1 upright, 0 on her side, negative upside down. */
+  get uprightness(): number { return rotate(this.orientation, vec(0, 1, 0)).y; }
+
+  /** Flooding, fire and repairs. Returns true on the tick the ship is lost. */
+  stepDamage(dt: number, waves: WaveField, time: number, rng: Rng): boolean {
+    if (this.lost) this.sinkingFor += dt;
+    if (!this.damage.active && !this.lost) return false;
+    const around: Surroundings = {
+      heightOf: (p) => this.toWorld(p).y,
+      seaAbove: (p) => { const w = this.toWorld(p); return waves.sample(w.x, w.z, time).height - w.y; },
+      list: this.roll, inPort: this.dockedAt !== null, lost: this.lost,
+    };
+    this.damage.step(dt, around, rng);
+    if (this.lost) return false;
+    const deck = this.toWorld(vec(0, this.spec.freeboard, 0)).y;
+    this.lost = deck < -1 || this.uprightness < 0.35;
+    return this.lost;
+  }
 }

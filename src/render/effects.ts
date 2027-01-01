@@ -132,6 +132,20 @@ export class Effects {
     });
   }
 
+  blaze(at: Vec3, strength: number): void {
+    const wide = (Math.random() - 0.5) * 4;
+    this.emit({
+      x: at.x, y: at.y, z: at.z, vx: wide * 0.3, vy: 5 + 5 * strength, size: 3 + 4 * strength, grow: 2,
+      life: 0.5 + 0.5 * Math.random(), r: 4, g: 1.4, b: 0.25, alpha: 0.7,
+    });
+    if (Math.random() < 0.6) {
+      this.emit({
+        x: at.x, y: at.y + 4, z: at.z, vx: 2.5 + wide * 0.4, vy: 6 + 3 * Math.random(), vz: 1.5, size: 5 + 4 * strength, grow: 4,
+        life: 5 + 3 * Math.random(), r: 0.035, g: 0.033, b: 0.032, alpha: 0.45, slow: 0.25,
+      });
+    }
+  }
+
   /** `viewportScale` converts metres at 1 m distance to pixels. */
   update(dt: number, shells: readonly Shell[], alpha: number, viewportScale: number): void {
     this.uniforms.uScale.value = viewportScale;
