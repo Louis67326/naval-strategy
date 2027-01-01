@@ -4,8 +4,8 @@ A modern naval strategy game for iPad Safari. You start with a cargo ship, buy g
 one port, sell them for more at another, and use the profit to build a bigger merchant
 fleet. Warships let you rob other companies' ships, if you can live with the consequences.
 
-**Status:** all seven milestones are built. Passages marked "Later" are ideas, and all numbers can
-still be tuned by playing.
+**Status:** milestones 1 to 7 are built. Milestones 8 to 12 are planned: sections 9 to 11 describe
+them. Passages marked "Later" are ideas, and all numbers can still be tuned by playing.
 
 ## 1. Principles
 
@@ -14,6 +14,8 @@ still be tuned by playing.
   at once, but costs shells, damage, fines and trouble with the navy.
 - **Nobody starts on you.** There are no pirates or raiders. Nobody attacks a player who
   has done nothing wrong; any fight is one the player picked.
+- **Harbours are always open to you.** No dispute, vote, crime, weather or queue ever shuts you out
+  of one, and each can always fill your ship. Only a ship too long for the quay cannot dock.
 - **Real physics, readable controls.** Ships have weight and momentum, but every action
   works with one thumb or one tap.
 - **60 fps on iPad.** Visual quality gives way before the frame rate does.
@@ -198,6 +200,17 @@ price = base * clamp((normal stock / stock) ^ 0.5, 0.4, 2.5)
 - Buying lowers stock and raises the price as you buy; selling does the reverse. Large
   orders cost more per tonne, so one route cannot be milked for ever.
 - Production and consumption pull stock back to normal over time.
+- **A harbour never runs out** (planned, first step of milestone 8). It can always completely fill any ship
+  that fits its quay, with any goods that ship can carry, however many ships loaded just before. Only
+  your money limits what you buy. To make that work:
+  - Goods a harbour makes are stocked for several of the largest ships at once, so filling one raises
+    the price by 30% at most.
+  - Other goods may run low. Then the harbour brings in more from outside at its highest price, 2.5
+    times normal. You can always fill up, but it pays to buy where goods are made.
+  - Selling works the same way: a harbour takes the whole load, at a falling price.
+  - Valuable goods are bulky, so they fill the hold with fewer tonnes. Otherwise a giant ship full of
+    electronics would earn $100 million in one trip. A ship for 40,000 t of grain is completely full with
+    about 13,000 t of vehicles, 8,000 t of machinery or 4,000 t of electronics.
 - A 4% gap between buy and sell price stops profit from trading within one port.
 - Prices seen from afar show their age. Visiting a port refreshes them.
 - Later: events (strike, shortage, war) that move prices for a while.
@@ -329,7 +342,151 @@ the first tap. It can be switched off in the menu.
 
 **Offline.** After one visit with a connection, the game starts and runs without one.
 
-## 9. Testing
+## 9. Graphics overhaul (planned, milestones 8 and 9)
+
+The look changes; the rules do not. Nothing in `src/sim` may change for this, and the same 12
+waves still carry the ships.
+
+### What changes
+| Part | Now | Planned |
+|---|---|---|
+| Terrain | One plain mesh per island with coloured corners | Detailed near the camera and simple far away. Rock, grass, sand and wet shoreline with real surface detail, cliffs, surf on beaches, thicker forests |
+| Water | Reflects the sky only | **Planar reflections** of ships, islands and harbour lights, broken up by the waves. Clearer shallows |
+| Light | Sun, one shadow map, flat haze | Sharper shadows near the ship, **volumetric light**: sun shafts through cloud and fog, glowing smoke and searchlights. Time of day, with lit harbours and ships at night |
+| Clouds | Painted on the sky | Layered clouds that match the weather and cast shadows on the sea |
+| Particles | A few hundred simple puffs | Thousands, moved by the graphics chip: funnel smoke that drifts with the wind, bow spray, shell splashes, fire, sparks, debris, oil slicks |
+| Ships | Simple shapes in plain colours | **High-poly models** with rails, cranes, containers, antennas and lifeboats, and simpler versions for distance |
+| Materials | Plain colour | **PBR materials**: painted steel, rust, wet decks, glass and wood that react properly to light. Damage leaves scorch marks and torn plates |
+| Camera | Direct picture | Soft glow on bright lights and sun, gentle colour grading |
+
+### Keeping 60 fps
+- **Settings:** Automatic, Low, Medium and High in the menu. Automatic is the default. When frames
+  run late it gives things up in this order: volumetric light, reflection sharpness, number of
+  particles, shadow sharpness, and only then resolution.
+- **Budget on High,** out of 16.6 ms per frame on the graphics chip:
+
+| Part | Budget |
+|---|---|
+| Sea, land, ships and sky | 6 ms |
+| Reflections, at half resolution and with simple models | 2 ms |
+| Shadows | 1.5 ms |
+| Volumetric light, at quarter resolution | 1.5 ms |
+| Particles | 1 ms |
+| Glow and colour | 1 ms |
+
+  That leaves about 3 ms spare. The draw call limit goes up from 100 to 250, reflections and
+  shadows included. The simulation keeps its 2 ms.
+- **Graphics test:** a menu entry that plays the same one-minute scene every time and shows the
+  frame rate of each part. It is built first, because speed on a real iPad cannot be measured
+  anywhere else, and each effect is judged by it before the next one is added.
+- **Heat:** an iPad slows down when warm, so the test that counts is the one after 20 minutes of play.
+
+### Decisions
+- Stay on WebGL 2, which the game uses now and every recent iPad supports. WebGPU would mean rewriting
+  the sea shaders and would leave older iPads out.
+- Reflections assume a flat sea and are then bent by the waves. They are right near the ship and only
+  approximate in big seas, where they are faint anyway.
+- Models and surfaces are made in code, or taken from free (CC0) sources listed in the repository.
+  The whole download stays under 20 MB, so that offline play keeps working.
+
+## 10. More ships (planned, milestone 10)
+
+From 8 kinds of ship to 24. Each new one has a job at which nothing else is better, so no ship makes
+another pointless. Numbers are starting values.
+
+### Cargo ships
+| Ship | Cargo | Speed | Price | What it is for |
+|---|---|---|---|---|
+| Feeder | 6,000 t | 18 kn | 300,000 | Fast, fits every port |
+| Bulk carrier | 30,000 t | 14 kn | 700,000 | Cheapest way to move grain and coal |
+| Refrigerated ship | 8,000 t | 21 kn | 800,000 | Fresh food |
+| Car carrier | 15,000 t | 20 kn | 1,400,000 | Vehicles, loaded very quickly |
+| Gas carrier | 20,000 t gas | 19 kn | 2,000,000 | Liquid gas |
+| Supertanker | 90,000 t oil | 14 kn | 4,000,000 | Large ports only |
+| Giant container ship | 120,000 t | 23 kn | 8,000,000 | Large ports only, slow to turn |
+
+### Support ships
+| Ship | Speed | Price | What it is for |
+|---|---|---|---|
+| Tug | 14 kn | 200,000 | Tows damaged ships home and pulls grounded ones free |
+| Salvage ship | 15 kn | 900,000 | Recovers part of the cargo from wrecks |
+| Supply ship | 22 kn | 2,000,000 | Refuels, rearms and repairs warships at sea |
+
+### Warships
+| Ship | Speed | Price | What it is for |
+|---|---|---|---|
+| Missile boat | 38 kn | 900,000 | Four missiles, very fast, sinks easily |
+| Corvette | 30 kn | 1,000,000 | Cheap escort against submarines |
+| Cruiser | 32 kn | 8,000,000 | Best defence against missiles, protects ships near it |
+| Helicopter carrier | 28 kn | 12,000,000 | Helicopters find ships and submarines far away and drop torpedoes |
+| Small submarine | 16 kn | 1,500,000 | Very quiet, few torpedoes |
+| Battleship | 28 kn | 15,000,000 | Heaviest guns and armour, but helpless against submarines |
+
+### What comes with them
+- **Two new goods.** Fresh food loses value every minute at sea. Gas needs its own ship and pays
+  well. Each gets a producer that can be built: a fishery and a gas terminal.
+- **Your own colours:** hull colour and name for each ship.
+- **Upgrades** at a shipyard, for money: engine, hold, hull, radar. Two per ship.
+- Companies and the navy use the new ships as well. The navy still has to pay for its own.
+- The shipyard gets a picture and a comparison for each ship, sorted into cargo, support and war.
+- Later: aeroplanes, mines, passenger ships.
+
+Built after the graphics overhaul, so that every new ship is modelled only once.
+
+## 11. Companies, shares and politics (planned, milestones 11 and 12)
+
+### Real companies (milestone 11)
+The four companies are only names on ships today. They become real businesses, with the same rules
+as the navy: nothing comes from nowhere.
+
+- Each has money, ships, factories and harbours, earns from its own trade, and buys or sells to grow.
+- Each has a character. *Northern Line* is careful, *Calder Shipping* builds factories, *Sable & Sons*
+  takes risks, and *Blue Anchor* fights on price.
+- A company can go bankrupt. Its ships and property are auctioned, and a new company takes its place
+  after a while, so the sea never empties.
+
+### Shares (milestone 11)
+Everything is paid in money, still the only currency.
+
+- Each company has 1,000 shares. The price follows what the company owns and what it earns, so sinking
+  or robbing its ships really does push the price down.
+- Buying raises the price and selling lowers it, as with goods, with a gap between the two. Buying and
+  selling straight back always loses money.
+- **Dividends:** every hour a company pays part of its profit to its owners.
+
+| You own | You get |
+|---|---|
+| Any share | Dividends, and a look at its accounts |
+| 10% | 10% off in its harbours |
+| 25% | A vote on its decisions; it never joins in measures against you |
+| Over 50% | Control: you set its routes, its building and its politics |
+| 100% | Merge it into your own fleet |
+
+- Companies also buy shares in each other.
+- A Companies tab on the fleet map shows price history, owners, ships, profit and relations.
+
+### Politics (milestone 12)
+- **Relations** between each pair of companies, and between each company and you, from hostile to
+  allied. They follow from deeds: undercutting prices, buying shares, robbing, rescuing a ship,
+  keeping or breaking contracts. The game always says why a relation changed.
+- **Agreements:** lower harbour dues, shared escorts, a price deal, an alliance, for a set time.
+- **Disputes:** higher dues, a price war, a boycott of your factories. You can settle
+  one with money or an agreement, or take a side.
+- **The council** meets once every game hour. Companies vote by size, and so do you. It decides on the
+  navy's duty and budget, fines, harbour dues and subsidies for a good. Votes can be won over with deals.
+- **Contracts:** companies pay for a delivery or an escort by a deadline.
+- **News** reports what happens and how it moves prices and shares.
+
+**The rule that nobody attacks an innocent player stays.** Disputes are fought with money, harbours and
+votes. No company ever sends warships against you or blocks your ships by force, however bad relations
+are. Only crimes bring out escorts and the navy.
+
+**Every harbour stays open to you at all times,** whoever owns it and however bad relations are.
+Companies and the council cannot close one to you, refuse to load or unload you, or hold back goods.
+The most they can do is raise your dues, to twice the normal amount at most. Companies can close
+harbours to each other.
+
+## 12. Testing
 
 | Area | Examples |
 |---|---|
@@ -341,10 +498,14 @@ the first tap. It can be switched off in the menu.
 | Property and navy | Free supplies only with the right property; building costs and takes time; the navy never has more ships or ammunition than it paid for |
 | Guide | Following it gives a first profit within five minutes |
 | Whole game | Same seed gives the same state; save then load changes nothing |
+| Graphics (planned) | The simulation gives the same result at every setting; draw calls and triangles stay within limits; download under 20 MB |
+| New ships (planned) | Each floats, steers and survives one open compartment; no ship is beaten by another at everything |
+| Companies (planned) | Money is conserved; no endless money from shares; 20 hours without all companies going bankrupt or one owning everything; at the worst relations, no attack on an innocent player and every harbour still open and trading |
+| Harbours (planned) | Every harbour completely fills every ship that fits it, with every good, ten times in a row; filling up with local goods raises the price by 30% at most |
 
 Tests run on every push. Only a passing build is published.
 
-## 10. Milestones
+## 13. Milestones
 
 | # | Contents | Done when |
 |---|---|---|
@@ -355,10 +516,17 @@ Tests run on every push. Only a passing build is published.
 | **5. Piracy** (built) | Other companies' ships, radar and contacts, raiding for profit, escorts, wanted level and navy | A merchant can be caught, robbed or taken and sold at a profit, and the navy answers |
 | **6. Full combat** (built) | Missiles, torpedoes, sonar, submarines, countermeasures | Every weapon has a counter that works |
 | **7. Finish** (built) | Sound, tutorial, balance, weather, offline play | A new player trades in the first five minutes without help |
+| **8. Light, water and land** | First, harbours that never run out. Then graphics test and settings, planar reflections, volumetric light, clouds, time of day, detailed terrain | Any ship can be filled in any harbour it fits, and Automatic holds 60 fps on your iPad after 20 minutes of play |
+| **9. Ships up close** | High-poly models, PBR materials, visible damage, particles moved by the graphics chip | The eight existing ships look right from 20 m away, and a battle with 20 ships holds 60 fps |
+| **10. More ships** | 16 new kinds, two new goods, towing, salvage, supply at sea, helicopters, upgrades, colours | Every ship is the best choice for some job |
+| **11. Companies and shares** | Companies with real money, ships and property, share trading, dividends, takeovers, bankruptcy | You can buy a company with what you earn, and its price follows what really happens to it |
+| **12. Politics** | Relations, agreements, disputes, council votes, contracts, news | A vote or a deal changes your profit, and no dispute leads to an attack on you or a closed harbour |
 
 Trade comes second because it is the heart of the game and everything else is paid for by it.
+Graphics come before the new ships so that each is modelled once, and companies must have real money
+before there is anything to own shares in or argue about.
 
-## 11. Risks
+## 14. Risks
 
 | Risk | Answer |
 |---|---|
@@ -366,3 +534,7 @@ Trade comes second because it is the heart of the game and everything else is pa
 | Many ships with full physics | Simple motion, with no buoyancy sums, beyond 3 km from the ship being watched |
 | Real distances are dull | Compact map, time speed-up, automatic routes |
 | Safari clears saved games | Saves can be exported and loaded as a file |
+| New graphics too slow or too hot on iPad | Graphics test on the real device first, one effect at a time, and settings that give way by themselves |
+| Detailed models make the download large | Made in code where possible, 20 MB limit, loaded while the game already runs |
+| Shares become a money machine | Price gap, prices that move as you buy, tests that search for free money |
+| Politics feels random or unfair | Every change states its reason, and every harbour always stays open to the player |
