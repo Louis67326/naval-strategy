@@ -14,6 +14,7 @@ import { Fleet, type Duty, type FleetState } from './fleet';
 import { Companies, type CompaniesState } from './companies';
 import { Politics, type PoliticsState } from './politics';
 import { Estate, type EstateState } from './estate';
+import { BERTHS, PIER_END, berthSpot, fromSea, onBreakwater, toSea } from './harbour';
 import { HARBOUR_RADIUS, Land, type LandState, type Port } from './land';
 import { Navy, type NavyState } from './navy';
 import { Weather, type WeatherState } from './weather';
@@ -39,8 +40,6 @@ const MARKET_EVERY = 60;
 const COARSE = 6;
 const ROUTES_EVERY = 30;
 const SPOIL_EVERY = 3600;
-const BERTHS = [0, 1, -1, 2, -2, 3, -3];
-const BERTH_SPACING = 110;
 /** Ships leave harbour straight out to here before turning. */
 const FAIRWAY = 500;
 
@@ -265,7 +264,7 @@ export class World {
   /** False while another ship is on its way out of this ship's harbour. */
   fairwayClear(ship: Ship): boolean {
     const port = this.land!.ports[ship.dockedAt!]!;
-    const berth = berthAt(port, ship.berth ?? 0);
+    const berth = berthAt(port, ship.berth ?? 0, ship.spec.beam);
     const mouth = { x: berth.x + port.seaward.x * FAIRWAY, z: berth.z + port.seaward.z * FAIRWAY };
     const near = (s: Ship, p: Point, d: number): boolean => Math.hypot(s.position.x - p.x, s.position.z - p.z) < d;
     return !this.ships.some((s) => s !== ship && !s.lost && s.dockedAt === null && s.destination !== null
@@ -279,7 +278,7 @@ export class World {
     const out: Point[] = [];
     if (ship.dockedAt !== null) {
       const port = ports[ship.dockedAt]!;
-      const berth = berthAt(port, ship.berth ?? 0);
+      const berth = berthAt(port, ship.berth ?? 0, ship.spec.beam);
       from = { x: berth.x + port.seaward.x * FAIRWAY, z: berth.z + port.seaward.z * FAIRWAY };
       out.push(from);
     }
@@ -631,17 +630,21 @@ export class World {
     return (free.length ? free : BERTHS).reduce((a, b) => (away(b) < away(a) ? b : a));
   }
 
-  /** Tugs warp a docked ship to its berth, bow to sea. */
+  /** Tugs bring a docked ship alongside its pier: clear of the pier ends first, then sideways while it turns its bow to sea, and then straight in. */
   private moor(ship: Ship, dt: number): void {
     if (ship.dockedAt === null) return;
     const port = this.land!.ports[ship.dockedAt]!;
     ship.berth ??= this.freeBerth(port, ship.position);
-    const berth = berthAt(port, ship.berth);
-    const dx = berth.x - ship.position.x;
-    const dz = berth.z - ship.position.z;
+    const berth = berthSpot(ship.berth, ship.spec.beam);
+    const now = fromSea(port, ship.position.x, ship.position.z);
+    const lined = Math.abs(now.along - berth.along) < 1.5 && Math.abs(wrapAngle(bearingOf(port.seaward.x, port.seaward.z) - ship.heading)) < 0.06;
+    const clear = PIER_END + ship.spec.length / 2 + 10;
+    const goal = toSea(port, lined ? berth : now.out < clear - 2 ? { out: clear, along: now.along } : { out: clear, along: berth.along });
+    const dx = goal.x - ship.position.x;
+    const dz = goal.z - ship.position.z;
     const left = Math.hypot(dx, dz);
-    if (left < 1) return;
-    const shift = (Math.min(2, 0.05 * left) * dt) / left;
+    if (left < 0.3) return;
+    const shift = (Math.min(3, 0.08 * left) * dt) / left;
     ship.position = vec(ship.position.x + dx * shift, ship.position.y, ship.position.z + dz * shift);
   }
 
@@ -676,11 +679,13 @@ export class World {
     if (!land || (ship.dockedAt !== null && !ship.aground)) return;
     const { x, z } = ship.position;
     if (land.shoreDistance(x, z) > ship.spec.length + 200) { ship.aground = false; return; }
+    // Captains on passage know where the breakwaters are. Only the player can steer into one.
+    const steered = !this.onAutopilot(ship);
     let touching = false;
     const struck = Math.abs(ship.speed);
     for (const part of [0.46, 0, -0.46]) {
       const p = ship.toWorld(vec(part * ship.spec.length, 0, 0));
-      const ground = land.height(p.x, p.z);
+      const ground = steered && land.ports.some((port) => onBreakwater(port, p.x, p.z)) ? 2 : land.height(p.x, p.z);
       if (ship.lost) {
         // A wreck settles on the bottom.
         const keel = ship.toWorld(vec(part * ship.spec.length, -ship.spec.draft, 0)).y;
@@ -749,7 +754,7 @@ export class World {
   berthNew(spec: ShipSpec, portId: number): Ship {
     const port = this.land!.ports[portId]!;
     const n = this.freeBerth(port, port.centre);
-    const berth = berthAt(port, n);
+    const berth = berthAt(port, n, spec.beam);
     const ship = this.addShip(spec, berth.x, berth.z, bearingOf(port.seaward.x, port.seaward.z));
     ship.dockedAt = portId;
     ship.berth = n;
@@ -1084,9 +1089,7 @@ export class World {
   }
 }
 
-const berthAt = (port: Port, n: number): Point => ({
-  x: port.centre.x - port.seaward.z * n * BERTH_SPACING, z: port.centre.z + port.seaward.x * n * BERTH_SPACING,
-});
+const berthAt = (port: Port, n: number, beam = 20): Point => toSea(port, berthSpot(n, beam));
 
 /** The freighter's round trip when nobody is steering it. */
 export const FREIGHTER_LOOP = [
