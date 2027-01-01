@@ -27,6 +27,8 @@ export const AIR = {
   uNight: { value: 0 },
   uFogDensity: { value: FOG_DENSITY },
   uGloom: { value: 0 },
+  /** How wet rain has made everything. */
+  uWet: { value: 0 },
   uCover: { value: 0.36 },
   uCloudShift: { value: new Vector2() },
   uCloudMap: { value: null as Texture | null },
@@ -42,7 +44,7 @@ export const AIR = {
 
 export const COMMON_GLSL = /* glsl */ `
 uniform vec3 uHaze, uSkyMid, uSkyTop, uSunDir, uMoonDir, uLightDir, uLightColor, uGlow;
-uniform float uLevel, uNight, uFogDensity, uCover;
+uniform float uLevel, uNight, uFogDensity, uCover, uWet;
 uniform float uGloom; // 0 on a clear day, 1 under thick cloud
 uniform vec2 uCloudShift;
 uniform sampler2D uCloudMap, uShore;

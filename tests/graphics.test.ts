@@ -43,6 +43,7 @@ describe('graphics settings', () => {
     expect(down[1]!.effects.shafts).toBe(0);
     expect(down[2]!.effects.mirror).toBeLessThan(down[1]!.effects.mirror);
     expect(down[3]!.effects.trees).toBeLessThan(down[2]!.effects.trees);
+    expect(down[3]!.effects.particles).toBeLessThan(down[2]!.effects.particles);
     expect(down[4]!.effects.shadow).toBeLessThan(down[3]!.effects.shadow);
     expect(new Set(down.slice(0, 5).map((r) => r.ratio)).size).toBe(1);
     expect(down[5]!.ratio).toBeLessThan(down[4]!.ratio);

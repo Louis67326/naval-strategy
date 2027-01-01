@@ -73,7 +73,10 @@ export function cloudTexture(): DataTexture {
 }
 
 /** Ground surface. R and G: slopes. B: patches of colour. A: height, highest along ridges. */
-export function groundTexture(): DataTexture {
+let ground: DataTexture | null = null;
+/** One texture serves rock, soil, steel and rust. */
+export const groundTexture = (): DataTexture => (ground ??= makeGround());
+function makeGround(): DataTexture {
   const size = 512;
   const rng = new Rng(57);
   const rough = [8, 16, 32, 64, 128].map((n) => valueNoise(rng, n));

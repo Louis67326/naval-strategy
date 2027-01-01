@@ -6,17 +6,21 @@ export interface Effects {
   clouds: number;
   shadow: number;
   trees: number;
+  /** Share of the smoke, spray and sparks. */
+  particles: number;
+  /** Ships nearer than this many metres are drawn in every detail. */
+  detail: number;
   glow: boolean;
 }
 export type Setting = 'auto' | 'low' | 'medium' | 'high';
 export const SETTINGS: readonly Setting[] = ['auto', 'low', 'medium', 'high'];
 export const SETTING_NAMES: Record<Setting, string> = { auto: 'Automatic', low: 'Low', medium: 'Medium', high: 'High' };
 
-const HIGH: Effects = { mirror: 0.5, shafts: 14, clouds: 24, shadow: 2048, trees: 1, glow: true };
-const LOW: Effects = { mirror: 0, shafts: 0, clouds: 10, shadow: 1024, trees: 0.45, glow: false };
+const HIGH: Effects = { mirror: 0.5, shafts: 14, clouds: 24, shadow: 2048, trees: 1, particles: 1, detail: 900, glow: true };
+const LOW: Effects = { mirror: 0, shafts: 0, clouds: 10, shadow: 1024, trees: 0.45, particles: 0.35, detail: 260, glow: false };
 export const EFFECTS: Record<Exclude<Setting, 'auto'>, Effects> = {
   high: HIGH,
-  medium: { mirror: 0.35, shafts: 8, clouds: 16, shadow: 1024, trees: 0.7, glow: true },
+  medium: { mirror: 0.35, shafts: 8, clouds: 16, shadow: 1024, trees: 0.7, particles: 0.65, detail: 550, glow: true },
   low: LOW,
 };
 
@@ -28,12 +32,12 @@ export function ladder(setting: Setting, screen: number): { rungs: Rung[]; start
   const ratios = [0.7, 0.85, 1, 1.25, 1.5, 1.75, 2].filter((r) => r <= screen || r <= 1);
   const usual = ratios.filter((r) => r <= 1.5).length - 1;
   if (setting !== 'auto') return { rungs: ratios.map((ratio) => ({ ratio, effects: EFFECTS[setting] })), start: usual };
-  // Given up one after another: light shafts, sharp reflections, trees, sharp shadows, and only then pixels and the rest.
+  // Given up one after another: light shafts, sharp reflections, trees and smoke, sharp shadows, and only then pixels and the rest.
   const less: Effects[] = [
     { ...HIGH, shafts: 0 },
     { ...HIGH, shafts: 0, mirror: 0.3 },
-    { ...HIGH, shafts: 0, mirror: 0.3, trees: 0.6, clouds: 14 },
-    { ...HIGH, shafts: 0, mirror: 0.3, trees: 0.6, clouds: 14, shadow: 1024 },
+    { ...HIGH, shafts: 0, mirror: 0.3, trees: 0.6, particles: 0.55, detail: 550, clouds: 14 },
+    { ...HIGH, shafts: 0, mirror: 0.3, trees: 0.6, particles: 0.55, detail: 550, clouds: 14, shadow: 1024 },
   ];
   const last = less.at(-1)!;
   const rungs: Rung[] = [

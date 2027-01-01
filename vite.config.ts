@@ -26,6 +26,7 @@ function offline(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [offline()],
+  define: { __BUILT__: JSON.stringify(`${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`) },
   test: { testTimeout: 60000 },
   build: { target: 'es2022', chunkSizeWarningLimit: 900 },
 });

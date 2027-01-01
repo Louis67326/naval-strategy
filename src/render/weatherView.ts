@@ -1,6 +1,7 @@
 import {
   BufferAttribute, BufferGeometry, Color, LineSegments, ShaderMaterial, type DirectionalLight, type HemisphereLight, type Scene, type WebGLRenderer,
 } from 'three';
+import { clamp } from '../sim/math';
 import type { WeatherKind } from '../sim/weather';
 import { daylight } from './daylight';
 import { AIR, CLOUD_LOOP, FOG_DENSITY } from './glsl';
@@ -20,7 +21,7 @@ const BOX = 60;
 const SUN = 3.1;
 const SKYLIGHT = 2.5;
 /** Cloud drift in metres per second of game time. */
-const WIND = { x: 5, z: 2 };
+export const WIND = { x: 5, z: 2 };
 
 /** Sun, moon, sky, haze, clouds and rain, to suit the hour and the weather. */
 export class WeatherView {
@@ -67,6 +68,7 @@ export class WeatherView {
   update(kind: WeatherKind, dt: number, phase: number, time: number): void {
     const look = LOOKS[kind];
     const { now } = this;
+    const first = !this.started;
     const f = this.started ? 1 - Math.exp(-dt / (FADE / 3)) : 1;
     this.started = true;
     now.haze.lerp(look.haze, f);
@@ -87,6 +89,9 @@ export class WeatherView {
     AIR.uFogDensity.value = now.fog;
     AIR.uGloom.value = gloom;
     AIR.uCover.value = now.cover;
+    // Soaked within half a minute, dry after some three.
+    const wet = Math.min(1, now.rain * 1.4);
+    AIR.uWet.value = first ? wet : AIR.uWet.value + clamp(wet - AIR.uWet.value, -dt / 180, dt / 30);
     AIR.uCloudShift.value.set(-WIND.x * (time % CLOUD_LOOP), -WIND.z * (time % CLOUD_LOOP));
 
     this.sun.color.copy(day.colour);
