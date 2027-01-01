@@ -127,7 +127,7 @@ export class PortPanel {
         make('div', { class: 'money', text: moneyText(trade.money) }),
         make('button', { text: 'Close', on: () => this.hide() })),
       make('p', { class: 'sub', text: type.capacity
-        ? `${ship.name}: ${tonnes(trade.loaded(ship.id))} of ${tonnes(type.capacity)} loaded`
+        ? `${ship.name}: hold ${Math.min(100, Math.round((100 * trade.filled(ship.id)) / type.capacity))}% full, ${tonnes(trade.loaded(ship.id))} aboard. Room for ${tonnes(type.capacity)} in all.`
         : `${ship.name} carries no cargo` }),
       tabs,
       ...(this.tab === 'market' ? this.market(ship, port.id) : [this.tab === 'yard' ? this.yard(ship, port.id) : this.tab === 'law' ? this.law() : this.tab === 'arms' ? this.arms(ship) : this.repairs(ship)]),
@@ -180,9 +180,9 @@ export class PortPanel {
       if (n <= 0) {
         note.textContent = !buying ? `No ${g.name.toLowerCase()} aboard`
           : type.refuses.includes(g.id) ? `This ship cannot carry ${g.name.toLowerCase()}`
-            : type.capacity - trade.loaded(ship.id) <= 0 ? 'The hold is full' : 'Not enough money';
+            : type.capacity - trade.filled(ship.id) < g.bulk ? 'The hold is full' : 'Not enough money';
       } else if (buying) {
-        note.textContent = `Average ${perTonne(total / n)} per tonne. Buying more raises the price.`;
+        note.textContent = `Average ${perTonne(total / n)} per tonne. Buying more raises the price.${g.bulk > 1 ? ` Bulky: 1 t takes the room of ${g.bulk} t.` : ''}`;
       } else {
         const lot = trade.hold(ship.id).find((l) => l.good === this.good)!;
         const profit = Math.round(total - (lot.paid * n) / lot.tonnes);

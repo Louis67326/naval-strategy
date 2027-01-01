@@ -989,7 +989,7 @@ export function createTradingGame(seed = 1, traffic = false): World {
 
 // ---- Saving -----------------------------------------------------------------
 
-const SAVE_VERSION = 6;
+const SAVE_VERSION = 7;
 const SHIP_FIELDS = [
   'position', 'orientation', 'velocity', 'angularVelocity', 'throttleOrder', 'rudderOrder', 'throttle', 'rudder',
   'hitsTaken', 'waypoints', 'waypointIndex', 'destination', 'dockedAt', 'tugTurn', 'aground', 'name',
@@ -1030,10 +1030,12 @@ export function loadGame(text: string): World {
   // Version 1 had no damage, version 2 no routes or escorts, and version 3 no other
   // people's ships, version 4 no missiles or submarines, and version 5 no property, navy accounts
   // or weather; otherwise they are the same.
-  if (![1, 2, 3, 4, 5, SAVE_VERSION].includes(data?.version)) throw new Error('This save is from a different version of the game');
+  // Up to version 6 harbours held far less, so their stocks start afresh.
+  if (![1, 2, 3, 4, 5, 6, SAVE_VERSION].includes(data?.version)) throw new Error('This save is from a different version of the game');
   if (!Array.isArray(data.ships) || data.ships.length === 0 || !Number.isFinite(data.trade?.money)) {
     throw new Error('This save is damaged');
   }
+  if (data.version < 7) data.trade.stocks = [];
   const world = new World(data.seed, data.seaState, true, data.trade, data.land);
   for (const saved of data.ships) {
     const ship = world.addShip(shipClass(saved.classId).spec, 0, 0, 0, saved.id);

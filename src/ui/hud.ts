@@ -110,7 +110,7 @@ export class Hud {
       this.text('money', moneyText(trade.money));
       const capacity = world.classOf(ship).capacity;
       this.text('cargo', capacity
-        ? `Cargo ${trade.loaded(ship.id).toLocaleString('en-US')} / ${capacity.toLocaleString('en-US')} t` : dive || 'No cargo space');
+        ? `Hold ${Math.min(100, Math.round((100 * trade.filled(ship.id)) / capacity))}% full, ${trade.loaded(ship.id).toLocaleString('en-US')} t` : dive || 'No cargo space');
       status = activity(world, ship);
     } else if (!gun) status = ship.waypoints ? 'On its own route. Move a slider to take over.' : 'You have the helm';
     this.portButton(world, ship);

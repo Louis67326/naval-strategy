@@ -7,19 +7,21 @@ export interface Good {
   name: string;
   /** Price per tonne when stock is normal. */
   base: number;
-  /** Tonnes a port normally holds. */
+  /** Tonnes a port normally holds: several of the largest shiploads where it is made. */
   normalStock: number;
+  /** Room one tonne takes in a hold, in tonnes of capacity. */
+  bulk: number;
 }
 
 /** Order matters: markets are stored as lists in this order. */
 export const GOODS: readonly Good[] = [
-  { id: 'grain', name: 'Grain', base: 40, normalStock: 60000 },
-  { id: 'coal', name: 'Coal', base: 55, normalStock: 60000 },
-  { id: 'oil', name: 'Crude oil', base: 90, normalStock: 90000 },
-  { id: 'steel', name: 'Steel', base: 140, normalStock: 30000 },
-  { id: 'vehicles', name: 'Vehicles', base: 420, normalStock: 8000 },
-  { id: 'machinery', name: 'Machinery', base: 600, normalStock: 2000 },
-  { id: 'electronics', name: 'Electronics', base: 1500, normalStock: 500 },
+  { id: 'grain', name: 'Grain', base: 40, normalStock: 70000, bulk: 1 },
+  { id: 'coal', name: 'Coal', base: 55, normalStock: 70000, bulk: 1 },
+  { id: 'oil', name: 'Crude oil', base: 90, normalStock: 70000, bulk: 1 },
+  { id: 'steel', name: 'Steel', base: 140, normalStock: 70000, bulk: 1 },
+  { id: 'vehicles', name: 'Vehicles', base: 420, normalStock: 23500, bulk: 3 },
+  { id: 'machinery', name: 'Machinery', base: 600, normalStock: 14000, bulk: 5 },
+  { id: 'electronics', name: 'Electronics', base: 1500, normalStock: 7000, bulk: 10 },
 ];
 export const goodIndex = (id: GoodId): number => GOODS.findIndex((g) => g.id === id);
 
@@ -93,6 +95,7 @@ export class Market {
     return total(to) - total(from);
   }
 
+  /** Cost of any amount. What the port does not have it brings in at its highest price, so it never runs out. */
   costOf(good: number, tonnes: number): number {
     const s = this.stock[good]!;
     return Math.ceil(this.area(good, s - tonnes, s) * (1 + HALF_SPREAD));
@@ -101,6 +104,9 @@ export class Market {
     const s = this.stock[good]!;
     return Math.floor(this.area(good, s, s + tonnes) * (1 - HALF_SPREAD));
   }
+
+  take(good: number, tonnes: number): void { this.stock[good] = Math.max(0, this.stock[good]! - tonnes); }
+  add(good: number, tonnes: number): void { this.stock[good]! += tonnes; }
 
   /** Local production and consumption pull stock back to its usual level. */
   recover(seconds: number): void {
