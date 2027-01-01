@@ -164,7 +164,7 @@ export class View {
       model.root.position.set(-c.x, -c.y, -c.z);
       group.add(model.root);
       this.scene.add(group);
-      view = { ship, group, model, ghost: false, smoke: 0, burning: 0, bubbles: 0, spray: 0, oil: 0, close: true, scars: new Scars(ship, model.root, model.hull, model.wear), was: new Vector3(ship.position.x, ship.position.y, ship.position.z),
+      view = { ship, group, model, ghost: false, smoke: 0, burning: 0, bubbles: 0, spray: 0, oil: 0, close: true, scars: new Scars(ship, model.hull, model.wear), was: new Vector3(ship.position.x, ship.position.y, ship.position.z),
         sign: new Sign(ship, model.wear, NO_SIGN), screw: this.life.fitScrew(ship.spec, model.root), broken: 0, mounts: model.turrets.map((t) => t.mount.position.clone()) };
       this.ships.push(view);
     }
@@ -195,14 +195,14 @@ export class View {
     this.effects3d.particles.advance(this.gone);
 
     for (const event of events) {
-      this.effects3d.handle(event);
-      if (event.type === 'launched' && event.kind !== 'torpedo') this.life.launched(event.position, this.world.ships);
+      // Fire and smoke come out of the tube whose hatch has opened.
+      const tube = event.type === 'launched' && event.kind !== 'torpedo' ? this.life.launched(event.position, this.world.ships) : null;
+      this.effects3d.handle(tube ? { ...event, position: tube } as SimEvent : event);
       if (event.type === 'splash') this.foam.addSplash(event.position.x, event.position.z, time);
     }
     for (const view of this.ships.filter((v) => !this.world.ships.includes(v.ship))) {
       this.scene.remove(view.group);
       for (const m of view.model.materials) m.dispose(); // the shapes are shared with other ships
-      view.scars.dispose();
       view.sign.dispose();
       this.ships.splice(this.ships.indexOf(view), 1);
     }
@@ -429,7 +429,7 @@ export class View {
     const { ship } = view;
     const { damage } = ship;
     const dt = this.gone;
-    view.scars.update(view.close);
+    view.scars.update();
     const heat = damage.fire.reduce((a, b) => a + b, 0);
     view.model.wear.uFire.value = ship.lost ? 0 : heat * 2;
     this.breakUp(view);

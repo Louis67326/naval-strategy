@@ -119,3 +119,10 @@ export class Market {
     for (let i = 0; i < this.stock.length; i++) this.stock[i]! += (this.settled[i]! - this.stock[i]!) * f;
   }
 }
+
+/** What a sale is likely to bring where the price for one tonne was last seen to be this. Selling more brings the price down. */
+export function expectedValue(good: number, seen: number, tonnes: number): number {
+  const g = GOODS[good]!;
+  const stock = g.normalStock * (g.base / (seen / (1 - HALF_SPREAD))) ** 2;
+  return new Market(0, GOODS.map((_, i) => (i === good ? stock : 1)), { makes: [], needs: [] }).valueOf(good, tonnes);
+}

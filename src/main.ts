@@ -15,11 +15,14 @@ import { DamagePanel } from './ui/damagePanel';
 import { byId } from './ui/dom';
 import { ArmsPanel } from './ui/armsPanel';
 import { Guide } from './ui/guide';
+import { MenuPanel, applyTextSize } from './ui/menuPanel';
+import { MessageLog, placeIn, type Place } from './ui/messages';
+import { ShipsPanel } from './ui/shipsPanel';
 import { Hud, PortLabels, ShipLabels, ThreatMarks } from './ui/hud';
 import { RaidPanel } from './ui/raidPanel';
 import { PortPanel } from './ui/portPanel';
 import { MIDDAY } from './render/daylight';
-import { SETTINGS, SETTING_NAMES, type Setting } from './render/quality';
+import { SETTINGS, type Setting } from './render/quality';
 import { GraphicsTest } from './ui/graphicsTest';
 import { clearSave, downloadSave, pickSaveFile, readChoice, readSave, writeChoice, writeSave } from './ui/storage';
 
@@ -56,7 +59,7 @@ function openWorld(): { world: World; notice: string | null; fresh?: boolean } {
       return { world: createTradingGame(newSeed(), true), notice: 'Your saved game could not be read, so a new one was started.' };
     }
   }
-  return { world: createTradingGame(newSeed(), true), notice: Guide.finished ? 'Buy grain here, then sell it where the price is higher.' : null, fresh: true };
+  return { world: createTradingGame(newSeed(), true), notice: Guide.finished ? 'The best trip from here is on the top card.' : null, fresh: true };
 }
 /** Keep an unreadable save aside rather than writing over it. */
 function writeBroken(text: string): void {
@@ -68,7 +71,10 @@ function start(): void {
   let setting = SETTINGS.find((s) => s === readChoice('graphics')) ?? 'auto' as Setting;
   const view = new View(byId<HTMLCanvasElement>('scene'), world, setting);
   if (readChoice('day') === 'fixed') view.phase = MIDDAY;
-  const hud = new Hud();
+  const log = new MessageLog();
+  if (world.trade && !testing && !fresh) log.restore(readChoice('messages'), world.time);
+  let showFps = readChoice('fps') === 'on';
+  const hud = new Hud((message, go) => { log.see(message.id); if (go && message.at) goTo(message.at); });
   const sound = new Sound();
   const guide = world.trade && !testing ? new Guide(world) : null;
   if (Guide.going || (fresh && !Guide.finished)) guide?.start();
@@ -81,8 +87,13 @@ function start(): void {
   let paused = false;
   let saving = world.trade !== null && !testing;
   document.body.classList.toggle('practice', practice);
+  // Panels make room for the guide, however many lines it takes.
+  new ResizeObserver(() => {
+    document.documentElement.style.setProperty('--guide', `${byId('guide').offsetHeight}px`);
+    requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+  }).observe(byId('guide'));
 
-  const save = (): boolean => saving && writeSave(saveGame(world));
+  const save = (): boolean => { if (saving) writeChoice('messages', log.save()); return saving && writeSave(saveGame(world)); };
   const damagePanel = new DamagePanel(world);
   /** The next ship still afloat, going round the fleet. */
   const nextShip = (): Ship | null => {
@@ -96,20 +107,45 @@ function start(): void {
     sail: (ship) => sail(ship),
     changed: () => { save(); },
     // With the ship you are steering on its way, back to the view from the bridge.
-    sent: (ship, message) => { if (ship === controlled) { chart!.hide(); notify(message); } },
+    sent: (ship, message) => { if (ship === controlled) { closePanels(); notify(message); } },
     ordered: (ship) => { if (ship === controlled) controls.sync(controlled.throttleOrder, 0); },
+    closed: () => closePanels(),
+  }, view.portraits, log, (at) => goTo(at)) : null;
+  const portPanel = world.trade ? new PortPanel(world, {
+    changed: () => { save(); },
+    map: () => openChart(),
+    depart: (ship, portId) => {
+      const result = world.setCourse(ship.id, portId);
+      if (result.ok) { closePanels(); controls.sync(ship.throttleOrder, 0); save(); }
+      notify(result.message);
+    },
+    sold: () => { const next = nextShip(); if (next) sail(next); },
+    money: () => sound.coins(),
   }, view.portraits) : null;
-  const portPanel = world.trade ? new PortPanel(world, () => { save(); }, () => openChart(),
-    () => { const next = nextShip(); if (next) sail(next); }, () => sound.coins(), view.portraits) : null;
+  /** Says something where the player is looking. */
   const notify = (message: string): void => {
     if (portPanel?.open) portPanel.say(message); else if (chart?.open) chart.say(message); else hud.toast(message);
+  };
+  /** Something happened: it is said now and kept in the list. What is important stays on the screen until seen. */
+  const tell = (text: string, options: { important?: boolean; quiet?: boolean; at?: Place } = {}): void => {
+    const at = options.at ?? placeIn(text, world.ships.filter((s) => !s.foreign || world.contacts?.list.get(s.id)?.identified), world.land?.ports ?? []);
+    log.add(text, world.time, { important: options.important && world.trade !== null, quiet: options.quiet, at });
+    if (!options.important || portPanel?.open || chart?.open || !world.trade) notify(text);
+  };
+  const goTo = (at: Place): void => {
+    if (at.contracts) { openChart('contracts'); return; }
+    const ship = world.ships.find((s) => s.id === at.ship);
+    if (ship && !ship.foreign) { if (!ship.lost) sail(ship); } else if (ship) { closePanels(); chart?.showContact(controlled, ship.id); } else if (at.port !== undefined) { closePanels(); chart?.showPort(controlled, at.port); }
   };
   const arms = new ArmsPanel(world, (message) => notify(message));
   const raidPanel = world.trade ? new RaidPanel(world, {
     done: (result) => { notify(result.message); save(); },
     captured: () => { if (view.scoped) view.toggleScope(); },
   }) : null;
-  const openChart = (): void => { portPanel?.hide(); damagePanel.hide(); chart?.show(controlled); };
+  const shipsPanel = world.trade ? new ShipsPanel(world, (ship) => sail(ship), () => closePanels()) : null;
+  /** Only one panel is open at a time. */
+  const closePanels = (): void => { portPanel?.hide(); damagePanel.hide(); chart?.hide(); shipsPanel?.hide(); menu.hide(); };
+  const openChart = (section?: 'messages' | 'contracts'): void => { closePanels(); chart?.show(controlled, section); };
 
   /** Working a route or escorting by itself. */
   const onDuty = (ship: Ship): boolean => ship.duty !== null && !ship.duty.paused;
@@ -129,9 +165,7 @@ function start(): void {
     if (world.trade) world.focusId = ship.id;
     controls.sync(ship.throttleOrder, 0);
     view.yaw = 0;
-    portPanel?.hide();
-    chart?.hide();
-    damagePanel.hide();
+    closePanels();
     if (ship.dockedAt !== null && !onDuty(ship)) portPanel?.show(ship);
   };
 
@@ -155,18 +189,15 @@ function start(): void {
     trigger: (held) => world.setTrigger(controlled.id, held),
     scope: () => { if (controlled.spec.guns) view.toggleScope(); },
     switchShip: () => { const next = nextShip(); if (next) sail(next); },
-    nextSea: () => world.setSeaState((world.seaState + 1) % SEA_STATES.length),
   });
   controls.sync(controlled.throttleOrder, 0);
 
   const tap = (id: string, action: () => void): void => byId(id).addEventListener('click', action);
-  tap('chart', () => { if (chart?.open) chart.hide(); else openChart(); });
-  tap('damage', () => {
-    if (damagePanel.open) { damagePanel.hide(); return; }
-    chart?.hide();
-    portPanel?.hide();
-    damagePanel.show(controlled);
-  });
+  tap('chart', () => openChart());
+  tap('messages', () => openChart('messages'));
+  tap('name', () => { if (practice) { const next = nextShip(); if (next) sail(next); } else { closePanels(); shipsPanel?.show(controlled); } });
+  const openDamage = (): void => { closePanels(); damagePanel.show(controlled); };
+  tap('damage', openDamage);
   tap('shell', () => {
     const arm = world.weapons(controlled.id);
     if (arm) world.setShell(controlled.id, arm.shell === 'HE' ? 'AP' : 'HE');
@@ -175,60 +206,47 @@ function start(): void {
     const arm = world.weapons(controlled.id);
     if (arm) world.setAimHeight(controlled.id, arm.height === 'deck' ? 'waterline' : 'deck');
   });
-  tap('drill', () => {
-    byId('menu-panel').hidden = true;
-    world.drill(controlled.id);
-    damagePanel.show(controlled);
-  });
-  tap('attack', () => { byId('menu-panel').hidden = true; world.ordnance.drill(controlled.id); });
   tap('pause', () => { paused = !paused; });
   tap('resume', () => { world.fleet!.resume(controlled.id); portPanel?.hide(); save(); });
   tap('warp', () => { paused = false; warp = WARPS[(WARPS.indexOf(warp) + 1) % WARPS.length]!; });
   tap('port', () => {
     if (controlled.dockedAt === null && !world.dock(controlled.id)) return;
-    chart?.hide();
-    damagePanel.hide();
+    closePanels();
     portPanel?.show(controlled);
   });
-  tap('menu', () => { byId('menu-panel').hidden = !byId('menu-panel').hidden; });
-  const soundText = (): void => { byId('sound').textContent = `Sound: ${sound.on ? 'on' : 'off'}`; };
-  soundText();
-  tap('sound', () => { sound.toggle(); soundText(); });
-  const graphicsText = (): void => {
-    byId('graphics').textContent = `Graphics: ${SETTING_NAMES[setting]}`;
-    byId('day-mode').textContent = `Time of day: ${view.phase === null ? 'changing' : 'always day'}`;
-  };
-  graphicsText();
-  tap('graphics', () => {
-    setting = SETTINGS[(SETTINGS.indexOf(setting) + 1) % SETTINGS.length]!;
-    writeChoice('graphics', setting);
-    view.quality = setting;
-    graphicsText();
-  });
-  tap('day-mode', () => {
-    view.phase = view.phase === null ? MIDDAY : null;
-    writeChoice('day', view.phase === null ? 'changing' : 'fixed');
-    graphicsText();
-  });
-  tap('test', () => { save(); location.hash = '#test'; });
-  tap('weather-mode', () => { world.weather!.setChanging(!world.weather!.changing); save(); });
-  tap('show-guide', () => { byId('menu-panel').hidden = true; guide!.start(); });
-  tap('mode', () => { save(); location.hash = practice ? '' : '#practice'; });
-  tap('export', () => downloadSave(saveGame(world)));
-  tap('import', () => void pickSaveFile().then((text) => {
-    if (!text) return;
-    try { loadGame(text); } catch { notify('That file is not a saved game this version can read.'); return; }
-    if (!writeSave(text)) { notify('The save could not be stored on this iPad.'); return; }
-    saving = false;
-    location.reload();
-  }));
-  tap('new-game', () => {
-    if (!confirm('Start again? Your money and ships will be lost.')) return;
-    saving = false;
-    clearSave();
-    location.reload();
-  });
-  byId('mode').textContent = practice ? 'Back to trading' : 'Weapons practice';
+  const menu = new MenuPanel({
+    damage: openDamage,
+    guide: guide && (() => guide.start()),
+    practice: () => { save(); location.hash = practice ? '' : '#practice'; },
+    drills: practice ? [['Damage drill: hole the ship', () => { world.drill(controlled.id); openDamage(); }], ['Attack drill: missiles and a torpedo', () => world.ordnance.drill(controlled.id)]] : [],
+    graphics: { get: () => setting, set: (s) => { setting = s; writeChoice('graphics', s); view.quality = s; } },
+    frameRate: { get: () => showFps, set: (on) => { showFps = on; writeChoice('fps', on ? 'on' : 'off'); } },
+    test: () => { save(); location.hash = '#test'; },
+    sound: { get: () => sound.on, set: (on) => sound.switch(on) },
+    day: { get: () => view.phase === null, set: (changing) => { view.phase = changing ? null : MIDDAY; writeChoice('day', changing ? 'changing' : 'fixed'); } },
+    weather: world.weather && { get: () => world.weather!.changing, set: (changing) => { world.weather!.setChanging(changing); save(); } },
+    sea: practice ? { names: SEA_STATES.map((s) => s.name), get: () => world.seaState, set: (i) => world.setSeaState(i) } : null,
+    saved: world.trade && {
+      export: () => downloadSave(saveGame(world)),
+      import: () => void pickSaveFile().then((text) => {
+        if (!text) return;
+        menu.hide();
+        try { loadGame(text); } catch { notify('That file is not a saved game this version can read.'); return; }
+        if (!writeSave(text)) { notify('The save could not be stored on this iPad.'); return; }
+        saving = false;
+        writeChoice('messages', '[]');
+        location.reload();
+      }),
+      again: () => {
+        if (!confirm('Start again? Your money and ships will be lost.')) return;
+        saving = false;
+        clearSave();
+        writeChoice('messages', '[]');
+        location.reload();
+      },
+    },
+  }, practice);
+  tap('menu', () => { const { open } = menu; closePanels(); if (!open) menu.show(); });
 
   /** Practice never runs out of ships. */
   const replaceTarget = (lostId: number): void => {
@@ -245,7 +263,7 @@ function start(): void {
     // What happens to other people's ships is their business, unless it is news.
     const own = (id: number): boolean => world.ships.some((s) => s.id === id && !s.foreign);
     if (event.type === 'news') {
-      notify(event.message);
+      tell(event.message, { important: event.urgent, quiet: !event.urgent && !/\$|contract|offers/.test(event.message) });
       if (event.urgent) warp = 1;
       return;
     }
@@ -253,8 +271,8 @@ function start(): void {
       if (!own(event.shipId) || practice && event.shipId !== controlled.id) return;
       warp = 1;
       const what = event.kind === 'missile' ? 'Missile' : 'Torpedo';
-      notify(event.shipId !== controlled.id ? `${what} heading for ${world.ship(event.shipId).name}.`
-        : event.kind === 'missile' ? 'Missile coming! Tap Decoys when it is close.' : 'Torpedo coming! Turn away, go fast and tap Decoys.');
+      if (event.shipId !== controlled.id) tell(`${what} heading for ${world.ship(event.shipId).name}.`, { important: true, at: { ship: event.shipId } });
+      else tell(event.kind === 'missile' ? 'Missile coming! Tap Decoys when it is close.' : 'Torpedo coming! Turn away, go fast and tap Decoys.', { quiet: true });
       return;
     }
     if (event.type === 'explosion') {
@@ -262,7 +280,7 @@ function start(): void {
       if (!hit) return;
       const known = !hit.foreign || (world.contacts!.list.get(hit.id)?.identified ?? false);
       if (own(hit.id) || Math.hypot(hit.position.x - controlled.position.x, hit.position.z - controlled.position.z) < 10_000) {
-        notify(`${known ? hit.name : 'The target'} was hit by a ${event.kind}.`);
+        tell(`${known ? hit.name : 'The target'} was hit by a ${event.kind}.`, { important: own(hit.id) && hit !== controlled, quiet: true, at: known ? { ship: hit.id } : undefined });
       }
       return;
     }
@@ -270,7 +288,7 @@ function start(): void {
       if (!own(event.shipId)) return;
       warp = 1;
       const raider = world.ship(event.shipId);
-      notify(raider === controlled ? 'Alongside. Choose what to take.' : `${raider.name} is alongside its prey. Switch to it to choose what to take.`);
+      if (raider === controlled) notify('Alongside. Choose what to take.'); else tell(`${raider.name} is alongside its prey. Go to it to choose what to take.`, { important: true, at: { ship: raider.id } });
       return;
     }
     if ((event.type === 'docked' || event.type === 'aground' || event.type === 'lost') && !own(event.shipId)) return;
@@ -287,37 +305,36 @@ function start(): void {
       warp = 1;
       if (ship === controlled) {
         controls.sync(0, 0); // or the next touch of the rudder would repeat the old speed
-        chart?.hide();
-        damagePanel.hide();
+        closePanels();
         portPanel!.show(ship);
       }
-      notify(`${ship.name} docked at ${port.name}.`);
+      tell(`${ship.name} docked at ${port.name}.`, { quiet: ship === controlled, at: { ship: ship.id } });
       save();
     } else if (event.type === 'aground') {
-      notify(`${world.ship(event.shipId).name} is aground. Go astern to get off, or send a tug.`);
+      tell(`${world.ship(event.shipId).name} is aground. Go astern to get off, or send a tug.`, { important: event.shipId !== controlled.id, quiet: true, at: { ship: event.shipId } });
       warp = 1;
     } else if (event.type === 'collision') {
-      notify(`${world.ship(event.shipId).name} has collided with ${world.ship(event.otherId).name}.`);
+      const mine = own(event.shipId) ? event.shipId : event.otherId;
+      tell(`${world.ship(event.shipId).name} has collided with ${world.ship(event.otherId).name}.`, { important: mine !== controlled.id, quiet: true, at: { ship: mine } });
       warp = 1;
     } else if (event.type === 'lost') {
       warp = 1;
       const given = event.replacementId === null ? '' : ' The harbour master has lent you a coaster.';
-      notify(`${event.name} is going down.${given}`);
+      tell(`${event.name} is going down.${given}`, { important: true, at: { ship: event.replacementId ?? event.shipId } });
       if (event.shipId === controlled.id) {
         if (view.scoped) view.toggleScope();
         controls.sync(0, 0);
-        chart?.hide();
-        portPanel?.hide();
+        closePanels();
       }
       save();
     } else if (event.type === 'sunk') {
       if (practice) replaceTarget(event.shipId);
       if (event.shipId === controlled.id) { const next = nextShip() ?? (world.trade ? world.mine[0] : world.ships[0]); if (next) sail(next); }
     } else if (event.type === 'delivered') {
-      notify(`${world.ship(event.shipId).name} is ready at ${world.land!.ports[event.portId]!.name}.`);
+      tell(`${world.ship(event.shipId).name} is ready at ${world.land!.ports[event.portId]!.name}.`, { important: true, at: { ship: event.shipId } });
       save();
     } else if (event.type === 'advance') {
-      notify('You were nearly out of money, so the harbour master advanced you $20,000.');
+      tell('You were nearly out of money, so the harbour master advanced you $20,000.', { important: true });
     }
   };
 
@@ -361,14 +378,16 @@ function start(): void {
     marks.update(controlled, (x, y, z) => view.project(new Vector3(x, y, z)));
     shipLabels?.update(controlled, (x, y, z) => view.project(new Vector3(x, y, z)));
     const refreshed = hud.update(dt, {
-      world, ship: controlled, next: nextShip(), scoped: view.scoped, warp, paused,
+      world, ship: controlled, log, showFps, scoped: view.scoped, warp, paused,
       aimRange: at && Math.hypot(at.x - controlled.position.x, at.z - controlled.position.z),
     });
     if (refreshed) {
-      arms.refresh(controlled);
-      raidPanel?.refresh(controlled, chart!.open || portPanel!.open || damagePanel.open);
+      const covered = [chart, portPanel, damagePanel, shipsPanel, menu].some((p) => p?.open);
+      document.body.classList.toggle('covered', covered);
+      arms.refresh(controlled, hud.engaged);
+      raidPanel?.refresh(controlled, covered);
       if (guide && chart) chart.hint = guide.refresh(controlled, { port: portPanel!.open, map: chart.open, chosen: chart.chosen, warp, shop: chart.shopping });
-      damagePanel.refresh(); chart?.refresh(); portPanel?.refresh();
+      damagePanel.refresh(); chart?.refresh(); portPanel?.refresh(); shipsPanel?.refresh();
     }
     if (now - lastSave > SAVE_EVERY_MS) { lastSave = now; save(); }
   };
@@ -397,7 +416,7 @@ function watchForUpdates(): void {
     }).catch(() => { /* plays online only */ });
   });
 }
-byId('version').textContent = `Version of ${__BUILT__}`;
+applyTextSize();
 
 try {
   start();

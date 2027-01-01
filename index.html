@@ -17,33 +17,37 @@
     <canvas id="scene"></canvas>
     <div id="labels"></div>
     <div id="hud">
-      <div id="readout">
-        <div id="money"></div>
-        <div id="name"></div>
-        <div id="speed"></div>
-        <div id="heading"></div>
-        <div id="cargo"></div>
-        <div id="wanted" hidden></div>
-        <div id="weather"></div>
-        <div id="fps"></div>
+      <div id="left">
+        <div id="readout">
+          <div id="money"></div>
+          <button id="name" type="button"></button>
+          <div id="motion"></div>
+          <div id="cargo"></div>
+          <div id="going"></div>
+          <div id="wanted" hidden></div>
+          <div id="weather" hidden></div>
+          <div id="fps" hidden></div>
+        </div>
+        <section id="raid-panel" class="panel" hidden></section>
+      </div>
+      <div id="middle">
+        <div id="status"></div>
+        <button id="resume" class="trading" type="button" hidden></button>
+        <button id="port" class="trading" type="button" hidden></button>
       </div>
       <div id="bar">
-        <button id="update" type="button" hidden>Update ready</button>
-        <button id="switch" type="button"></button>
+        <button id="update" type="button" hidden>Update</button>
+        <button id="damage" type="button" hidden></button>
         <button id="pause" type="button"></button>
         <button id="warp" class="trading" type="button"></button>
-        <button id="damage" type="button">Damage</button>
-        <button id="chart" class="trading" type="button">Fleet map</button>
-        <button id="menu" type="button">Menu</button>
+        <button id="messages" class="trading" type="button"></button>
+        <button id="chart" class="trading" type="button"></button>
+        <button id="menu" type="button"></button>
       </div>
-      <div id="toast" role="status" hidden></div>
       <div id="throttle" class="slider" aria-label="Speed"></div>
       <div id="throttle-label"></div>
       <div id="rudder" class="slider" aria-label="Rudder"></div>
       <div id="rudder-label"><span>Port</span><span>Starboard</span></div>
-      <div id="status"></div>
-      <button id="port" class="trading" type="button" hidden></button>
-      <button id="resume" class="trading" type="button" hidden></button>
       <div id="gunnery">
         <button id="shell" type="button"></button>
         <button id="height" type="button"></button>
@@ -53,28 +57,17 @@
       <button id="fire" type="button">Fire</button>
       <div id="reticle" hidden></div>
     </div>
-    <section id="raid-panel" class="panel" hidden></section>
     <section id="chart-panel" class="panel" hidden></section>
     <section id="port-panel" class="panel" hidden></section>
+    <section id="ships-panel" class="panel" hidden></section>
     <section id="damage-panel" class="panel" hidden></section>
-    <section id="menu-panel" class="panel" hidden>
-      <button id="sound" type="button"></button>
-      <button id="graphics" type="button"></button>
-      <button id="day-mode" type="button"></button>
-      <button id="weather-mode" class="trading" type="button"></button>
-      <button id="show-guide" class="trading" type="button">Show the guide</button>
-      <button id="test" type="button">Graphics test</button>
-      <button id="sea" class="drill" type="button"></button>
-      <button id="mode" type="button"></button>
-      <button id="drill" class="drill" type="button">Damage drill</button>
-      <button id="attack" class="drill" type="button">Attack drill</button>
-      <button id="export" class="trading" type="button">Save to a file</button>
-      <button id="import" class="trading" type="button">Load from a file</button>
-      <button id="new-game" class="trading" type="button">Start again</button>
-      <div id="version"></div>
-    </section>
+    <section id="menu-panel" class="panel" hidden></section>
     <section id="test-panel" class="panel" role="status" hidden></section>
-    <section id="guide" class="panel" role="status" hidden></section>
+    <div id="notices">
+      <section id="guide" role="status" hidden></section>
+      <div id="alert" role="alert" hidden></div>
+      <div id="toast" role="status" hidden></div>
+    </div>
     <div id="error" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

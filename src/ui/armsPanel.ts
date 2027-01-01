@@ -18,6 +18,7 @@ export class ArmsPanel {
   private readonly depths: HTMLButtonElement[];
   private readonly depthBox: HTMLElement;
   private ship: Ship | null = null;
+  private engaged = false;
 
   constructor(private readonly world: World, private readonly say: (message: string) => void) {
     this.decoy = this.button(() => this.tell(this.world.ordnance.decoy(this.ship!.id)));
@@ -49,16 +50,18 @@ export class ArmsPanel {
     if (s.textContent !== small) s.textContent = small;
   }
 
-  refresh(ship: Ship): void {
+  /** `engaged`: there is something to aim at, or something coming. */
+  refresh(ship: Ship, engaged = this.engaged): void {
     this.ship = ship;
+    this.engaged = engaged;
     const { stores, spec } = ship;
-    byId('arms').hidden = !stores || ship.lost;
+    byId('arms').hidden = !stores || ship.lost || ship.dockedAt !== null;
     document.body.classList.toggle('gunless', !spec.guns);
     if (!stores) return;
     const aim = this.world.aim(ship.id);
     const target = aim?.kind === 'ship' ? this.world.ships.find((s) => s.id === aim.shipId) ?? null : null;
     for (const { kind, name, button } of [this.missile, this.torpedo]) {
-      button.hidden = !spec.stores![kind];
+      button.hidden = !spec.stores![kind] || !engaged;
       if (button.hidden) continue;
       const problem = target?.foreign?.surrendered ? 'It has surrendered' : this.world.ordnance.problem(ship, kind, target);
       button.classList.toggle('ready', !problem);
@@ -67,6 +70,7 @@ export class ArmsPanel {
       this.label(button, `${byAir ? 'Air torpedo' : name}  ${stores[kind]}`, problem ?? 'Ready');
     }
     const threats = this.world.ordnance.threats(ship);
+    this.decoy.hidden = !engaged;
     this.decoy.classList.toggle('alarm', threats.length > 0);
     this.label(this.decoy, 'Decoys', spec.stores!.chaff && !spec.stores!.noisemakers ? `Foil ${stores.chaff}` : spec.stores!.chaff ? `Foil ${stores.chaff}, noise ${stores.noisemakers}` : `Noise ${stores.noisemakers}`);
     this.search.hidden = !spec.helicopters;
@@ -81,6 +85,18 @@ export class ArmsPanel {
     this.depthBox.hidden = !spec.submarine;
     DEPTHS.forEach(([depth], i) => this.depths[i]!.classList.toggle('on', ship.depthOrder === depth));
   }
+}
+
+/** How near somebody else's ship must be before weapons are offered. */
+const NEAR = 10_000;
+/** Whether the weapons of a ship are of any use at the moment. */
+export function engaged(world: World, ship: Ship): boolean {
+  if (ship.dockedAt !== null || ship.lost) return false;
+  const near = (p: { x: number; z: number }): boolean => Math.hypot(p.x - ship.position.x, p.z - ship.position.z) < NEAR;
+  const aim = world.aim(ship.id);
+  // An aim point left far behind no longer counts.
+  if (!world.contacts || aim && (aim.kind === 'ship' || near(aim)) || ship.duty?.kind === 'raid' || world.ordnance.threats(ship).length) return true;
+  return [...world.contacts.list.values()].some((c) => near(c) && world.time - c.seenAt < 60 && !world.land?.harbourAt(c.x, c.z));
 }
 
 /** The nearest weapon coming for a ship, in words. */

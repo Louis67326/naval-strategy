@@ -3,8 +3,8 @@ import { DEALS, QUARRELS, TERMS, YOU, motionText, relationWord, type Dispute } f
 import { GOODS } from '../sim/market';
 import { moneyText } from '../sim/trade';
 import type { World } from '../sim/world';
-import { make } from './dom';
-import { fact, type Desk } from './companyCards';
+import type { Desk } from './desk';
+import { choose, fact, make } from './dom';
 
 const minutes = (seconds: number): string => `${Math.max(1, Math.ceil(seconds / 60))} min`;
 const left = (seconds: number): string => (seconds < 5400 ? minutes(seconds) : `${(seconds / 3600).toFixed(1)} h`);
@@ -14,9 +14,10 @@ const row = (label: string, text: string): HTMLElement => make('p', {}, make('sm
 const toneOf = (r: number): string => (r >= 20 ? 'good' : r <= -20 ? 'bad' : '');
 const GIFTS = [10_000, 100_000, 1_000_000];
 
-/** The parts of the Companies tab about politics. */
+/** Relations between companies, the council, contracts and news. */
 export class PoliticsCards {
-  constructor(private readonly world: World, private readonly desk: Desk) {}
+  constructor(private readonly desk: Desk) {}
+  private get world(): World { return this.desk.world; }
 
   relationText(c: Company): string {
     return this.world.companies!.controls(c) ? 'You are in charge' : `${relationWord(this.world.politics!.relation(YOU, c.name))} towards you`;
@@ -39,7 +40,7 @@ export class PoliticsCards {
           make('small', { class: w.change > 0 ? 'good' : 'bad', text: `${w.change > 0 ? '+' : '−'}${Math.abs(w.change) < 1 ? 1 : Math.round(Math.abs(w.change))}` }), make('b', { text: w.text })))));
       }
       for (const d of politics.disputes.filter((x) => x.by === name && x.against === YOU)) {
-        out.push(make('div', { class: 'stop' }, make('b', { text: QUARRELS[d.kind].name }),
+        out.push(make('div', { class: 'card' }, make('b', { text: QUARRELS[d.kind].name }),
           make('small', { text: `Your business ${QUARRELS[d.kind].text}. For another ${left(d.until - world.time)}` }),
           make('button', { class: 'primary', text: `Settle it for ${moneyText(politics.settlePrice(d))}`, disabled: politics.settlePrice(d) > money, on: () => desk.act(politics.settle(d.id)) })));
       }
@@ -65,7 +66,7 @@ export class PoliticsCards {
       for (const d of politics.disputes.filter((x) => [x.by, x.against].includes(name) && [x.by, x.against].includes(o.name))) out.push(this.dispute(d));
       if (mine && !world.companies!.controls(o)) {
         const orders = politics.orders(name, o.name);
-        if (orders.length) out.push(desk.choose(`Your orders about ${o.name}`, ['Choose', ...orders.map((x) => x.text)], 0, (i) => { if (i) desk.act(politics.order(name, o.name, i - 1)); }));
+        if (orders.length) out.push(choose(`Your orders about ${o.name}`, ['Choose', ...orders.map((x) => x.text)], 0, (i) => { if (i) desk.act(politics.order(name, o.name, i - 1)); }));
       }
     }
     return out;
@@ -73,7 +74,7 @@ export class PoliticsCards {
 
   private dispute(d: Dispute): HTMLElement {
     const politics = this.world.politics!;
-    const box = make('div', { class: 'stop' }, make('b', { text: `${QUARRELS[d.kind].name}: ${d.against} ${QUARRELS[d.kind].text}` }),
+    const box = make('div', { class: 'card' }, make('b', { text: `${QUARRELS[d.kind].name}: ${d.against} ${QUARRELS[d.kind].text}` }),
       make('small', { text: `Begun by ${d.by}. For another ${left(d.until - this.world.time)}` }));
     if (d.backed) box.append(make('b', { text: `You are on the side of ${d.backed}.` }));
     else box.append(make('div', { class: 'pair' }, ...[d.by, d.against].map((side) => make('button', { text: `Back ${side}`, on: () => this.desk.act(politics.back(d.id, side)) }))));
@@ -90,7 +91,7 @@ export class PoliticsCards {
     if (s.motion) {
       const { yes, no } = politics.count();
       const all = politics.wealth + companies.list.reduce((a, c) => a + companies.value(c), 0);
-      out.push(make('div', { class: 'stop' }, make('small', { text: s.by === YOU ? 'You propose' : s.by ? `${s.by} proposes` : 'Proposed' }), make('b', { text: motionText(s.motion) }),
+      out.push(make('div', { class: 'card' }, make('small', { text: s.by === YOU ? 'You propose' : s.by ? `${s.by} proposes` : 'Proposed' }), make('b', { text: motionText(s.motion) }),
         make('div', { class: 'pair' }, ...([['Vote yes', true], ['Vote no', false]] as const).map(([text, v]) => make('button', { class: s.mine === v ? 'on' : '', text, on: () => desk.act(politics.vote(v)) })))));
       out.push(fact('For', percent(yes / all), yes > no ? 'good' : ''), fact('Against', percent(no / all), yes > no ? '' : 'bad'),
         fact('Your share of the votes', percent(politics.wealth / all)));
@@ -111,7 +112,7 @@ export class PoliticsCards {
     } else {
       const motions = politics.motions();
       out.push(make('p', { text: 'Nothing has been proposed yet. You can go first.' }),
-        desk.choose('Propose', ['Choose', ...motions.map(motionText)], 0, (i) => { if (i) desk.act(politics.propose(motions[i - 1]!)); }));
+        choose('Propose', ['Choose', ...motions.map(motionText)], 0, (i) => { if (i) desk.act(politics.propose(motions[i - 1]!)); }));
     }
     out.push(make('h3', { text: 'The rules now' }),
       fact('Duty on company cargo', percent(laws.duty)), fact('Navy', ['Small', 'Usual size', 'Large'][laws.navy]!),
@@ -130,7 +131,7 @@ export class PoliticsCards {
       if (!list.length) return;
       out.push(make('h3', { text: title }));
       for (const c of list) {
-        const box = make('div', { class: 'stop' }, make('small', { text: c.company }), make('b', { text: politics.contractText(c) }));
+        const box = make('div', { class: 'card' }, make('small', { text: c.company }), make('b', { text: politics.contractText(c) }));
         if (c.kind === 'delivery') {
           const { ports } = world.land!;
           const from = ports.filter((p) => p.id !== c.portId && p.makes.includes(GOODS[c.good]!.id)).map((p) => p.name);

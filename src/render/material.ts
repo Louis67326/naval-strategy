@@ -125,20 +125,10 @@ export const modelMaterial = (wear: Wear = newWear()): MeshStandardMaterial => o
       attribute float kind;
       varying float vKind;
       varying vec3 vSpot, vFace, vAxisX, vAxisY;
-      uniform vec4 uScars[${MAX_SCARS}];
-      uniform int uScarCount;
       uniform float uSoot[${MAX_SECTIONS}];
       uniform vec2 uSections;
       uniform vec3 uBreak;`,
     shape: /* glsl */ `
-      // Plates are pushed in round every hole.
-      for (int i = 0; i < ${MAX_SCARS}; i++) {
-        if (i >= uScarCount) break;
-        float r = abs(uScars[i].w);
-        float push = 1.0 - smoothstep(0.4, 3.0, length(position - uScars[i].xyz) / r);
-        transformed.z -= sign(uScars[i].z) * push * r * 0.42;
-        transformed.y += push * r * 0.18 * sin(position.x * 2.3 + position.y * 3.1);
-      }
       // Masts lean over where the ship has been gutted.
       if (position.y > uBreak.z) {
         int at = int(clamp(floor((position.x - uSections.x) / uSections.y), 0.0, ${(MAX_SECTIONS - 1).toFixed(1)}));
@@ -176,6 +166,35 @@ export const modelMaterial = (wear: Wear = newWear()): MeshStandardMaterial => o
       }
       float litPane = 0.0, partRough = 0.55, partMetal = 0.0;
       vec2 partSlope = vec2(0.0);
+      /** Fire seen through holes. */
+      vec3 within = vec3(0.0);
+      /** What lies behind a hole in the plates: frames, decks and darkness. p is the place on the plate and way the line of sight, with z going in. */
+      vec3 inside(vec2 p, vec3 way, float fire) {
+        float deep = 3.2;
+        float t = deep / max(way.z, 0.05);
+        float back = 1.0;
+        // Decks above and below
+        float deck = way.y > 0.0 ? ceil(p.y / 2.6) * 2.6 : floor(p.y / 2.6) * 2.6;
+        float toDeck = abs(way.y) > 1e-3 ? (deck - p.y) / way.y : 1e5;
+        if (toDeck < t) { t = toDeck; back = 0.0; }
+        // Upright frames just behind the plates
+        vec3 at = vec3(p, 0.0) + way * t;
+        vec2 frameAt = p + way.xy * (0.35 / max(way.z, 0.05));
+        float rib = 1.0 - smoothstep(0.07, 0.1, abs(fract(frameAt.x / 1.4) - 0.5) * 1.4);
+        vec4 grime = texture2D(uGround, at.xy / 2.7 + at.z * 0.3);
+        float seamed = back * (1.0 - smoothstep(0.03, 0.06, abs(fract(at.x / 1.8) - 0.5) * 1.8));
+        vec3 steel = vec3(0.060, 0.052, 0.046) * (0.35 + 1.1 * grime.b) * mix(1.0, 0.45, seamed);
+        float dim = exp(-at.z * 0.55);
+        // Fire lights the far wall from below, and flickers.
+        float low = fract(at.y / 2.6);
+        float lick = texture2D(uGround, vec2(at.x / 6.0, at.y / 9.0 - uClock * 0.11)).b * texture2D(uGround, vec2(at.x / 3.3 + 0.4, at.y / 5.0 - uClock * 0.19)).b;
+        float flicker = 0.8 + 0.2 * sin(uClock * 9.0 + p.x) * sin(uClock * 5.3);
+        float patchy = smoothstep(0.38, 0.72, texture2D(uGround, at.xz / 17.0 + 0.2).b);
+        within = fire * flicker * (vec3(0.16, 0.034, 0.004) * (0.12 + patchy) * (1.0 - 0.85 * low) * (0.3 + grime.b)
+          + back * vec3(1.9, 0.55, 0.08) * (0.25 + 0.75 * patchy) * smoothstep(0.24 + 0.34 * low, 0.5 + 0.34 * low, lick));
+        within *= 1.0 - 0.85 * rib;
+        return mix(steel * dim, vec3(0.045, 0.038, 0.033) * (0.5 + grime.b), rib);
+      }
       bool isKind(float k) { return abs(vKind - k) < 0.5; }
       /** Thin line every whole number, fading out before it would flicker. */
       float seam(float v, float width) {
@@ -305,17 +324,36 @@ export const modelMaterial = (wear: Wear = newWear()): MeshStandardMaterial => o
         if (i >= uScarCount) break;
         vec3 off = vSpot - uScars[i].xyz;
         float r = abs(uScars[i].w);
-        float d = length(off) / r + (fine.b - 0.5) * 0.7;
-        soot = max(soot, smoothstep(4.2, 1.0, d + (broad.b - 0.5) * 2.0));
-        if (uScars[i].w > 0.0) {
-          hole = max(hole, smoothstep(1.06, 0.98, d));
-          float rim = smoothstep(1.35, 1.2, d) * smoothstep(1.0, 1.08, d);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.40, 0.38), rim);
-          partMetal = max(partMetal, rim * 0.8);
-          partSlope += rim * vec2(fine.r - 0.5, fine.g - 0.5) * 2.0;
-        }
+        float d = length(off) / r;
+        soot = max(soot, 0.92 * smoothstep(3.6, 0.9, d + (broad.b - 0.5) * 1.6 + (fine.b - 0.5) * 0.5));
+        // Holes in the hull do not reach the rails and cargo above it.
+        if (uScars[i].w < 0.0 || d > 2.6 || (uScars[i].y < uSignAt.y && !isKind(4.0) && !isKind(9.0))) continue;
+        // Torn along an uneven line, with notches where the plate has split
+        vec2 turned = across ? off.zy : lying ? off.xz : off.xy;
+        float angle = atan(turned.y, turned.x);
+        vec2 turnAt = vec2(angle / 6.28318, fract((uScars[i].x + uScars[i].y * 3.0) * 0.137));
+        float edge = 0.92 + 0.07 * sin(angle * 2.0 + uScars[i].x) + 0.05 * sin(angle * 3.0 + uScars[i].x * 2.0)
+          + 0.55 * (textureLod(uGround, turnAt, 3.0).b - 0.5) + 0.3 * (textureLod(uGround, turnAt * vec2(2.0, 1.0), 1.0).a - 0.35) + (fine.b - 0.5) * 0.15;
+        float line = d - edge;
+        float blur = fwidth(d) + 0.01;
+        hole = max(hole, 1.0 - smoothstep(-blur, blur, line));
+        // Bare metal along the tear, and the plate dished in around it
+        float rim = (1.0 - smoothstep(0.0, 0.09, line)) * step(0.0, line);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.28, 0.26), rim * 0.8);
+        soot *= 1.0 - 0.5 * rim;
+        partMetal = max(partMetal, rim * 0.7);
+        partSlope -= normalize(turned + 1e-4) * 0.75 * smoothstep(1.3, 0.0, line) * step(0.0, line) * (0.6 + 0.8 * broad.b);
       }
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.014, 0.013, 0.012), max(soot * 0.9, hole));
+      vec3 hollow = vec3(0.014, 0.013, 0.012);
+      if (hole > 0.0) {
+        vec3 eye = normalize(vViewPosition);
+        vec3 sx = normalize(vAxisX), sy = normalize(vAxisY);
+        vec3 look = -vec3(dot(eye, sx), dot(eye, sy), dot(eye, cross(sx, sy)));
+        hollow = across ? inside(vSpot.zy, vec3(look.z, look.y, abs(look.x)), uFire)
+          : lying ? inside(vSpot.xz, vec3(look.x, look.z, abs(look.y)), uFire)
+          : inside(vSpot.xy, vec3(look.x, look.y, abs(look.z)), uFire);
+      }
+      diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.014, 0.013, 0.012), soot * 0.9), hollow, hole);
       partRough = mix(partRough, 0.97, max(soot, hole));
       partMetal *= 1.0 - max(soot * 0.8, hole);
       litPane *= 1.0 - soot;
@@ -346,6 +384,6 @@ export const modelMaterial = (wear: Wear = newWear()): MeshStandardMaterial => o
       vec3 share = base + (max(vec3(smoothness), base) - base) * pow(1.0 - clamp(dot(toEye, worldNormal), 0.0, 1.0), 5.0);
       totalEmissiveRadiance += around * share * mix(0.25, 1.0, smoothness) * (1.0 - 0.95 * max(soot, hole));
       totalEmissiveRadiance += vec3(1.0, 0.68, 0.34) * litPane * uNight * (isKind(3.0) ? 0.28 : 0.75);
-      totalEmissiveRadiance += vec3(1.3, 0.34, 0.05) * hole * min(1.0, uFire) * (0.55 + 0.45 * sin(uClock * 11.0 + vSpot.x) * sin(uClock * 7.3 + vSpot.y)) * (0.1 + 2.2 * pow(texture2D(uGround, flatAt / 3.1 + vec2(0.0, -uClock * 0.25)).a, 2.0));
+      totalEmissiveRadiance += within * hole;
       if (isKind(2.0)) totalEmissiveRadiance += diffuseColor.rgb * (0.1 + 11.0 * uNight);`,
   });

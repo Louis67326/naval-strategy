@@ -34,8 +34,8 @@ export class Sound {
     });
   }
 
-  toggle(): void {
-    this.on = !this.on;
+  switch(on: boolean): void {
+    this.on = on;
     try { localStorage.setItem(KEY, this.on ? 'on' : 'off'); } catch { /* not remembered */ }
     if (this.on) this.wake(); else void this.context?.suspend().catch(() => {});
   }

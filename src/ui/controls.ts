@@ -41,10 +41,11 @@ export interface ControlHandlers {
   trigger(held: boolean): void;
   scope(): void;
   switchShip(): void;
-  nextSea(): void;
 }
 
 const ASTERN = 0.4;
+/** Words typed into a search box are not orders. */
+const typing = (e: Event): boolean => e.target instanceof HTMLInputElement && e.target.type !== 'range';
 
 /** Touch, mouse and keyboard. Turns gestures into calls on the handlers. */
 export class Controls {
@@ -70,13 +71,11 @@ export class Controls {
       fire.addEventListener(type, () => on.trigger(false));
     }
     byId('scope').addEventListener('click', () => on.scope());
-    byId('switch').addEventListener('click', () => on.switchShip());
-    byId('sea').addEventListener('click', () => on.nextSea());
     this.bindKeys();
 
     // Safari: no page zoom, text selection or long-press menu during play.
     for (const type of ['gesturestart', 'gesturechange', 'contextmenu', 'dblclick', 'selectstart']) {
-      document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+      document.addEventListener(type, (e) => { if (!typing(e)) e.preventDefault(); }, { passive: false });
     }
     document.addEventListener('touchmove', (e) => {
       if (!(e.target as Element).closest?.('.panel')) e.preventDefault(); // panels scroll
@@ -132,7 +131,7 @@ export class Controls {
 
   private bindKeys(): void {
     window.addEventListener('keydown', (e) => {
-      if (e.repeat) return;
+      if (e.repeat || typing(e)) return;
       if (e.code === 'Space') { e.preventDefault(); this.on.trigger(true); }
       if (e.code === 'KeyF') this.on.scope();
       if (e.code === 'KeyC') this.on.switchShip();
@@ -140,6 +139,7 @@ export class Controls {
     });
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
+      if (typing(e)) return;
       if (e.code === 'Space') this.on.trigger(false);
       if (e.code === 'KeyA' || e.code === 'KeyD') this.setHelm(this.throttle, 0);
     });

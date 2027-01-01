@@ -1,18 +1,12 @@
 import { TYPES_FOR_COMPANIES, CONTROL_AT, DISCOUNT_AT, MANNERS, POLICIES, SHARES, VOTE_AT, type Books, type Company, type Entry, type Policy } from '../sim/companies';
+import { YOU } from '../sim/politics';
 import { PLANTS, PLANT_KINDS } from '../sim/estate';
 import { shipClass } from '../sim/catalog';
-import { moneyText, type Result } from '../sim/trade';
+import { moneyText } from '../sim/trade';
 import type { World } from '../sim/world';
-import { make } from './dom';
-import { PoliticsCards } from './politicsCards';
-
-export interface Desk {
-  /** Carry out an order, say how it went and show the result. */
-  act(result: Result): void;
-  /** Show the cards again after a choice that changes nothing in the world. */
-  redraw(): void;
-  choose(label: string, options: string[], selected: number, on: (index: number) => void): HTMLElement;
-}
+import type { Desk, View } from './desk';
+import { choose, fact, make, matches } from './dom';
+import type { PoliticsCards } from './politicsCards';
 
 const ENTRIES: readonly [Entry, string][] = [
   ['cargo', 'Cargo, sold less bought'], ['property', 'Factories and harbours'], ['dues', 'Harbour dues'], ['dividendsIn', 'Dividends received'],
@@ -23,9 +17,6 @@ const POLICY: Record<Policy, string> = { ships: 'More and larger ships', propert
 const PARCELS = [10, 50, 250];
 const signed = (n: number): string => `${n < 0 ? '−' : '+'}${moneyText(Math.abs(n))}`;
 const owes = (n: number): string => (n < 0 ? `−${moneyText(-n)}` : moneyText(n));
-export const fact = (label: string, value: string, tone = ''): HTMLElement =>
-  make('p', { class: 'fact' }, make('small', { text: label }), make('b', { class: `live${tone ? ` ${tone}` : ''}`, text: value }));
-
 /** The price of a share over the last six hours. Press it to read a price. */
 function priceChart(history: readonly number[]): HTMLElement {
   const W = 320, H = 84;
@@ -64,31 +55,29 @@ function priceChart(history: readonly number[]): HTMLElement {
   return box;
 }
 
-type Page = 'companies' | 'council' | 'contracts' | 'news';
-const PAGES: readonly [Page, string][] = [['companies', 'Shares'], ['council', 'Council'], ['contracts', 'Contracts'], ['news', 'News']];
-
-/** The Companies tab of the fleet map. */
-export class CompanyCards {
+/** The other companies: their shares, and everything about one of them. */
+export class CompanyCards implements View {
   /** The company being looked at, or null for the list. */
-  private open: string | null = null;
+  private company: string | null = null;
   private accounts = false;
-  private page: Page = 'companies';
-  private readonly politics: PoliticsCards;
+  readonly sorts = ['By size', 'Friendliest first', 'Rising fastest first', 'Your shares first', 'By name'];
 
-  constructor(private readonly world: World, private readonly desk: Desk) { this.politics = new PoliticsCards(world, desk); }
+  constructor(private readonly desk: Desk, private readonly politics: PoliticsCards) {}
+  private get world(): World { return this.desk.world; }
 
-  cards(): HTMLElement[] {
-    const companies = this.world.companies!;
-    const c = this.open === null ? undefined : companies.find(this.open);
-    if (!c) this.open = null;
-    if (c) return this.company(c);
-    const pages = make('div', { class: 'tabs' }, ...PAGES.map(([id, text]) => make('button', { class: this.page === id ? 'on' : '', text, on: () => { this.page = id; this.desk.redraw(); } })));
-    return [pages, ...(this.page === 'companies' ? this.list() : this.politics[this.page]())];
+  title(): string { return this.company ?? 'Companies'; }
+  deep(): boolean { return this.company !== null; }
+  back(): void { this.company = null; this.accounts = false; }
+
+  cards(query: string, sort: number): HTMLElement[] {
+    const c = this.company === null ? undefined : this.world.companies!.find(this.company);
+    if (!c) this.company = null;
+    return c ? this.about(c) : this.list(query, sort);
   }
 
-  private go(name: string | null): void { this.open = name; this.accounts = false; this.desk.redraw(); }
+  private go(name: string): void { this.company = name; this.accounts = false; this.desk.say(''); this.desk.visit('companies'); }
 
-  private list(): HTMLElement[] {
+  private list(query: string, sort: number): HTMLElement[] {
     const companies = this.world.companies!;
     const { money } = this.world.trade!;
     const held = companies.list.reduce((a, c) => a + (c.mine ? companies.worthOf(c, c.mine) : 0), 0);
@@ -97,14 +86,16 @@ export class CompanyCards {
     if (companies.lots.length) {
       out.push(make('h3', { text: 'For sale' }));
       for (const l of companies.lots) {
-        out.push(make('div', { class: 'stop' }, make('b', { text: l.name }), make('small', { text: `For another ${Math.max(1, Math.ceil((l.until - this.world.time) / 60))} min` }),
+        out.push(make('div', { class: 'card' }, make('b', { text: l.name }), make('small', { text: `For another ${Math.max(1, Math.ceil((l.until - this.world.time) / 60))} min` }),
           make('button', { class: 'primary', text: `Buy for ${moneyText(l.price)}`, disabled: l.price > money, on: () => this.desk.act(companies.bid(l.id)) })));
       }
       out.push(make('h3', { text: 'Companies' }));
     }
-    for (const c of companies.list) {
-      const then = c.history.at(-13) ?? c.history[0] ?? companies.price(c);
-      const change = (companies.price(c) / then - 1) * 100;
+    const changeOf = (c: Company): number => (companies.price(c) / (c.history.at(-13) ?? c.history[0] ?? companies.price(c)) - 1) * 100;
+    const friends = (c: Company): number => this.world.politics!.relation(YOU, c.name);
+    const by: ((a: Company, b: Company) => number)[] = [(a, b) => companies.value(b) - companies.value(a), (a, b) => friends(b) - friends(a), (a, b) => changeOf(b) - changeOf(a), (a, b) => b.mine - a.mine, (a, b) => a.name.localeCompare(b.name)];
+    for (const c of companies.list.filter((x) => matches(query, x.name, ...companies.ships(x).map((s) => s.name))).sort(by[sort])) {
+      const change = changeOf(c);
       const moved = Math.abs(change) < 0.5 ? 'steady' : `${change > 0 ? 'up' : 'down'} ${Math.abs(change).toFixed(0)}% in an hour`;
       out.push(make('button', { class: 'item', on: () => this.go(c.name) }, make('b', { text: c.name }),
         make('small', { class: change > 0.5 ? 'good' : change < -0.5 ? 'bad' : '', text: `${moneyText(companies.price(c))} a share, ${moved}` }),
@@ -115,15 +106,14 @@ export class CompanyCards {
     return out;
   }
 
-  private company(c: Company): HTMLElement[] {
+  private about(c: Company): HTMLElement[] {
     const { world, desk } = this;
     const companies = world.companies!;
     const { money } = world.trade!;
     const name = c.name;
     const part = (n: number): string => `${+((n / SHARES) * 100).toFixed(1)}%`;
     const out: HTMLElement[] = [
-      make('button', { text: 'All companies', on: () => this.go(null) }),
-      make('h3', { text: name }), make('p', { text: MANNERS[c.character].text }),
+      make('p', { text: MANNERS[c.character].text }),
       fact('Price of a share', moneyText(companies.price(c))),
     ];
     if (c.history.length > 1) out.push(priceChart(c.history));
@@ -150,7 +140,7 @@ export class CompanyCards {
       } }));
     }
     if (c.mine >= VOTE_AT) {
-      out.push(desk.choose(companies.controls(c) ? 'Spend its profit on' : 'Your vote: spend its profit on',
+      out.push(choose(companies.controls(c) ? 'Spend its profit on' : 'Your vote: spend its profit on',
         ['No preference', ...POLICIES.map((p) => POLICY[p])], c.wish ? POLICIES.indexOf(c.wish) + 1 : 0, (i) => desk.act(companies.vote(name, POLICIES[i - 1] ?? null))));
     }
     if (companies.controls(c)) out.push(...this.orders(c));
@@ -193,18 +183,18 @@ export class CompanyCards {
     if (!routes.length) out.push(make('p', { text: 'Its ships find their own work. Make a route under Routes, and you can put them on it.' }));
     for (const s of companies.merchants(c)) {
       const now = routes.findIndex((r) => r.id === s.foreign!.route?.id) + 1;
-      const box = make('div', { class: 'stop' }, make('b', { text: s.name }));
-      if (routes.length) box.append(desk.choose('Route', ['Finds its own work', ...routes.map((r) => r.name)], now, (i) => desk.act(companies.routeFor(c.name, s.id, routes[i - 1]?.id ?? null))));
+      const box = make('div', { class: 'card' }, make('b', { text: s.name }));
+      if (routes.length) box.append(choose('Route', ['Finds its own work', ...routes.map((r) => r.name)], now, (i) => desk.act(companies.routeFor(c.name, s.id, routes[i - 1]?.id ?? null))));
       box.append(make('button', { text: s.foreign!.leaving ? 'Keep it after all' : 'Sell it at the next port', on: () => desk.act(companies.sellFor(c.name, s.id)) }));
       out.push(box);
     }
     const types = TYPES_FOR_COMPANIES.map(shipClass);
-    out.push(desk.choose('Order a ship with its money', ['Choose', ...types.map((t) => `${t.spec.name}, ${moneyText(t.price)}`)], 0, (i) => {
+    out.push(choose('Order a ship with its money', ['Choose', ...types.map((t) => `${t.spec.name}, ${moneyText(t.price)}`)], 0, (i) => {
       if (i) desk.act(companies.orderFor(c.name, types[i - 1]!.id));
     }));
     const ports = land!.ports.filter((p) => estate!.freePlots(p) > 0);
     const sites = ports.flatMap((p) => PLANT_KINDS.filter((k) => k !== 'shipyard' || !p.shipyard).map((kind) => ({ p, kind })));
-    out.push(desk.choose('Build with its money', ['Choose', ...sites.map(({ p, kind }) => `${PLANTS[kind].name} at ${p.name}, ${moneyText(PLANTS[kind].price)}`)], 0, (i) => {
+    out.push(choose('Build with its money', ['Choose', ...sites.map(({ p, kind }) => `${PLANTS[kind].name} at ${p.name}, ${moneyText(PLANTS[kind].price)}`)], 0, (i) => {
       const site = sites[i - 1];
       if (site) desk.act(companies.buildFor(c.name, site.p.id, site.kind));
     }));
