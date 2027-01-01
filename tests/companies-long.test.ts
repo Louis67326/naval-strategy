@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { bulkIn } from '../src/sim/catalog';
+import { SHIP_CLASSES, bulkIn } from '../src/sim/catalog';
 import { GOODS, goodIndex } from '../src/sim/market';
 import { createTradingGame } from '../src/sim/world';
 
@@ -32,10 +32,10 @@ it('keeps the companies in business for twenty hours, and harms nobody', () => {
   // Every harbour is open, and can fill a ship.
   expect(traded.size).toBeGreaterThan(4);
   for (const port of world.land!.ports) {
-    world.berthNew(mine.spec, port.id);
-    const ship = world.ships.at(-1)!;
+    // A kind of ship that takes something made here; oil and gas need their own.
+    const type = SHIP_CLASSES.find((c) => c.group === 'cargo' && c.spec.length <= port.maxLength && port.makes.some((g) => !c.refuses.includes(g)))!;
+    const ship = world.berthNew(type.spec, port.id);
     trade!.money = 1e8;
-    const type = world.classOf(ship);
     const good = port.makes.map(goodIndex).find((g) => !type.refuses.includes(GOODS[g]!.id))!;
     expect(trade!.maxBuy(ship.id, type, port.id, good), port.name).toBeGreaterThanOrEqual(Math.floor(type.capacity / bulkIn(type, good)) - 1);
   }

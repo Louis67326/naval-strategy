@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SHIP_CLASSES } from '../src/sim/catalog';
 import { BERTHS, PIERS, PIER_END, PIER_HALF, berthSpot, fromSea, onBreakwater, toSea } from '../src/sim/harbour';
-import { createTradingGame } from '../src/sim/world';
+import { createTradingGame, loadGame, saveGame, type World } from '../src/sim/world';
 
 const world = createTradingGame(3);
 const { ports } = world.land!;
@@ -46,4 +46,25 @@ describe('harbours', () => {
       expect(Math.abs(p.along - berth.along)).toBeLessThan(2);
     }
   });
+});
+
+it('starts with the first ship at its berth, and brings ships of older saves to one', () => {
+  const check = (world: World): void => {
+    for (const s of world.ships) {
+      if (s.dockedAt === null) continue;
+      const at = fromSea(world.land!.ports[s.dockedAt]!, s.position.x, s.position.z);
+      const spot = berthSpot(s.berth!, s.spec.beam);
+      expect(Math.hypot(at.out - spot.out, at.along - spot.along)).toBeLessThan(0.5);
+    }
+  };
+  const world = createTradingGame();
+  check(world);
+  world.berthNew(SHIP_CLASSES[1]!.spec, 7);
+  const old = JSON.parse(saveGame(world));
+  old.version = 10;
+  const centre = world.land!.ports[7]!.centre;
+  for (const s of old.ships) { s.berth = 0; s.position.x = centre.x; s.position.z = centre.z; }
+  const loaded = loadGame(JSON.stringify(old));
+  check(loaded);
+  expect(new Set(loaded.ships.map((s) => s.berth)).size).toBe(2);
 });

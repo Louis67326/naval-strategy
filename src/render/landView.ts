@@ -21,7 +21,7 @@ const LAMPLIGHT = new Color(1, 0.66, 0.34);
 /** A town is drawn in every detail within this distance of its quay. */
 const CLOSE = 2600;
 /** Triangles in one piece of a detailed town. Smaller pieces spread the work over more frames. */
-const PIECE = 45000;
+const PIECE = 24000;
 /** Milliseconds a frame may spend on building. */
 const WORK = 2;
 
@@ -138,7 +138,7 @@ export class LandView {
     const finish = (): void => {
       const mesh = this.place(new Mesh(near.builder.take(), this.material), town.frame);
       // The quays and piers, where ships lie. Shadows further inland are not seen.
-      mesh.castShadow = near.pieces.length < 3;
+      mesh.castShadow = near.pieces.length < 5;
       mesh.visible = false;
       near.pieces.push(mesh);
     };

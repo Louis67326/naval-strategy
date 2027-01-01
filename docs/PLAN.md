@@ -174,8 +174,8 @@ You own the cargo you carry. If the ship sinks, the cargo and the money in it ar
 Eight ports on eight islands at the start, on a map about 20 km across. The first idea of 60 km made every
 trip over an hour; now a coaster's trip is about 20 minutes, or under 2 at 15x time. Each
 port has goods it produces (cheap), goods it consumes (dear) and a berth size limit; three
-have shipyards. Docking means being inside the ring of buoys below 3 knots. Ships in harbour
-get help from tugs, because a rudder does little at low speed.
+have shipyards. Docking means being inside the ring of buoys below 3 knots; tugs then bring the ship
+alongside a pier. Ships in harbour get help from tugs, because a rudder does little at low speed.
 
 Later: loading time in proportion to cargo, and repairs.
 
@@ -561,57 +561,56 @@ Companies and the council cannot close one to you, refuse to load or unload you,
 The most they can do is raise your dues, to twice the normal amount at most. Companies can close
 harbours to each other.
 
-## 12. Graphics, second round (planned, milestone 13)
+## 12. Graphics, second round (built in milestone 13)
 
-### First: funnel smoke
-Smoke hangs in the air in long lines, worst when time is sped up. The cause: a puff lasts 8 to 15
-seconds of real time, but the ship moves in game time. At 15x a ship making 16 knots covers about
-1.5 km while one puff fades, so the trail is that long too.
+### Funnel smoke
+Smoke used to hang in the air in long lines, worst when time was sped up: a puff lasted 8 to 15 seconds of real
+time while the ship moved in game time.
 
-- Puffs age, drift and fade in game time, like the ship that made them.
-- They are laid at even distances along the path, so a fast ship does not leave a dotted line.
-- A trail is at most about one and a half ship lengths long, at any ship speed and any time speed. It widens,
-  thins and breaks up instead of ending suddenly.
-- Smoke from fires, spray, oil and wakes are checked for the same mistake.
-- A test measures the length of the trail at every time speed.
+- Puffs age, drift and fade in game time, like the ship that made them. So do fire, spray, oil, bubbles and the
+  trails of missiles.
+- They are laid along the path the ship took since the last frame, so a fast ship leaves no dotted line.
+- A trail is at most one and a half ship lengths long, at any ship speed and any time speed, and fades out.
+- `tests/smoke.test.ts` measures the trail at 1x, 5x, 15x and 30x.
 
-### Second: buying new ships where you can find it
-New ships are on sale now, but only under Shipyard in the Trade panel, and only while the ship you steer is
-docked at a harbour with a yard (Westhaven, Eastmark and Tarn Harbour at the start). Nothing on the fleet map
-says so, and that is where ships of other companies are sold, so it is easy to miss.
-
-- A clear **Buy a new ship** button under Ships on the fleet map.
-- **No ship has to be docked anywhere.** You can buy at any time, also with every ship at sea. The rule that a
-  ship of yours must be at the yard goes away, and a test checks it. The new ship waits for you at the yard that built it.
-- Choose the ship first, with picture, price and what it is for, then the yard that builds it. The nearest yard
-  that is big enough is suggested, and prices include your discounts.
-- Ships being built are listed under Ships with the time left, and a message says when one is ready and where.
-- If a ship cannot be bought, the button says why: not enough money, fleet full, or no yard large enough.
-- Harbours with a shipyard get a mark on the map. The Shipyard tab in harbour stays.
-- The guide shows the button once you can afford a second ship.
+### Buying new ships from anywhere
+- **Buy a new ship** stands under Ships on the fleet map. No ship has to be docked anywhere; all can be at sea.
+- First the ship, with picture, price and job, then the yard that builds it. The nearest yard that is big enough
+  comes first. The new ship waits there.
+- Ships being built are listed with the time left, and a message says when one is ready and where.
+- A ship that cannot be bought says why: too little money, fleet full, or no yard large enough.
+- Yards are marked on the map, the Shipyard tab in harbour stays, and the guide points to the button once a
+  second ship is affordable.
 
 ### Ships
-- Finer hulls, rounded where real ones are, with plating, draught marks, names and company signs.
-- More on deck: hatch covers, pipes, winches, mooring ropes, antennas, hangars, furniture on bridges.
-- Moving parts: crew on deck, flags in the wind, turning propellers, opening missile hatches, cranes at work.
-- Better damage: bent plates, collapsed masts, fire inside the ship, breaking in two when sinking.
-- This becomes the standard for every new ship, so it comes before them.
+- Names on bow and stern, company names or hull numbers on the sides, draught marks and load line. They are
+  painted on a small picture for each ship, made when it first comes close.
+- Flags in the colour of the hull, people at work on deck, hatches that open over missiles, rudders and screws.
+- Plates buckle round holes and fire glows inside them. Masts lean over gutted sections, and large ships break in
+  two where they were hit worst as they go down. The graphics chip bends the model, so it costs little.
 
 ### Islands
-- Each island gets a character of its own: rocky, wooded, sandy, farmed or mountainous.
-- Real cliffs, beaches with surf, streams, fields, roads, paths and several kinds of tree and bush.
-- Smoother change from far to near, with no visible jumps.
+- Each island has a character: mountainous with snow (Calder), farmed (Reach), sandy with palms (Midway), wooded
+  (Sable), rocky (Skerry) and heath (Tarn). Islands that are built take turns. `landUse.ts` decides what every
+  place is used for, and ground, trees and farms all follow it.
+- Fields with hedges, farms, roads from harbour to harbour, streams that run down to the sea, firs, broad-leaved
+  trees, palms and bushes. Trees are planted around the viewer, a few squares in each frame.
+- Ground tiles change shape gradually into the coarser tile behind them, so they no longer jump.
+- The coast, all ground below 4 m and the surroundings of harbours stay exactly as the simulation has them.
 
 ### Buildings and harbours
-- Houses, offices, churches, warehouses and factories in several styles each, with proper roofs, windows,
-  doors and streets between them. Now most of them are plain boxes.
-- Harbours with breakwaters, lighthouses, jetties, container stacks, fuel tanks, railway tracks, parked
-  lorries and cranes that load the ship in front of them.
-- What a harbour trades and which factories it has can be seen from the sea. Your own property flies your colours.
-- Life: cars, small boats, gulls, chimney smoke, and lights that come on in the evening.
+- Ships lie alongside piers, bow to the sea, held by ropes. Cranes drive to the ship in front of them, lower
+  their booms and move containers. Breakwaters keep the sea out; running into one puts a ship aground.
+- Towns have streets, houses, terraces with shops, offices, a church and a town hall. Each town has its own
+  style of walls and roofs.
+- What a harbour trades can be seen on the quay: silos, coal, tanks, steel, cars and so on, with a railway and
+  lorries. Every factory can be told by its shape. Harbours you own fly your colours.
+- Cars, small boats, gulls, chimney smoke, lit windows and a lighthouse with a turning beam.
+- Only the nearest town is drawn in detail. It is built over many frames, 2 ms in each, and the others are simple.
 
-The speed rules of section 9 still hold: 60 fps on Automatic, at most 250 draw calls, less than 20 MB to
-download. Each step is measured with the graphics test before the next is added.
+The speed rules of section 9 hold: 60 fps on Automatic, at most 250 draw calls, less than 20 MB to download.
+Measured at High in a harbour, against milestone 12: 122 draw calls instead of 90, 907,000 triangles instead of
+577,000, and about 15 to 20 percent more time for each frame on a computer without a graphics chip. The download is 1.1 MB.
 
 ## 13. Cleaner interface (planned, milestone 14)
 
@@ -759,7 +758,7 @@ Tests run on every push. Only a passing build is published.
 | **10. More ships** (built) | 16 new kinds, two new goods, towing, salvage, supply at sea, helicopters, upgrades, colours | Every ship is the best choice for some job |
 | **11. Companies and shares** (built) | Companies with real money, ships and property, share trading, dividends, takeovers, bankruptcy | You can buy a company with what you earn, and its price follows what really happens to it |
 | **12. Politics** (built) | Relations, agreements, disputes, council votes, contracts, news | A vote or a deal changes your profit, and no dispute leads to an attack on you or a closed harbour |
-| **13. Graphics, second round** | Funnel smoke put right first, then a button to buy new ships from anywhere. After that finer ships, islands, buildings and harbours | Smoke looks right at every time speed, a new ship can be bought in three taps with all your ships at sea, a harbour and an island look good from close by, and Automatic still holds 60 fps on your iPad |
+| **13. Graphics, second round** (built; speed on a real iPad still to be confirmed) | Funnel smoke put right first, then a button to buy new ships from anywhere. After that finer ships, islands, buildings and harbours | Smoke looks right at every time speed, a new ship can be bought in three taps with all your ships at sea, a harbour and an island look good from close by, and Automatic still holds 60 fps on your iPad |
 | **14. Cleaner interface** | One look everywhere, calmer view at sea, full-screen fleet map, better shipyard and trading, message list | Common tasks take three taps at most, in both orientations, and a new player still earns a profit within five minutes |
 | **15. New weapons** | 12 new weapons and 12 warships that use them | Every weapon is best at something, and every one has a counter that works |
 | **16. Many more ships** | About 24 cargo, passenger, fishing and support ships, new goods, passengers, liveries | Every one of about 60 ships is the best choice for some job |

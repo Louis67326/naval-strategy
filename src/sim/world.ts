@@ -761,6 +761,16 @@ export class World {
     return ship;
   }
 
+  /** Puts a ship in harbour straight to a free berth. */
+  alongside(ship: Ship): void {
+    if (ship.dockedAt === null) return;
+    const port = this.land!.ports[ship.dockedAt]!;
+    ship.berth ??= this.freeBerth(port, port.centre);
+    const berth = berthAt(port, ship.berth, ship.spec.beam);
+    ship.position = ship.prevPosition = vec(berth.x, ship.position.y, berth.z);
+    ship.orientation = ship.prevOrientation = quatFromHeading(bearingOf(port.seaward.x, port.seaward.z));
+  }
+
   /** Move a ship, pointing it at somewhere. */
   place(ship: Ship, x: number, z: number, towards: Point): void {
     ship.position = vec(x, ship.position.y, z);
@@ -1112,18 +1122,14 @@ export const START_PORT = 7;
 /** The main game: one coaster, a little money, eight ports and, if wanted, other people's ships. */
 export function createTradingGame(seed = 1, traffic = false): World {
   const world = new World(seed, 0, true);
-  const port = world.land!.ports[START_PORT]!;
-  const ship = world.addShip(shipClass('coaster').spec, port.centre.x, port.centre.z,
-    bearingOf(port.seaward.x, port.seaward.z));
-  ship.name = 'Coaster 1';
-  ship.dockedAt = port.id;
+  world.berthNew(shipClass('coaster').spec, START_PORT).name = 'Coaster 1';
   if (traffic) { world.traffic!.populate(); world.weather!.changing = true; }
   return world;
 }
 
 // ---- Saving -----------------------------------------------------------------
 
-const SAVE_VERSION = 10;
+const SAVE_VERSION = 11;
 const SHIP_FIELDS = [
   'position', 'orientation', 'velocity', 'angularVelocity', 'throttleOrder', 'rudderOrder', 'throttle', 'rudder',
   'hitsTaken', 'waypoints', 'waypointIndex', 'destination', 'dockedAt', 'tugTurn', 'aground', 'name',
@@ -1171,8 +1177,9 @@ export function loadGame(text: string): World {
   // people's ships, version 4 no missiles or submarines, and version 5 no property, navy accounts
   // or weather; otherwise they are the same.
   // Until version 8 the other companies were only names, and until version 9 there were no politics.
+  // Until version 11 ships in harbour lay in open water, not at piers.
   // Version 7 had eight kinds of ship and seven goods, and harbours that held less: until then stocks start afresh.
-  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, SAVE_VERSION].includes(data?.version)) throw new Error('This save is from a different version of the game');
+  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, SAVE_VERSION].includes(data?.version)) throw new Error('This save is from a different version of the game');
   if (!Array.isArray(data.ships) || data.ships.length === 0 || !Number.isFinite(data.trade?.money)) {
     throw new Error('This save is damaged');
   }
@@ -1202,6 +1209,8 @@ export function loadGame(text: string): World {
   }
   if (data.estate) world.estate!.restore(data.estate);
   if (data.version < 8) world.estate!.modernise();
+  if (data.version < 11) for (const ship of world.ships) if (ship.dockedAt !== null) ship.berth = null;
+  if (data.version < 11) for (const ship of world.ships) world.alongside(ship);
   if (data.air) world.air.restore(data.air);
   if (data.support) world.support!.restore(data.support);
   if (data.navy) world.navy!.restore(data.navy); else world.navy!.adopt();
