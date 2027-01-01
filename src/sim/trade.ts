@@ -113,6 +113,17 @@ export class Trade {
     return { ok: true, message: `${type.spec.name} ordered. Ready in ${Math.ceil(type.buildTime / 60)} min.` };
   }
 
+  /** A share of everything in the hold is destroyed. What is left keeps its cost. */
+  loseCargo(shipId: number, share: number): void {
+    const lots = this.holds.get(shipId);
+    if (!lots) return;
+    for (const lot of lots) lot.tonnes = Math.floor(lot.tonnes * (1 - share));
+    this.holds.set(shipId, lots.filter((l) => l.tonnes > 0));
+  }
+  forget(shipId: number): void { this.holds.delete(shipId); }
+
+  repairCost(type: ShipClass, share: number): number { return Math.ceil(type.price * share); }
+
   /** Removes and returns orders that are finished. */
   takeDeliveries(time: number): Order[] {
     const ready = this.orders.filter((o) => o.readyAt <= time);
@@ -120,8 +131,8 @@ export class Trade {
     return ready;
   }
 
-  /** Fuel is paid as you go, and never leaves you in debt. */
-  payFuel(amount: number): void { this.money = Math.max(0, this.money - amount); }
+  /** Fuel and shells are paid as you go, and never leave you in debt. */
+  payRunning(amount: number): void { this.money = Math.max(0, this.money - amount); }
 
   /** Visiting a port refreshes what you know of its prices. */
   visit(portId: number, time: number): void {

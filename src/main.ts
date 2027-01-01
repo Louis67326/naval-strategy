@@ -1,6 +1,7 @@
 import './style.css';
 import { Vector3 } from 'three';
 import type { Ship } from './sim/ship';
+import { CARGO_SHIP } from './sim/shipSpec';
 import {
   FREIGHTER_LOOP, SEA_STATES, TICK, createMilestoneOne, createTradingGame, loadGame, saveGame,
   type SimEvent, type World,
@@ -8,6 +9,7 @@ import {
 import { View } from './render/view';
 import { Chart } from './ui/chart';
 import { Controls } from './ui/controls';
+import { DamagePanel } from './ui/damagePanel';
 import { byId } from './ui/dom';
 import { Hud, PortLabels } from './ui/hud';
 import { PortPanel } from './ui/portPanel';
@@ -52,8 +54,13 @@ function start(): void {
   document.body.classList.toggle('practice', practice);
 
   const save = (): boolean => saving && writeSave(saveGame(world));
-  const nextShip = (): Ship | null =>
-    world.ships.length < 2 ? null : world.ships[(world.ships.indexOf(controlled) + 1) % world.ships.length]!;
+  const damagePanel = new DamagePanel(world);
+  /** The next ship still afloat, going round the fleet. */
+  const nextShip = (): Ship | null => {
+    const at = world.ships.indexOf(controlled);
+    const order = [...world.ships.slice(at + 1), ...world.ships.slice(0, Math.max(0, at))];
+    return order.find((s) => !s.lost) ?? null;
+  };
 
   const chart = world.land ? new Chart(world, (port) => {
     const result = world.setCourse(controlled.id, port.id);
@@ -64,13 +71,15 @@ function start(): void {
   const notify = (message: string): void => {
     if (portPanel?.open) portPanel.say(message); else hud.toast(message);
   };
-  const openChart = (): void => { portPanel?.hide(); chart?.show(controlled); };
+  const openChart = (): void => { portPanel?.hide(); damagePanel.hide(); chart?.show(controlled); };
 
   const sail = (ship: Ship): void => {
     world.setTrigger(controlled.id, false);
-    if (practice) {
+    if (!world.ships.includes(controlled)) {
+      // She has gone down; there is nobody left to give orders to.
+    } else if (practice) {
       // The freighter goes back to its route; the destroyer holds course and speed.
-      if (!world.gun(controlled.id)) world.setWaypoints(controlled.id, FREIGHTER_LOOP, 0.6);
+      if (!world.weapons(controlled.id)) world.setWaypoints(controlled.id, FREIGHTER_LOOP, 0.6);
     } else if (controlled.destination === null) {
       world.setHelm(controlled.id, 0, 0); // never leave a ship running unattended
     }
@@ -81,6 +90,7 @@ function start(): void {
     view.yaw = 0;
     portPanel?.hide();
     chart?.hide();
+    damagePanel.hide();
     if (ship.dockedAt !== null) portPanel?.show(ship);
   };
 
@@ -88,7 +98,7 @@ function start(): void {
     orbit: (dx, dy) => view.orbit(dx, dy),
     zoom: (factor) => view.zoom(factor),
     tap: (x, y) => {
-      if (!world.gun(controlled.id)) return;
+      if (!world.weapons(controlled.id)) return;
       const aim = view.pick(x, y, controlled);
       if (aim) world.setAim(controlled.id, aim);
     },
@@ -98,7 +108,7 @@ function start(): void {
       if (throttle !== 0) portPanel?.hide();
     },
     trigger: (held) => world.setTrigger(controlled.id, held),
-    scope: () => { if (world.gun(controlled.id)) view.toggleScope(); },
+    scope: () => { if (world.weapons(controlled.id)) view.toggleScope(); },
     switchShip: () => { const next = nextShip(); if (next) sail(next); },
     nextSea: () => world.setSeaState((world.seaState + 1) % SEA_STATES.length),
   });
@@ -106,10 +116,30 @@ function start(): void {
 
   const tap = (id: string, action: () => void): void => byId(id).addEventListener('click', action);
   tap('chart', () => { if (chart?.open) chart.hide(); else openChart(); });
+  tap('damage', () => {
+    if (damagePanel.open) { damagePanel.hide(); return; }
+    chart?.hide();
+    portPanel?.hide();
+    damagePanel.show(controlled);
+  });
+  tap('shell', () => {
+    const arm = world.weapons(controlled.id);
+    if (arm) world.setShell(controlled.id, arm.shell === 'HE' ? 'AP' : 'HE');
+  });
+  tap('height', () => {
+    const arm = world.weapons(controlled.id);
+    if (arm) world.setAimHeight(controlled.id, arm.height === 'deck' ? 'waterline' : 'deck');
+  });
+  tap('drill', () => {
+    byId('menu-panel').hidden = true;
+    world.drill(controlled.id);
+    damagePanel.show(controlled);
+  });
   tap('warp', () => { warp = WARPS[(WARPS.indexOf(warp) + 1) % WARPS.length]!; });
   tap('port', () => {
     if (controlled.dockedAt === null && !world.dock(controlled.id)) return;
     chart?.hide();
+    damagePanel.hide();
     portPanel?.show(controlled);
   });
   tap('menu', () => { byId('menu-panel').hidden = !byId('menu-panel').hidden; });
@@ -130,6 +160,17 @@ function start(): void {
   });
   byId('mode').textContent = practice ? 'Back to trading' : 'Gun practice';
 
+  /** Gun practice never runs out of ships. */
+  const replaceTarget = (lostId: number): void => {
+    const wasPlayer = lostId === controlled.id;
+    const { x, z } = controlled.position;
+    const spec = wasPlayer ? controlled.spec : CARGO_SHIP;
+    const ship = world.addShip(spec, wasPlayer ? x : x + 900, wasPlayer ? z + 400 : z - 1200, 1.4);
+    if (!spec.guns) world.setWaypoints(ship.id, [[1400, -1400], [1400, 1400], [-1400, 1400], [-1400, -1400]]
+      .map(([dx, dz]) => ({ x: x + dx!, z: z + dz! })), 0.6);
+    if (wasPlayer) sail(ship);
+  };
+
   const report = (event: SimEvent): void => {
     if (event.type === 'docked') {
       const port = world.land!.ports[event.portId]!;
@@ -138,6 +179,7 @@ function start(): void {
       if (ship === controlled) {
         controls.sync(0, 0); // or the next touch of the rudder would repeat the old speed
         chart?.hide();
+        damagePanel.hide();
         portPanel!.show(ship);
       }
       notify(`${ship.name} docked at ${port.name}.`);
@@ -145,6 +187,23 @@ function start(): void {
     } else if (event.type === 'aground') {
       notify(`${world.ship(event.shipId).name} is aground. Go astern to get off.`);
       warp = 1;
+    } else if (event.type === 'collision') {
+      notify(`${world.ship(event.shipId).name} has collided with ${world.ship(event.otherId).name}.`);
+      warp = 1;
+    } else if (event.type === 'lost') {
+      warp = 1;
+      const given = event.replacementId === null ? '' : ' The harbour master has lent you a coaster.';
+      notify(`${event.name} is going down.${given}`);
+      if (event.shipId === controlled.id) {
+        if (view.scoped) view.toggleScope();
+        controls.sync(0, 0);
+        chart?.hide();
+        portPanel?.hide();
+      }
+      save();
+    } else if (event.type === 'sunk') {
+      if (practice) replaceTarget(event.shipId);
+      if (event.shipId === controlled.id) { const next = nextShip() ?? world.ships[0]; if (next) sail(next); }
     } else if (event.type === 'delivered') {
       notify(`${world.ship(event.shipId).name} is ready at ${world.land!.ports[event.portId]!.name}.`);
       save();
@@ -188,7 +247,7 @@ function start(): void {
       world, ship: controlled, next: nextShip(), scoped: view.scoped, warp,
       aimRange: at && Math.hypot(at.x - controlled.position.x, at.z - controlled.position.z),
     });
-    if (refreshed) { chart?.refresh(); portPanel?.refresh(); }
+    if (refreshed) { damagePanel.refresh(); chart?.refresh(); portPanel?.refresh(); }
     if (now - lastSave > SAVE_EVERY_MS) { lastSave = now; save(); }
   };
   requestAnimationFrame(frame);

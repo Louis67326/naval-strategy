@@ -1,6 +1,6 @@
 import {
   ACESFilmicToneMapping, DirectionalLight, FogExp2, Group, HemisphereLight, PerspectiveCamera, Quaternion,
-  Scene, Vector3, WebGLRenderer,
+  InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Scene, SphereGeometry, Vector3, WebGLRenderer, type Material,
 } from 'three';
 import { clamp, scale, sub, add, vec, wrapAngle, type Vec3 } from '../sim/math';
 import type { Ship } from '../sim/ship';
@@ -14,7 +14,11 @@ import { LandView } from './landView';
 import { buildShip, type ShipModel } from './shipModel';
 import { Sky } from './sky';
 
-interface ShipView { ship: Ship; group: Group; model: ShipModel; smoke: number }
+interface ShipView {
+  ship: Ship; group: Group; model: ShipModel; smoke: number; burning: number; bubbles: number; scars: InstancedMesh | null;
+}
+
+const MAX_SCARS = 30;
 
 const NORMAL_FOV = 50;
 const SCOPE_FOV = 9;
@@ -80,7 +84,7 @@ export class View {
       model.root.position.set(-c.x, -c.y, -c.z);
       group.add(model.root);
       this.scene.add(group);
-      view = { ship, group, model, smoke: 0 };
+      view = { ship, group, model, smoke: 0, burning: 0, bubbles: 0, scars: null };
       this.ships.push(view);
     }
     return view;
@@ -104,6 +108,13 @@ export class View {
     for (const event of events) {
       this.effects.handle(event);
       if (event.type === 'splash') this.foam.addSplash(event.position.x, event.position.z, time);
+    }
+    for (const view of this.ships.filter((v) => !this.world.ships.includes(v.ship))) {
+      this.scene.remove(view.group);
+      view.group.traverse((o) => {
+        if (o instanceof Mesh) { o.geometry.dispose(); (o.material as Material).dispose(); }
+      });
+      this.ships.splice(this.ships.indexOf(view), 1);
     }
     for (const ship of this.world.ships) this.poseShip(this.viewOf(ship), alpha, dt);
     this.placeCamera(followed, aim, alpha, time, dt);
@@ -131,20 +142,61 @@ export class View {
     const a = ship.prevOrientation;
     const b = ship.orientation;
     group.quaternion.set(a.x, a.y, a.z, a.w).slerp(new Quaternion(b.x, b.y, b.z, b.w), alpha);
-    const gun = this.world.gun(ship.id);
-    if (gun && model.turret && model.barrel) {
-      model.turret.rotation.y = -gun.traverse;
-      model.barrel.rotation.z = gun.elevation;
+    this.world.weapons(ship.id)?.guns.forEach((gun, i) => {
+      const { mount, barrel } = model.turrets[i]!;
+      mount.rotation.y = -(gun.spec.facing + gun.traverse);
+      barrel.rotation.z = gun.elevation;
       // Recoil: back sharply, then eased forward.
       const since = gun.spec.reload - gun.cooldown;
-      model.barrel.position.x = gun.cooldown > 0 ? -1.3 * Math.exp(-since * 4) : 0;
-    }
+      barrel.position.x = gun.cooldown > 0 ? -1.3 * (gun.spec.calibre / 127) * Math.exp(-since * 4) : 0;
+    });
+    this.showDamage(view, dt);
     if (group.position.distanceTo(this.camera.position) > 2500) return;
     view.smoke += dt * (ship.dockedAt === null ? 3 + 9 * Math.abs(ship.throttle) : 1);
+    if (ship.lost) view.smoke = 0;
     while (view.smoke > 1) {
       view.smoke--;
       const [x, y, z] = model.funnel;
       this.effects.funnelSmoke(ship.toWorld(vec(x, y, z)), Math.abs(ship.throttle));
+    }
+  }
+
+  /** Scorched holes on the hull, fires, and the boil of water over a sinking ship. */
+  private showDamage(view: ShipView, dt: number): void {
+    const { ship, model } = view;
+    const { damage } = ship;
+    if (damage.holes.length && !view.scars) {
+      view.scars = new InstancedMesh(
+        new SphereGeometry(1, 10, 6), new MeshBasicMaterial({ color: 0x0c0b0a }), MAX_SCARS);
+      view.scars.frustumCulled = false;
+      model.root.add(view.scars);
+    }
+    if (view.scars) {
+      const m = new Matrix4();
+      view.scars.count = Math.min(MAX_SCARS, damage.holes.length);
+      damage.holes.slice(0, MAX_SCARS).forEach((h, i) => {
+        const r = 0.5 + Math.sqrt(h.area) * 0.6;
+        view.scars!.setMatrixAt(i, m.makeScale(r * 1.2, r, 0.3).setPosition(h.x, h.y, h.z));
+      });
+      view.scars.instanceMatrix.needsUpdate = true;
+    }
+    const heat = damage.fire.reduce((a, b) => a + b, 0);
+    view.burning += dt * 22 * Math.min(2, heat);
+    while (view.burning > 1) {
+      view.burning--;
+      let pick = Math.random() * heat;
+      const i = Math.max(0, damage.fire.findIndex((f) => (pick -= f) < 0));
+      this.effects.blaze(ship.toWorld(vec(
+        damage.centreX(i) + (Math.random() - 0.5) * damage.length, ship.spec.freeboard + 1,
+        (Math.random() - 0.5) * damage.halfWidth[i]!)), damage.fire[i]!);
+    }
+    if (ship.lost && ship.position.y > -45) {
+      view.bubbles += dt * 2.5;
+      if (view.bubbles > 1) {
+        view.bubbles = 0;
+        const p = ship.toWorld(vec((Math.random() - 0.5) * ship.spec.length * 0.9, 0, 0));
+        this.foam.addSplash(p.x + (Math.random() - 0.5) * 20, p.z + (Math.random() - 0.5) * 20, this.world.time);
+      }
     }
   }
 
@@ -183,7 +235,7 @@ export class View {
     }
     const bearing = this.bearing + this.yaw;
     const flat = Math.cos(this.pitch) * this.distance;
-    this.focus.set(at.x, 9, at.z);
+    this.focus.set(at.x, Math.max(2, at.y + 7), at.z); // stay at the surface when a ship goes down
     this.camera.position.set(
       at.x - Math.sin(bearing) * flat, 9 + Math.sin(this.pitch) * this.distance, at.z + Math.cos(bearing) * flat);
     const surface = this.world.waves.sample(this.camera.position.x, this.camera.position.z, time).height;
@@ -219,6 +271,7 @@ export class View {
     let best: Ship | null = null;
     let bestScore = 1;
     for (const ship of this.world.ships) {
+      if (ship.lost) continue;
       for (let i = -2; i <= 2; i++) {
         const spot = ship.toWorld(vec((i * ship.spec.length) / 5, 6, 0));
         const to = new Vector3(spot.x, spot.y, spot.z).sub(eye);

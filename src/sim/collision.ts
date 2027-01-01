@@ -30,15 +30,17 @@ function closestPoints(p: { a: Vec3; b: Vec3 }, q: { a: Vec3; b: Vec3 }): [Vec3,
   return [along(p.a, p.b, s), along(q.a, q.b, t)];
 }
 
-/** Push two overlapping ships apart and stop them closing. Returns true on contact. */
-export function collideShips(a: Ship, b: Ship): boolean {
+export interface Contact { point: Vec3; /** Speed of approach, m/s. */ closing: number }
+
+/** Push two overlapping ships apart and stop them closing. Returns the contact, if any. */
+export function collideShips(a: Ship, b: Ship): Contact | null {
   const pa = spine(a);
   const pb = spine(b);
   const [ca, cb] = closestPoints(pa, pb);
   const gap = sub(cb, ca);
   const distance = Math.hypot(gap.x, gap.z);
   const overlap = pa.radius + pb.radius - distance;
-  if (overlap <= 0) return false;
+  if (overlap <= 0) return null;
 
   // Centrelines crossing gives no direction; fall back to the line between centres.
   const axis = distance > 0.01 ? gap : sub(b.position, a.position);
@@ -60,5 +62,5 @@ export function collideShips(a: Ship, b: Ship): boolean {
     a.applyImpulse(scale(normal, -impulse), contact);
     b.applyImpulse(scale(normal, impulse), contact);
   }
-  return true;
+  return { point: contact, closing: Math.max(0, closing) };
 }

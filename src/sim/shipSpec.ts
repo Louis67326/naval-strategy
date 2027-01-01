@@ -30,10 +30,26 @@ export interface ShipSpec {
   turnLag: number;
   /** Solid blocks above deck, used for shell hits. */
   superstructure: { min: Vec3; max: Vec3 }[];
-  gun?: GunSpec;
+  guns?: GunSpec[];
+  /** Watertight compartments along the length. */
+  compartments: number;
+  repairTeams: number;
+  /** Pumping rate with everything working, m^3/s. */
+  pumps: number;
+  /** Seconds for water to cross from one side to the other. Open holds are fast. */
+  crossFlood: number;
+  flammability: number;
+  /** Position of the machinery along the length. */
+  engineRoom: number;
 }
 
 export interface GunSpec {
+  name: string;
+  /** Millimetres. */
+  calibre: number;
+  shellCost: number;
+  /** Direction the mount faces at rest: 0 is the bow, PI the stern. */
+  facing: number;
   pivot: Vec3;
   barrelLength: number;
   muzzleSpeed: number;
@@ -42,7 +58,7 @@ export interface GunSpec {
   reload: number;
   traverseRate: number;
   elevationRate: number;
-  /** Largest angle either side of the bow. */
+  /** Largest angle either side of the facing. */
   maxTraverse: number;
   minElevation: number;
   maxElevation: number;
@@ -51,6 +67,23 @@ export interface GunSpec {
 }
 
 const DEG = Math.PI / 180;
+
+const gun127 = (x: number, y: number, facing = 0): GunSpec => ({
+  name: '127 mm gun', calibre: 127, shellCost: 1500, facing,
+  pivot: vec(x, y, 0), barrelLength: 7,
+  muzzleSpeed: 800, drag: 7.5e-5, reload: 3,
+  traverseRate: 30 * DEG, elevationRate: 20 * DEG,
+  maxTraverse: 145 * DEG, minElevation: -12 * DEG, maxElevation: 60 * DEG,
+  dispersion: 0.0008,
+});
+const gun76 = (x: number, y: number, facing = 0): GunSpec => ({
+  name: '76 mm gun', calibre: 76, shellCost: 500, facing,
+  pivot: vec(x, y, 0), barrelLength: 4.7,
+  muzzleSpeed: 900, drag: 1.3e-4, reload: 1,
+  traverseRate: 60 * DEG, elevationRate: 35 * DEG,
+  maxTraverse: 145 * DEG, minElevation: -12 * DEG, maxElevation: 75 * DEG,
+  dispersion: 0.0011,
+});
 
 export const WARSHIP: ShipSpec = {
   name: 'Destroyer',
@@ -63,13 +96,8 @@ export const WARSHIP: ShipSpec = {
     { min: vec(-8, 6.5, -7), max: vec(30, 19, 7) },
     { min: vec(-45, 6.5, -6), max: vec(-14, 14, 6) },
   ],
-  gun: {
-    pivot: vec(50, 9.3, 0), barrelLength: 7,
-    muzzleSpeed: 800, drag: 7.5e-5, reload: 3,
-    traverseRate: 30 * DEG, elevationRate: 20 * DEG,
-    maxTraverse: 145 * DEG, minElevation: -12 * DEG, maxElevation: 60 * DEG,
-    dispersion: 0.0008,
-  },
+  guns: [gun127(50, 9.3), gun76(-40, 15.5, Math.PI)],
+  compartments: 12, repairTeams: 5, pumps: 5, crossFlood: 60, flammability: 1, engineRoom: -15,
 };
 
 export const CARGO_SHIP: ShipSpec = {
@@ -83,6 +111,7 @@ export const CARGO_SHIP: ShipSpec = {
     { min: vec(-80, 6, -12), max: vec(-62, 27, 12) },
     { min: vec(-56, 6, -12), max: vec(62, 15, 12) },
   ],
+  compartments: 7, repairTeams: 2, pumps: 3, crossFlood: 15, flammability: 1.2, engineRoom: -65,
 };
 
 export const COASTER: ShipSpec = {
@@ -96,6 +125,7 @@ export const COASTER: ShipSpec = {
     { min: vec(-41, 3.5, -6), max: vec(-28, 16, 6) },
     { min: vec(-25, 3.5, -5), max: vec(30, 6, 5) },
   ],
+  compartments: 9, repairTeams: 2, pumps: 1.5, crossFlood: 15, flammability: 1, engineRoom: -33,
 };
 
 export const TANKER: ShipSpec = {
@@ -106,6 +136,7 @@ export const TANKER: ShipSpec = {
   maxRudder: 35 * DEG, rudderRate: 4 * DEG,
   turnGain: 0.65, turnLag: 1.5,
   superstructure: [{ min: vec(-97, 5, -14), max: vec(-76, 27, 14) }],
+  compartments: 10, repairTeams: 2, pumps: 4, crossFlood: 40, flammability: 2, engineRoom: -87,
 };
 
 export const CONTAINER_SHIP: ShipSpec = {
@@ -120,6 +151,34 @@ export const CONTAINER_SHIP: ShipSpec = {
     { min: vec(-118, 8, -16), max: vec(-88, 25, 16) },
     { min: vec(-66, 8, -16), max: vec(92, 25, 16) },
   ],
+  compartments: 9, repairTeams: 3, pumps: 6, crossFlood: 15, flammability: 1.2, engineRoom: -75,
+};
+
+export const PATROL_SHIP: ShipSpec = {
+  name: 'Patrol ship',
+  length: 80, beam: 13, draft: 3.8, freeboard: 4.7, kg: 3.7,
+  bowStart: 0.05, sternBreadth: 0.85,
+  maxSpeed: 26 * KNOT, acceleration: 0.34, engineLag: 4,
+  maxRudder: 35 * DEG, rudderRate: 10 * DEG,
+  turnGain: 0.8, turnLag: 0.8,
+  superstructure: [{ min: vec(-18, 4.7, -5), max: vec(14, 15, 5) }],
+  guns: [gun76(24, 7.2)],
+  compartments: 7, repairTeams: 3, pumps: 1.8, crossFlood: 50, flammability: 1, engineRoom: -12,
+};
+
+export const FRIGATE: ShipSpec = {
+  name: 'Frigate',
+  length: 125, beam: 16, draft: 4.8, freeboard: 5.8, kg: 4.7,
+  bowStart: 0, sternBreadth: 0.8,
+  maxSpeed: 29 * KNOT, acceleration: 0.34, engineLag: 5,
+  maxRudder: 35 * DEG, rudderRate: 9 * DEG,
+  turnGain: 0.8, turnLag: 0.8,
+  superstructure: [
+    { min: vec(-4, 5.8, -6), max: vec(26, 17, 6) },
+    { min: vec(-36, 5.8, -6), max: vec(-8, 12, 6) },
+  ],
+  guns: [gun127(42, 8.6)],
+  compartments: 10, repairTeams: 4, pumps: 3.5, crossFlood: 60, flammability: 1, engineRoom: -14,
 };
 
 /** Half-breadth of the hull at the waterline, at x metres from amidships. */

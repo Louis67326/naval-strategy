@@ -4,11 +4,12 @@ A modern naval strategy game for iPad Safari, built with TypeScript, Three.js an
 
 Play: https://louis67326.github.io/naval-strategy/
 
-The full design and milestones are in [docs/PLAN.md](docs/PLAN.md). Milestones 1 and 2 are built.
+The full design and milestones are in [docs/PLAN.md](docs/PLAN.md). Milestones 1 to 3 are built.
 
 You start with a coaster and $60,000. Buy goods where they are cheap, sail them to a port that
 pays more, and spend the profit on bigger ships. Prices move as you trade. The gun range from
-milestone 1 is under Menu, Gun practice.
+milestone 1 is under Menu, Gun practice; Menu, Damage drill there holes your own ship so you can
+practise saving it.
 
 ## Controls
 
@@ -18,6 +19,9 @@ milestone 1 is under Menu, Gun practice.
 | Aim | Tap a ship or the sea | Click |
 | Fire | Hold Fire | Space |
 | Gun sight | Gun sight | F |
+| Shell type, aim height | Buttons above Fire | |
+| Fight fire and flooding | Damage button | |
+| Repair fully | Repairs tab in harbour | |
 | Look, zoom | Drag, pinch | Drag, wheel |
 | Change ship | Top right | C |
 | Choose a destination | Chart, tap a port, Set course | |
