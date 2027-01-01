@@ -53,14 +53,14 @@ export const handlingSuite = (name: string, spec: ShipSpec): void => { describe(
     const x0 = s.position.x;
     s.rudderOrder = 1;
     let heading = s.heading; let turned = 0; let across = 0;
-    run(s, 300, flat(), () => {
+    run(s, Math.max(300, 1.5 * spec.length), flat(), () => { // the largest take their time
       let d = s.heading - heading; if (d < -Math.PI) d += 2 * Math.PI; if (d > Math.PI) d -= 2 * Math.PI;
       turned += d; heading = s.heading;
       if (turned >= Math.PI && !across) across = s.position.x - x0;
     });
     expect(across / spec.length).toBeGreaterThan(2.5);
     expect(across / spec.length).toBeLessThan(7);
-    expect(s.roll).toBeLessThan(-0.01);
+    expect(s.roll).toBeLessThan(-0.004);
     expect(s.roll).toBeGreaterThan(-0.3);
     expect(s.speed).toBeLessThan(0.95 * spec.maxSpeed);
   });

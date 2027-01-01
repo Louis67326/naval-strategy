@@ -57,15 +57,15 @@ export interface Sense { how: 'seen' | 'ping' | 'heard'; error: number }
 function radarReach(world: World, watcher: Ship, target: Ship): number {
   if (target.submerged || watcher.depth > PERISCOPE_DEPTH + 3) return 0;
   const size = clamp(Math.sqrt(target.spec.length / 150), 0.7, 1.2) * (target.spec.submarine ? 0.7 : 1);
-  if (watcher.submerged) return PERISCOPE_VIEW * size * (world.weather?.sight ?? 1) * CLUTTER[world.seaState]!;
+  if (watcher.submerged) return PERISCOPE_VIEW * (watcher.spec.radar ?? 1) * size * (world.weather?.sight ?? 1) * CLUTTER[world.seaState]!;
   const set = armed(watcher.spec) && !watcher.spec.submarine ? WARSHIP_RADAR * (0.4 + 0.6 * watcher.damage.output('sensors')) : CARGO_RADAR;
-  return set * size * CLUTTER[world.seaState]!;
+  return set * (watcher.spec.radar ?? 1) * size * CLUTTER[world.seaState]!;
 }
 
 /** Everyone is bound by the same rules: a ship knows only what these let it notice. */
 export function sense(world: World, watcher: Ship, target: Ship): Sense | null {
   const distance = Math.hypot(target.position.x - watcher.position.x, target.position.z - watcher.position.z);
-  if (distance > 14_000) return null;
+  if (distance > 20_000) return null;
   const sight = (): boolean => !world.land || inSight(world.land, watcher.position, target.position);
   if (distance < radarReach(world, watcher, target)) return sight() ? { how: 'seen', error: 0 } : null;
   const ears = (watcher.spec.sonar ?? 0) * watcher.damage.output('sensors');
@@ -108,6 +108,8 @@ export class Contacts {
         if (found) best = Math.min(best, found.error * Math.hypot(s.position.x - ship.position.x, s.position.z - ship.position.z));
         if (best === 0) break;
       }
+      const fromAir = world.air.sees(ship);
+      if (fromAir !== null) best = Math.min(best, fromAir);
       if (best === Infinity) { this.tracked.delete(ship.id); continue; }
       const held = (this.tracked.get(ship.id) ?? 0) + 1;
       this.tracked.set(ship.id, held);

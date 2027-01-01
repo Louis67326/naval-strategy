@@ -1,6 +1,6 @@
 import { clamp } from './math';
 
-export type GoodId = 'grain' | 'coal' | 'oil' | 'steel' | 'vehicles' | 'machinery' | 'electronics';
+export type GoodId = 'grain' | 'coal' | 'oil' | 'steel' | 'vehicles' | 'machinery' | 'electronics' | 'food' | 'gas';
 
 export interface Good {
   id: GoodId;
@@ -11,31 +11,35 @@ export interface Good {
   normalStock: number;
   /** Room one tonne takes in a hold, in tonnes of capacity. */
   bulk: number;
+  /** Share lost in every minute at sea. */
+  spoils?: number;
 }
 
 /** Order matters: markets are stored as lists in this order. */
 export const GOODS: readonly Good[] = [
-  { id: 'grain', name: 'Grain', base: 40, normalStock: 70000, bulk: 1 },
-  { id: 'coal', name: 'Coal', base: 55, normalStock: 70000, bulk: 1 },
-  { id: 'oil', name: 'Crude oil', base: 90, normalStock: 70000, bulk: 1 },
-  { id: 'steel', name: 'Steel', base: 140, normalStock: 70000, bulk: 1 },
-  { id: 'vehicles', name: 'Vehicles', base: 420, normalStock: 23500, bulk: 3 },
-  { id: 'machinery', name: 'Machinery', base: 600, normalStock: 14000, bulk: 5 },
-  { id: 'electronics', name: 'Electronics', base: 1500, normalStock: 7000, bulk: 10 },
+  { id: 'grain', name: 'Grain', base: 60, normalStock: 240000, bulk: 1 },
+  { id: 'coal', name: 'Coal', base: 75, normalStock: 240000, bulk: 1 },
+  { id: 'oil', name: 'Crude oil', base: 90, normalStock: 200000, bulk: 1 },
+  { id: 'steel', name: 'Steel', base: 140, normalStock: 240000, bulk: 1 },
+  { id: 'vehicles', name: 'Vehicles', base: 420, normalStock: 80000, bulk: 3 },
+  { id: 'machinery', name: 'Machinery', base: 600, normalStock: 48000, bulk: 5 },
+  { id: 'electronics', name: 'Electronics', base: 1500, normalStock: 24000, bulk: 10 },
+  { id: 'food', name: 'Fresh food', base: 480, normalStock: 30000, bulk: 1, spoils: 0.01 },
+  { id: 'gas', name: 'Liquid gas', base: 260, normalStock: 50000, bulk: 1 },
 ];
 export const goodIndex = (id: GoodId): number => GOODS.findIndex((g) => g.id === id);
 
 export interface PortTrade { makes: readonly GoodId[]; needs: readonly GoodId[] }
 /** What each port makes and needs at the start, in the order of PORT_DEFINITIONS. */
 export const PORT_TRADE: readonly PortTrade[] = [
-  { makes: ['machinery', 'vehicles'], needs: ['grain', 'steel', 'oil'] },
-  { makes: ['coal', 'steel'], needs: ['grain', 'electronics'] },
+  { makes: ['machinery', 'vehicles'], needs: ['grain', 'steel', 'oil', 'food'] },
+  { makes: ['coal', 'steel'], needs: ['grain', 'electronics', 'gas'] },
   { makes: ['grain'], needs: ['coal', 'machinery'] },
-  { makes: ['oil'], needs: ['vehicles', 'grain', 'machinery'] },
-  { makes: ['electronics'], needs: ['grain', 'coal'] },
-  { makes: ['electronics', 'machinery'], needs: ['coal', 'steel', 'oil'] },
-  { makes: ['grain'], needs: ['electronics', 'vehicles'] },
-  { makes: ['grain', 'coal'], needs: ['steel', 'oil', 'machinery'] },
+  { makes: ['oil', 'gas'], needs: ['vehicles', 'grain', 'machinery'] },
+  { makes: ['electronics'], needs: ['grain', 'coal', 'food'] },
+  { makes: ['electronics', 'machinery'], needs: ['coal', 'steel', 'oil', 'gas'] },
+  { makes: ['grain', 'food'], needs: ['electronics', 'vehicles'] },
+  { makes: ['grain', 'coal'], needs: ['steel', 'oil', 'machinery', 'gas'] },
 ];
 
 const SURPLUS = 1.6;
@@ -59,7 +63,8 @@ export class Market {
 
   constructor(private readonly portId: number, stock?: number[], trade: PortTrade = PORT_TRADE[portId]!) {
     this.follow(trade);
-    this.stock = stock ? [...stock] : [...this.settled];
+    // Goods that came into the game later start at their usual level.
+    this.stock = this.settled.map((usual, i) => stock?.[i] ?? usual);
   }
 
   /** Stocks drift towards what this much making and needing leads to. */

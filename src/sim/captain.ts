@@ -9,6 +9,9 @@ import type { World } from './world';
 const FAR = 1500;
 const REPLAN = 45;
 const GUN_RANGE = 4500;
+const HEAVY_RANGE = 9000;
+/** How far off a ship opens fire with its guns. */
+export const gunReach = (ship: Ship): number => ((ship.spec.guns?.[0]?.calibre ?? 0) > 200 ? HEAVY_RANGE : GUN_RANGE);
 
 /** Ship handling shared by everyone's officers: passages, keeping station and gun actions. */
 export class Captain {
@@ -52,11 +55,12 @@ export class Captain {
   /** Close to gun range, then circle so that every gun bears. */
   fight(ship: Ship, foe: Ship): void {
     const range = this.away(ship, foe.position);
-    if (range > 3000 || !inSight(this.world.land!, ship.position, foe.position)) { this.travel(ship, foe.position); return; }
+    const far = gunReach(ship) / GUN_RANGE;
+    if (range > 3000 * far || !inSight(this.world.land!, ship.position, foe.position)) { this.travel(ship, foe.position); return; }
     ship.dockedAt = null;
     ship.course = null;
     const bearing = bearingOf(foe.position.x - ship.position.x, foe.position.z - ship.position.z);
-    const swing = range > 1800 ? 0.6 : range < 1000 ? 2.1 : 1.35;
+    const swing = range > 1800 * far ? 0.6 : range < 1000 * far ? 2.1 : 1.35;
     let best = bearing;
     let room = -Infinity;
     for (const side of ship.id % 2 ? [1, -1] : [-1, 1]) {
@@ -91,13 +95,17 @@ export class Captain {
     const range = this.away(ship, foe.position);
     const running = (kind: string): number => ordnance.items.filter((m) => m.kind === kind && m.ownerId === ship.id).length;
     if (missiles && range > 2000 && running('missile') < 2 && !ordnance.problem(ship, 'missiles', foe) && detects(this.world, ship, foe)) ordnance.launch(ship.id, 'missiles', foe.id);
+    if (ship.spec.helicopters) {
+      if (this.world.air.from(ship).filter((h) => h.targetId === foe.id).length + running('torpedo') < 2 && !ordnance.problem(ship, 'torpedoes', foe)) ordnance.launch(ship.id, 'torpedoes', foe.id);
+      return;
+    }
     // Lay off long shots: a ship that turns and runs can outlast a torpedo.
     if (range < 2800 && running('torpedo') < 2 && !ordnance.problem(ship, 'torpedoes', foe) && detects(this.world, ship, foe)) ordnance.launch(ship.id, 'torpedoes', foe.id);
   }
 
   /** Can this ship fire on another now? Nobody shoots into a harbour. */
   canEngage(ship: Ship, foe: Ship): boolean {
-    return !foe.lost && !foe.submerged && this.away(ship, foe.position) < GUN_RANGE
+    return !foe.lost && !foe.submerged && this.away(ship, foe.position) < gunReach(ship)
       && !this.world.land!.harbourAt(foe.position.x, foe.position.z)
       && !this.world.land!.harbourAt(ship.position.x, ship.position.z)
       && inSight(this.world.land!, ship.position, foe.position);

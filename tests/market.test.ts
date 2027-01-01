@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { SHIP_CLASSES, shipClass } from '../src/sim/catalog';
+import { SHIP_CLASSES, bulkIn, shipClass } from '../src/sim/catalog';
 import { Land, PORT_DEFINITIONS } from '../src/sim/land';
 import { GOODS, Market, PORT_TRADE, goodIndex } from '../src/sim/market';
-import { STARTING_MONEY, Trade } from '../src/sim/trade';
+import { MAX_FLEET, STARTING_MONEY, Trade } from '../src/sim/trade';
 
 const land = new Land();
 const coaster = shipClass('coaster');
@@ -46,7 +46,7 @@ describe('market', () => {
   it('recovers after a large sale', () => {
     const m = new Market(0);
     const usual = m.quote(0).sell;
-    m.stock[0]! += 30_000;
+    m.stock[0]! += 100_000;
     m.recover(1);
     expect(m.quote(0).sell).toBeLessThan(usual * 0.85);
     for (let i = 0; i < 3600; i++) m.recover(1);
@@ -56,7 +56,7 @@ describe('market', () => {
 
 describe('harbours never run out', () => {
   it('fill every ship that fits with every good it carries, ten times in a row', () => {
-    for (const type of SHIP_CLASSES.filter((c) => c.capacity)) {
+    for (const type of SHIP_CLASSES.filter((c) => c.group === 'cargo')) {
       const t = new Trade(land);
       t.money = 1e12;
       for (const port of land.ports.filter((p) => p.maxLength >= type.spec.length)) {
@@ -64,7 +64,7 @@ describe('harbours never run out', () => {
           if (type.refuses.includes(g.id)) return;
           for (let i = 0; i < 10; i++) {
             const n = t.maxBuy(i, type, port.id, good);
-            expect(n).toBe(Math.floor(type.capacity / g.bulk));
+            expect(n).toBe(Math.floor(type.capacity / bulkIn(type, good)));
             expect(t.buy(i, type, port.id, good, n).ok).toBe(true);
             t.forget(i);
           }
@@ -75,13 +75,13 @@ describe('harbours never run out', () => {
     }
   });
   it('charge at most 30% more after filling the largest ship with local goods', () => {
-    for (const type of SHIP_CLASSES.filter((c) => c.capacity)) {
+    for (const type of SHIP_CLASSES.filter((c) => c.group === 'cargo')) {
       for (const port of land.ports.filter((p) => p.maxLength >= type.spec.length)) {
         for (const id of port.makes.filter((g) => !type.refuses.includes(g))) {
           const m = new Market(port.id);
           const good = goodIndex(id);
           const before = m.quote(good).buy;
-          m.take(good, Math.floor(type.capacity / GOODS[good]!.bulk));
+          m.take(good, Math.floor(type.capacity / bulkIn(type, good)));
           expect(m.quote(good).buy / before, `${port.name} ${id}`).toBeLessThanOrEqual(1.3);
         }
       }
@@ -120,7 +120,7 @@ describe('trading', () => {
     expect(t.order('freighter', 7, 0, 1).ok).toBe(false);
     t.money = 1e9;
     expect(t.order('coaster', 4, 0, 1).ok).toBe(false); // no yard
-    expect(t.order('coaster', 7, 0, 12).ok).toBe(false); // fleet full
+    expect(t.order('coaster', 7, 0, MAX_FLEET).ok).toBe(false); // fleet full
     t.money = STARTING_MONEY;
     expect(JSON.stringify(t.save())).toBe(before);
   });

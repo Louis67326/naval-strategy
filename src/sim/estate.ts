@@ -1,10 +1,10 @@
 import { ISLANDS, type Island, type Port, type PortDefinition } from './land';
-import type { GoodId } from './market';
+import { PORT_TRADE, type GoodId } from './market';
 import type { Ship } from './ship';
 import { moneyText, type Result } from './trade';
 import type { World } from './world';
 
-export type PlantKind = 'farm' | 'mine' | 'oilfield' | 'steelworks' | 'carworks' | 'machineworks' | 'electronics' | 'munitions' | 'shipyard';
+export type PlantKind = 'farm' | 'mine' | 'oilfield' | 'steelworks' | 'carworks' | 'machineworks' | 'electronics' | 'munitions' | 'shipyard' | 'fishery' | 'gasterminal';
 export interface PlantType {
   name: string;
   price: number;
@@ -23,6 +23,8 @@ export const PLANTS: Readonly<Record<PlantKind, PlantType>> = {
   carworks: { name: 'Car factory', price: 900_000, income: 180_000, makes: 'vehicles', needs: ['steel'], summary: 'Makes vehicles. Needs steel.' },
   machineworks: { name: 'Machine works', price: 1_000_000, income: 200_000, makes: 'machinery', needs: ['steel'], summary: 'Makes machinery. Needs steel.' },
   electronics: { name: 'Electronics plant', price: 1_500_000, income: 300_000, makes: 'electronics', needs: [], summary: 'Makes electronics.' },
+  fishery: { name: 'Fishery', price: 600_000, income: 110_000, makes: 'food', needs: [], summary: 'Makes fresh food. Only refrigerated ships can carry it.' },
+  gasterminal: { name: 'Gas terminal', price: 1_300_000, income: 220_000, makes: 'gas', needs: [], summary: 'Makes liquid gas. Only gas carriers can carry it.' },
   oilfield: { name: 'Oil field', price: 1_200_000, income: 150_000, makes: 'oil', needs: [], summary: 'Makes crude oil. Fuel is free for all your ships.' },
   munitions: { name: 'Munitions factory', price: 1_500_000, income: 100_000, makes: null, needs: ['steel'], summary: 'Shells, missiles, torpedoes and decoys are free for all your ships.' },
   shipyard: { name: 'Shipyard', price: 2_500_000, income: 250_000, makes: null, needs: ['steel'], summary: 'Ships ordered here cost a fifth less, and repairs here are free.' },
@@ -102,6 +104,15 @@ export class Estate {
     this.projects = s.projects;
     this.nextId = s.nextId;
     for (const port of this.land.ports) this.supply(port);
+  }
+  /** Games from before there was fresh food and gas get the places that make them. */
+  modernise(): void {
+    PORT_TRADE.forEach(({ makes }, portId) => {
+      for (const kind of ['fishery', 'gasterminal'] as const) {
+        if (makes.includes(PLANTS[kind].makes!) && !this.plantsAt(portId).some((p) => p.kind === kind)) this.plants.push({ id: this.nextId++, kind, portId, mine: false });
+      }
+      this.supply(this.land.ports[portId]!);
+    });
   }
 
   // ---- What is owned -----------------------------------------------------------------

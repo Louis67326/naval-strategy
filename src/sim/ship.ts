@@ -6,6 +6,7 @@ import type { Duty } from './fleet';
 import type { Foreign } from './traffic';
 import { Damage, type Surroundings } from './damage';
 import { halfBreadth, type ShipSpec, type Stores } from './shipSpec';
+import { upgradedSpec, type UpgradeId } from './upgrades';
 import type { WaveField } from './waves';
 
 /** Vertical slice of hull. `x`, `z` are relative to the centre of gravity. */
@@ -75,6 +76,16 @@ export class Ship {
   lost = false;
   /** Seconds since she was lost. */
   sinkingFor = 0;
+  /** The design it was built to. `spec` is that with the upgrades fitted since. */
+  readonly model: ShipSpec;
+  spec: ShipSpec;
+  upgrades: UpgradeId[] = [];
+  /** Hull colour chosen by the owner, as a position in PAINTS. Null is the colour it was built in. */
+  paint: number | null = null;
+  /** Under tow: by which ship, and how fast that can pull as a share of this ship's own top speed. */
+  tow: { by: number; share: number } | null = null;
+  /** Supply ship alongside. */
+  tendedBy: number | null = null;
 
   readonly mass: number;
   /** Centre of gravity in design space. */
@@ -84,7 +95,9 @@ export class Ship {
   private readonly heaveDampingPerArea: number;
   private readonly rollDamping: number;
 
-  constructor(readonly id: number, readonly spec: ShipSpec, x: number, z: number, heading: number) {
+  constructor(readonly id: number, spec: ShipSpec, x: number, z: number, heading: number) {
+    this.model = spec;
+    this.spec = spec;
     this.name = spec.name;
     this.damage = new Damage(spec);
     this.stores = spec.stores ? { ...spec.stores } : null;
@@ -124,6 +137,13 @@ export class Ship {
     this.orientation = quatFromHeading(heading);
     this.prevPosition = this.position;
     this.prevOrientation = this.orientation;
+  }
+
+  /** Fit these upgrades and no others. */
+  refit(upgrades: readonly UpgradeId[]): void {
+    this.upgrades = [...upgrades];
+    this.spec = upgradedSpec(this.model, upgrades);
+    this.damage.refit(this.spec);
   }
 
   private metacentricHeight(bm: number): number {
@@ -176,7 +196,7 @@ export class Ship {
     this.throttle = approach(
       this.throttle, clamp(this.throttleOrder, -0.4, 1) * this.enginePower, dt / spec.engineLag);
     this.rudder = approach(
-      this.rudder, clamp(this.rudderOrder, -1, 1) * spec.maxRudder, spec.rudderRate * this.damage.output('steering') * dt);
+      this.rudder, clamp(this.rudderOrder, -1, 1) * spec.maxRudder, spec.rudderRate * (this.tow ? 1 : this.damage.output('steering')) * dt);
 
     // Buoyancy: every column pushes up with the weight of the water it displaces.
     let lift = 0;
@@ -288,7 +308,7 @@ export class Ship {
   get yawInertia(): number { return this.inertia.y; }
 
   /** Share of engine power available, 0..1. */
-  get enginePower(): number { return this.lost ? 0 : this.damage.output('engine'); }
+  get enginePower(): number { return this.lost ? 0 : this.tow ? this.tow.share : this.damage.output('engine'); }
 
   /** 1 upright, 0 on her side, negative upside down. */
   get uprightness(): number { return rotate(this.orientation, vec(0, 1, 0)).y; }
@@ -301,7 +321,7 @@ export class Ship {
       heightOf: (p) => this.toWorld(p).y,
       seaAbove: (p) => { const w = this.toWorld(p); return waves.sample(w.x, w.z, time).height - w.y; },
       list: this.roll, inPort: this.dockedAt !== null, lost: this.lost,
-      sealed: this.spec.submarine,
+      sealed: this.spec.submarine, helped: this.tow !== null || this.tendedBy !== null,
     };
     this.damage.step(dt, around, rng);
     if (this.lost) return false;

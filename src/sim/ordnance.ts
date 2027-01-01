@@ -1,4 +1,5 @@
 import { add, bearingOf, clamp, scale, vec, wrapAngle, type Vec3 } from './math';
+import { HELICOPTER_REACH } from './air';
 import { detects, inSight } from './sensors';
 import type { Ship } from './ship';
 import { halfBreadth, insideShip, type StoreKind } from './shipSpec';
@@ -54,7 +55,7 @@ const flat = (a: { x: number; z: number }, b: { x: number; z: number }): number 
 /** How loud a ship is under water. 1 is a large ship at full speed. */
 export function noise(ship: Ship): number {
   const share = Math.min(1, Math.abs(ship.speed) / ship.spec.maxSpeed);
-  if (ship.spec.submarine) return (0.1 + 0.9 * share ** 2) * (ship.depth > 50 ? 0.7 : 1);
+  if (ship.spec.submarine) return (ship.spec.quiet ?? 1) * (0.1 + 0.9 * share ** 2) * (ship.depth > 50 ? 0.7 : 1);
   return (0.35 + 0.65 * share ** 2) * clamp(Math.sqrt(ship.spec.length / 150), 0.7, 1.2);
 }
 
@@ -76,7 +77,7 @@ export class Ordnance {
   }
   private use(ship: Ship, kind: StoreKind): void {
     ship.stores![kind]--;
-    this.busy.set(`${ship.id} ${kind}`, this.world.time + RELOAD[kind]);
+    this.busy.set(`${ship.id} ${kind}`, this.world.time + (kind === 'interceptors' && ship.spec.shield ? ship.spec.shield.reload : RELOAD[kind]));
   }
   private find(id: number): Ship | undefined { return this.world.ships.find((s) => s.id === id && !s.lost); }
   /**
@@ -88,11 +89,17 @@ export class Ordnance {
       || (m.foreign ? !ship.foreign && this.world.piracy!.isOutlaw(ship.id) : ship.foreign !== null));
   }
 
+  /** Is this weapon on the other side? Ships shoot down whatever threatens their friends. */
+  private enemy(m: Munition, ship: Ship): boolean {
+    return this.world.trade ? !ship.lost && m.foreign !== (ship.foreign !== null) : this.hostile(m, ship);
+  }
+
   // ---- Launching -------------------------------------------------------------------
 
   /** Why a weapon cannot be fired now, or null if it can. */
   problem(ship: Ship, kind: 'missiles' | 'torpedoes', target: Ship | null): string | null {
     const rule = kind === 'missiles' ? MISSILE : TORPEDO;
+    const byAir = kind === 'torpedoes' && ship.spec.helicopters !== undefined;
     if (!ship.spec.stores?.[kind]) return 'Not carried';
     if (!ship.stores![kind]) return kind === 'missiles' ? 'No missiles left' : 'No torpedoes left';
     if (ship.damage.output('launchers') === 0) return 'Launchers out of action';
@@ -105,9 +112,10 @@ export class Ordnance {
     if (!ship.foreign && this.world.contacts) {
       const contact = this.world.contacts.list.get(target.id);
       if (!contact || this.world.time - contact.seenAt > 15) return 'Contact lost';
-      if (contact.error > 600) return 'Position too uncertain';
+      if (contact.error > (byAir ? 3000 : 600)) return 'Position too uncertain';
     }
     const range = flat(ship.position, target.position);
+    if (byAir) return range > HELICOPTER_REACH ? 'Out of range' : this.world.air.problem(ship) ?? null;
     if (range > rule.max) return 'Out of range';
     if (range < rule.min) return 'Too close';
     if (land && !inSight(land, ship.position, target.position)) return 'Land is in the way';
@@ -119,6 +127,11 @@ export class Ordnance {
     const target = this.find(targetId) ?? null;
     const problem = this.problem(ship, kind, target);
     if (problem || !target) return fail(problem ?? 'Tap a ship to aim');
+    if (kind === 'torpedoes' && ship.spec.helicopters) {
+      ship.stores!.torpedoes--;
+      this.world.air.attack(ship, target);
+      return ok('A helicopter is on its way.');
+    }
     this.use(ship, kind);
     this.fire(kind === 'missiles' ? 'missile' : 'torpedo', ship, target);
     if (!ship.foreign && target.foreign) this.world.piracy?.onLaunch(ship, target);
@@ -134,6 +147,14 @@ export class Ordnance {
       : vec(ship.position.x + out.x * 30, -4 - ship.depth, ship.position.z + out.z * 30);
     this.spawn(kind, ship.id, ship.foreign !== null, target, start,
       kind === 'missile' ? vec(out.x * 60, 45, out.z * 60) : scale(out, 15));
+  }
+
+  /** A torpedo let go by a helicopter. */
+  dropTorpedo(ship: Ship, target: Ship, from: Vec3): void {
+    const to = bearingOf(target.position.x - from.x, target.position.z - from.z);
+    this.spawn('torpedo', ship.id, ship.foreign !== null, target, vec(from.x, -4, from.z), vec(Math.sin(to) * 15, 0, -Math.cos(to) * 15));
+    this.world.report({ type: 'splash', position: vec(from.x, 0, from.z) });
+    if (!ship.foreign && target.foreign) this.world.piracy?.onLaunch(ship, target);
   }
 
   private spawn(kind: MunitionKind, ownerId: number, foreign: boolean, target: Ship, at: Vec3, velocity: Vec3): Munition {
@@ -351,7 +372,7 @@ export class Ordnance {
     m.velocity = scale(to, speed / size);
     if (range <= Math.max(25, speed * dt * 1.5)) {
       this.world.report({ type: 'burst', position: prey.position });
-      if (this.world.rng.next() < INTERCEPTOR.kill) this.items = this.items.filter((o) => o !== prey);
+      if (this.world.rng.next() < (this.find(m.ownerId)?.spec.shield?.kill ?? INTERCEPTOR.kill)) this.items = this.items.filter((o) => o !== prey);
       return false;
     }
     m.position = add(m.position, scale(m.velocity, dt));
@@ -378,10 +399,11 @@ export class Ordnance {
     const { world } = this;
     for (const m of this.items.filter((o) => o.kind === 'missile' && o.noticed)) {
       for (const ship of world.ships) {
-        if (!this.hostile(m, ship) || ship.submerged || !this.ready(ship, 'interceptors') || ship.damage.output('sensors') === 0) continue;
+        const shield = ship.spec.shield ?? { reach: INTERCEPTOR.reach, salvo: 1 };
+        if (!this.enemy(m, ship) || ship.submerged || !this.ready(ship, 'interceptors') || ship.damage.output('sensors') === 0) continue;
         const range = flat(ship.position, m.position);
         const shots = this.items.filter((o) => o.kind === 'interceptor' && o.targetId === m.id).length;
-        if (range > INTERCEPTOR.reach || range < 400 || shots >= (range < 2800 ? 2 : 1)) continue;
+        if (range > shield.reach || range < 400 || shots >= (range < 2800 ? 2 : 1) * shield.salvo) continue;
         if (world.land && !inSight(world.land, ship.position, m.position)) continue;
         this.use(ship, 'interceptors');
         const up = add(ship.position, vec(0, ship.spec.freeboard + 8, 0));
@@ -410,7 +432,7 @@ export class Ordnance {
     const { world } = this;
     for (const ship of world.ships) {
       if (!ship.spec.closeIn || ship.lost || ship.damage.output('sensors') === 0) continue;
-      const m = this.items.filter((o) => o.kind === 'missile' && o.noticed && this.hostile(o, ship) && flat(o.position, ship.position) < CLOSE_IN.reach)
+      const m = this.items.filter((o) => o.kind === 'missile' && o.noticed && this.enemy(o, ship) && flat(o.position, ship.position) < CLOSE_IN.reach)
         .sort((a, b) => flat(a.position, ship.position) - flat(b.position, ship.position))[0];
       if (!m) continue;
       if ((world.tick + ship.id) % 8 === 0) {

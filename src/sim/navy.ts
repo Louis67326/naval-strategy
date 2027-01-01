@@ -30,16 +30,17 @@ export interface NavyState {
 const DUTY = 0.1;
 const START_MONEY = 1_500_000;
 /** What it does not spend goes back to the companies. */
-const MOST_MONEY = 6_000_000;
+const MOST_MONEY = 10_000_000;
 /** Seconds of steady fire that a full magazine holds. */
 const FIRE_TIME = 240;
 const TURNAROUND = 180;
 /** What the navy would like to have, in the order it buys. */
-const ESTABLISHMENT: [classId: string, count: number][] = [['patrol', 2], ['frigate', 3], ['submarine', 1], ['destroyer', 2]];
+const ESTABLISHMENT: [classId: string, count: number][] = 
+  [['patrol', 2], ['corvette', 1], ['frigate', 3], ['submarine', 1], ['missileboat', 1], ['destroyer', 2], ['cruiser', 1]];
 /** What it has bought by the time the game begins, and where it lies. */
 const FOUNDED: [classId: string, portId: number][] = [['patrol', 7], ['patrol', 3], ['frigate', 0], ['frigate', 5], ['destroyer', 0], ['submarine', 7]];
 
-export const fullShells = (spec: ShipSpec): number => (spec.guns ?? []).reduce((a, g) => a + Math.round(FIRE_TIME / g.reload), 0);
+export const fullShells = (spec: ShipSpec): number => (spec.guns ?? []).reduce((a, g) => a + g.barrels * Math.round(FIRE_TIME / g.reload), 0);
 const shellPrice = (spec: ShipSpec): number => spec.guns?.[0]?.shellCost ?? 0;
 
 /** The navy's money and ships. It sends out nothing that it has not bought, and fires nothing it has not paid for. */
