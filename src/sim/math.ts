@@ -61,7 +61,7 @@ export function bearingOf(dx: number, dz: number): number {
 
 /** Small seeded generator (mulberry32) so that every run is repeatable. */
 export class Rng {
-  constructor(private state: number) {}
+  constructor(public state: number) {}
   next(): number {
     this.state = (this.state + 0x6d2b79f5) | 0;
     let t = this.state;

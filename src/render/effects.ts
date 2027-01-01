@@ -79,6 +79,7 @@ export class Effects {
   }
 
   handle(event: SimEvent): void {
+    if (!('position' in event)) return;
     const rand = (s: number): number => (Math.random() - 0.5) * 2 * s;
     const { x, y, z } = event.position;
     if (event.type === 'fired') {
@@ -99,6 +100,13 @@ export class Effects {
         this.emit({
           x: x + rand(1.5), y, z: z + rand(1.5), vx: rand(3.5), vy: 7 + up * 24, vz: rand(3.5),
           size: 3.5, grow: 2.2, life: 1.4 + up * 1.7, r: 0.82, g: 0.9, b: 0.95, alpha: 0.6, gravity: 11,
+        });
+      }
+    } else if (event.type === 'landfall') {
+      for (let i = 0; i < 24; i++) {
+        this.emit({
+          x, y, z, vx: rand(6), vy: 5 + Math.random() * 14, vz: rand(6), size: 4, grow: 5,
+          life: 1.5 + Math.random() * 2, r: 0.3, g: 0.25, b: 0.18, alpha: 0.6, gravity: 5, slow: 0.6,
         });
       }
     } else {

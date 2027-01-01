@@ -12,26 +12,42 @@
   </head>
   <body>
     <canvas id="scene"></canvas>
+    <div id="labels"></div>
     <div id="hud">
       <div id="readout">
+        <div id="money"></div>
         <div id="name"></div>
         <div id="speed"></div>
         <div id="heading"></div>
+        <div id="cargo"></div>
         <div id="fps"></div>
       </div>
-      <div id="menu">
-        <button id="sea" type="button"></button>
+      <div id="bar">
         <button id="switch" type="button"></button>
+        <button id="warp" class="trading" type="button"></button>
+        <button id="chart" class="trading" type="button">Chart</button>
+        <button id="menu" type="button">Menu</button>
       </div>
+      <div id="toast" role="status" hidden></div>
       <div id="throttle" class="slider" aria-label="Speed"></div>
       <div id="throttle-label"></div>
       <div id="rudder" class="slider" aria-label="Rudder"></div>
       <div id="rudder-label"><span>Port</span><span>Starboard</span></div>
       <div id="status"></div>
+      <button id="port" class="trading" type="button" hidden></button>
       <button id="scope" type="button"></button>
       <button id="fire" type="button">Fire</button>
       <div id="reticle" hidden></div>
     </div>
+    <section id="chart-panel" class="panel" hidden></section>
+    <section id="port-panel" class="panel" hidden></section>
+    <section id="menu-panel" class="panel" hidden>
+      <button id="sea" type="button"></button>
+      <button id="mode" type="button"></button>
+      <button id="export" class="trading" type="button">Save to a file</button>
+      <button id="import" class="trading" type="button">Load from a file</button>
+      <button id="new-game" class="trading" type="button">Start again</button>
+    </section>
     <div id="error" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

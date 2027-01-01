@@ -4,7 +4,7 @@ A modern naval strategy game for iPad Safari. You start with a cargo ship, buy g
 one port, sell them for more at another, and use the profit to build a bigger merchant
 fleet and the warships that protect it.
 
-**Status:** milestone 1 is built. Everything else here is a design, and its numbers are
+**Status:** milestones 1 and 2 are built. Everything else here is a design, and its numbers are
 starting values to tune by playing.
 
 ## 1. Principles
@@ -29,7 +29,7 @@ tests/        Vitest. Runs the simulation with no browser.
 - `World.step()` always advances exactly 1/60 s. Rendering interpolates between steps, so
   a slow frame never changes the physics.
 - Changes enter through commands (`setHelm`, `setAim`, `setTrigger`, later `buyGoods`,
-  `orderRoute`). One-off happenings leave as events (`fired`, `splash`, `hit`).
+  `setCourse`). One-off happenings leave as events (`fired`, `splash`, `hit`).
 - Randomness comes from a seeded generator. Same seed and commands, same result, which
   makes tests, saves and bug reports repeatable.
 - The boundary is enforced: `tsconfig.sim.json` compiles `src/sim` without browser types,
@@ -120,9 +120,13 @@ You own the cargo you carry. If the ship sinks, the cargo and the money in it ar
 that is what makes escorts worth buying.
 
 ### Ports
-Start with 8 ports on a 60 x 60 km map. Each has goods it produces (cheap), goods it
-consumes (dear), a berth size limit, and services such as repair or shipyard. Docking means
-entering the harbour zone below 3 knots; loading takes time in proportion to cargo.
+Eight ports on six islands, on a map about 20 km across. The first idea of 60 km made every
+trip over an hour; now a coaster's trip is about 20 minutes, or under 2 at 15x time. Each
+port has goods it produces (cheap), goods it consumes (dear) and a berth size limit; three
+have shipyards. Docking means being inside the ring of buoys below 3 knots. Ships in harbour
+get help from tugs, because a rudder does little at low speed.
+
+Later: loading time in proportion to cargo, and repairs.
 
 ### Goods
 | Good | Base price per tonne | Character |
@@ -139,7 +143,7 @@ entering the harbour zone below 3 knots; loading takes time in proportion to car
 Each port has stock and a normal stock level for each good.
 
 ```
-price = base * clamp((normal stock / stock) ^ elasticity, 0.4, 2.5)
+price = base * clamp((normal stock / stock) ^ 0.5, 0.4, 2.5)
 ```
 
 - Buying lowers stock and raises the price as you buy; selling does the reverse. Large
@@ -147,7 +151,7 @@ price = base * clamp((normal stock / stock) ^ elasticity, 0.4, 2.5)
 - Production and consumption pull stock back to normal over time.
 - A 4% gap between buy and sell price stops profit from trading within one port.
 - Prices seen from afar show their age. Visiting a port refreshes them.
-- Events (strike, shortage, war) move prices for a while.
+- Later: events (strike, shortage, war) that move prices for a while.
 
 ### Shipbuilding
 Ships are bought at shipyards with money and delivered after a build time.
@@ -163,10 +167,15 @@ Ships are bought at shipyards with money and delivered after a build time.
 | Destroyer | none | 32 kn | 4,000,000 |
 | Submarine | none | 24 kn | 3,500,000 |
 
-Running costs are fuel, repairs and ammunition, all paid in money. A player who is broke
-with no ship gets a basic coaster, so the game cannot be lost for good.
+Patrol ship, frigate and submarine arrive with the combat milestones; the rest can be bought
+now. Running costs are fuel, later repairs and ammunition, all paid in money. Fuel never puts
+you in debt. A player who docks with almost no money, no cargo and no order gets a $20,000
+advance, so the game cannot be lost for good.
 
 ## 6. Cargo routes
+
+Built in milestone 2: pick a port on the chart and the ship finds its own way round the land,
+steers there and docks. Time can run at 5x or 15x. Still to come:
 
 - A route is a list of stops, each with orders: buy up to N tonnes below price X, sell
   above price Y, wait until full.
@@ -222,7 +231,7 @@ Tests run on every push. Only a passing build is published.
 | # | Contents | Done when |
 |---|---|---|
 | **1. At sea** (built) | Waves, buoyancy, steering, one warship, one cargo ship, working gun, touch controls, publishing | You can sail both ships and hit the cargo ship with the gun |
-| **2. Trade** | Map with land, 4 then 8 ports, docking, goods, prices, buying and selling, buying ships, saving | You can go from the starter ship to a second ship by trading |
+| **2. Trade** (built) | Map with land, 8 ports, autopilot, time speed-up, docking, goods, prices, buying and selling, buying ships, saving | You can go from the starter ship to a second ship by trading |
 | **3. Damage** | Compartments, flooding, fire, repair, sinking, more guns | Ships sink believably and can be saved |
 | **4. Fleet** | Strategic map, several ships, automatic routes, escorts, time controls | A 10-ship fleet runs itself |
 | **5. Enemies** | Pirates, raiders, radar and contacts, AI layers | Unescorted rich routes get attacked; escorts pay off |
@@ -236,6 +245,6 @@ Trade comes second because it is the heart of the game and everything else is pa
 | Risk | Answer |
 |---|---|
 | Ocean shading too slow on older iPads | Automatic resolution now; fewer waves as a later fallback |
-| Many ships with full physics | Simple route model beyond about 5 km from the camera |
+| Many ships with full physics | Simple motion, with no buoyancy sums, beyond 3 km from the ship being watched |
 | Real distances are dull | Compact map, time speed-up, automatic routes |
-| Safari clears saved games | Export and import of saves as a file |
+| Safari clears saved games | Saves can be exported and loaded as a file |

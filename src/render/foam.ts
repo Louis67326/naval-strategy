@@ -9,6 +9,8 @@ import { vec } from '../sim/math';
 const SIZE = 1400;
 const RESOLUTION = 1024;
 const TRAIL_POINTS = 90;
+/** Wakes drawn at once; only ships inside the map count. */
+const MAX_TRAILS = 12;
 const TRAIL_SPACING = 7;
 const TRAIL_SECONDS = 75;
 const MAX_RINGS = 24;
@@ -34,7 +36,7 @@ export class FoamMap {
   private readonly geometry = new BufferGeometry();
 
   constructor(private readonly ships: readonly Ship[]) {
-    const quads = ships.length * TRAIL_POINTS + MAX_RINGS;
+    const quads = MAX_TRAILS * TRAIL_POINTS + MAX_RINGS;
     this.positions = new Float32Array(quads * 4 * 3);
     this.data = new Float32Array(quads * 4 * 4);
     const index = new Uint32Array(quads * 6);
@@ -63,7 +65,6 @@ export class FoamMap {
     }));
     mesh.frustumCulled = false;
     this.scene.add(mesh);
-    for (const ship of ships) this.trails.set(ship, []);
   }
 
   addSplash(x: number, z: number, time: number): void {
@@ -74,7 +75,8 @@ export class FoamMap {
   /** Call once per simulation step batch. */
   record(time: number): void {
     for (const ship of this.ships) {
-      const trail = this.trails.get(ship)!;
+      let trail = this.trails.get(ship);
+      if (!trail) this.trails.set(ship, trail = []);
       const bow = ship.toWorld(vec(ship.spec.length * 0.47, 0, 0));
       const last = trail[trail.length - 1];
       if (last && Math.hypot(bow.x - last.x, bow.z - last.z) < TRAIL_SPACING) continue;
@@ -88,7 +90,9 @@ export class FoamMap {
     const texel = SIZE / RESOLUTION;
     this.centre.set(Math.round(focus.x / texel) * texel, Math.round(focus.z / texel) * texel);
     let quad = 0;
-    for (const ship of this.ships) quad = this.writeTrail(ship, time, quad);
+    const near = this.ships.filter((s) =>
+      Math.hypot(s.position.x - focus.x, s.position.z - focus.z) < SIZE).slice(0, MAX_TRAILS);
+    for (const ship of near) quad = this.writeTrail(ship, time, quad);
     for (const ring of this.rings) {
       const age = (time - ring.time) / RING_SECONDS;
       if (age < 0 || age >= 1) continue;
@@ -121,7 +125,7 @@ export class FoamMap {
 
   private writeTrail(ship: Ship, time: number, quad: number): number {
     const bow = ship.toWorld(vec(ship.spec.length * 0.47, 0, 0));
-    const points = [...this.trails.get(ship)!, { x: bow.x, z: bow.z, time, strength: Math.min(1, Math.abs(ship.speed) / 9) }];
+    const points = [...(this.trails.get(ship) ?? []), { x: bow.x, z: bow.z, time, strength: Math.min(1, Math.abs(ship.speed) / 9) }];
     let previous: { lx: number; lz: number; rx: number; rz: number; s: number } | null = null;
     for (let i = 0; i < points.length; i++) {
       const p = points[i]!;
