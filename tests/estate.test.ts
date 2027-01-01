@@ -109,7 +109,7 @@ describe('free fuel and munitions', () => {
     world.estate!.buyPlant(world.estate!.plants.find((p) => p.kind === 'shipyard' && p.portId === 7)!.id);
     const before = world.trade!.money;
     const ship = world.mine[0]!;
-    expect(world.orderShip(ship.id, 'freighter').ok).toBe(true);
+    expect(world.orderShip('freighter', ship.dockedAt!).ok).toBe(true);
     expect(before - world.trade!.money).toBe(320_000);
     world.drill(ship.id);
     expect(world.repairCost(ship.id)).toBe(0);

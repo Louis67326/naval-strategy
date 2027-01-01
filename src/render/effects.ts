@@ -5,6 +5,7 @@ import type { Vec3 } from '../sim/math';
 import type { SimEvent } from '../sim/world';
 import { Builder } from './builder';
 import { outdoors } from './material';
+import { strew, type Plume } from './plume';
 import { DEBRIS, FIRE, Particles, SPARK, SPRAY } from './particles';
 
 const MAX_SHELLS = 16;
@@ -127,32 +128,33 @@ export class Effects {
     }
   }
 
-  funnelSmoke(at: Vec3, power: number): void {
+  /** `ago`, here and below: seconds of game time since it left the ship. */
+  funnelSmoke(at: Vec3, power: number, { life, grow }: Plume, ago: number): void {
     const shade = 0.34 - 0.2 * power;
     this.particles.emit({
-      x: at.x, y: at.y, z: at.z, vx: rand(0.4), vy: 3.5 + 3 * power, vz: rand(0.4), size: 1.5, grow: 1.5,
-      life: 8 + 7 * Math.random(), r: shade, g: shade, b: shade, alpha: 0.05 + 0.13 * power, slow: 0.55, gravity: -0.35, windage: 1,
+      x: at.x, y: at.y, z: at.z, vx: rand(0.4), vy: 3.5 + 3 * power, vz: rand(0.4), size: 1.5, grow: grow * (0.8 + 0.4 * Math.random()),
+      life: life * (0.55 + 0.45 * Math.random()), ago, r: shade, g: shade, b: shade, alpha: 0.05 + 0.13 * power, slow: 0.55, gravity: -0.35, windage: 1,
     });
   }
 
-  blaze(at: Vec3, strength: number): void {
+  blaze(at: Vec3, strength: number, ago: number): void {
     const { x, y, z } = at;
     const p = this.particles;
-    for (let i = 0; i < 2; i++) p.emit({ ...FLAME, x: x + rand(1.4), y, z: z + rand(1.4), vx: rand(0.8), vy: 4 + 5 * strength, size: 2 + 3 * strength, grow: 1.2, life: 0.55 + 0.7 * Math.random(), r: 4.5, g: 1.55, b: 0.28, alpha: 0.8, windage: 0.3 });
-    if (Math.random() < 0.8) p.emit({ ...SOOT, x, y: y + 4, z, vx: rand(1), vy: 6 + 3 * Math.random(), vz: rand(1), size: 4 + 3 * strength, grow: 2.4, life: 10 + 8 * Math.random(), alpha: 0.42, slow: 0.35, gravity: -0.9 });
-    if (Math.random() < 0.35 * strength) p.emit({ x, y: y + 1, z, vx: rand(2.5), vy: 7 + Math.random() * 7, vz: rand(2.5), size: 0.12, life: 1.5 + Math.random() * 2.5, r: 8, g: 3, b: 0.6, slow: 0.6, gravity: -0.6, windage: 1, kind: SPARK });
+    for (let i = 0; i < 2; i++) p.emit({ ...FLAME, ago, x: x + rand(1.4), y, z: z + rand(1.4), vx: rand(0.8), vy: 4 + 5 * strength, size: 2 + 3 * strength, grow: 1.2, life: 0.55 + 0.7 * Math.random(), r: 4.5, g: 1.55, b: 0.28, alpha: 0.8, windage: 0.3 });
+    if (Math.random() < 0.8) p.emit({ ...SOOT, ago, x, y: y + 4, z, vx: rand(1), vy: 6 + 3 * Math.random(), vz: rand(1), size: 4 + 3 * strength, grow: 2.4, life: 10 + 8 * Math.random(), alpha: 0.42, slow: 0.35, gravity: -0.9 });
+    if (Math.random() < 0.35 * strength) p.emit({ ago, x, y: y + 1, z, vx: rand(2.5), vy: 7 + Math.random() * 7, vz: rand(2.5), size: 0.12, life: 1.5 + Math.random() * 2.5, r: 8, g: 3, b: 0.6, slow: 0.6, gravity: -0.6, windage: 1, kind: SPARK });
   }
 
   /** Water thrown aside by the bow: `out` points away from the ship. */
-  bowSpray(at: Vec3, out: { x: number; z: number }, ahead: { x: number; z: number }, force: number): void {
+  bowSpray(at: Vec3, out: { x: number; z: number }, ahead: { x: number; z: number }, force: number, ago: number): void {
     const s = (0.4 + 0.6 * Math.random()) * force;
     this.particles.emit({
-      ...WATER, x: at.x + rand(0.8), y: at.y + 0.3, z: at.z + rand(0.8), vx: out.x * 6 * s + ahead.x * 4 * s, vy: 2.5 + 5 * s, vz: out.z * 6 * s + ahead.z * 4 * s,
+      ...WATER, ago, x: at.x + rand(0.8), y: at.y + 0.3, z: at.z + rand(0.8), vx: out.x * 6 * s + ahead.x * 4 * s, vy: 2.5 + 5 * s, vz: out.z * 6 * s + ahead.z * 4 * s,
       size: 1 + 0.9 * force, grow: 1.9, life: 0.9 + 0.7 * Math.random() + 0.3 * force, alpha: 0.6, gravity: 9.5, slow: 0.35, windage: 0.5,
     });
   }
 
-  update(dt: number, shells: readonly Shell[], munitions: readonly Munition[], alpha: number): void {
+  update(dt: number, gameDt: number, shells: readonly Shell[], munitions: readonly Munition[], alpha: number): void {
     for (const f of this.flashes) f.left -= dt;
     while (this.flashes.length && this.flashes[0]!.left <= 0) this.flashes.shift();
 
@@ -168,9 +170,8 @@ export class Effects {
     }
     this.shells.instanceMatrix.needsUpdate = true;
 
-    this.trail += dt * 40;
-    const puffs = Math.min(4, Math.floor(this.trail));
-    this.trail %= 1;
+    const shares: number[] = [];
+    this.trail = strew(this.trail, 40, gameDt, (share) => shares.push(share), 30);
     this.munitions.count = Math.min(MAX_MUNITIONS, munitions.length);
     for (let i = 0; i < this.munitions.count; i++) {
       const s = munitions[i]!;
@@ -178,17 +179,17 @@ export class Effects {
       q.setFromUnitVectors(ahead, new Vector3(s.velocity.x, s.velocity.y, s.velocity.z).normalize());
       const size = s.kind === 'missile' ? 1 : s.kind === 'torpedo' ? 0.9 : 0.55;
       this.munitions.setMatrixAt(i, m.compose(at, q, new Vector3(3 * size, 0.75 * size, 0.75 * size)));
-      for (let n = 0; n < puffs; n++) {
-        const back = (n + Math.random()) / 40;
+      for (const share of shares) {
+        const back = (1 - share) * gameDt;
         const x = at.x - s.velocity.x * back;
         const z = at.z - s.velocity.z * back;
         if (s.kind === 'torpedo') {
           // A line of bubbles is all there is to see from above.
-          if (s.position.y > -25) this.particles.emit({ ...WATER, x, y: 0.4, z, vx: rand(0.5), vz: rand(0.5), size: 1.4, grow: 0.5, life: 5, alpha: 0.45 });
+          if (s.position.y > -25) this.particles.emit({ ...WATER, ago: back, x, y: 0.4, z, vx: rand(0.5), vz: rand(0.5), size: 1.4, grow: 0.5, life: 5, alpha: 0.45 });
         } else {
           const y = at.y - s.velocity.y * back;
-          this.particles.emit({ ...FLAME, x, y, z, size: 1.8 * size, life: 0.14, r: 7, g: 3.6, b: 1.2 });
-          this.particles.emit({ x, y, z, size: 1.3, grow: 1.3, life: 3.5, r: 0.82, g: 0.82, b: 0.82, alpha: 0.2, windage: 1, slow: 0.5 });
+          this.particles.emit({ ...FLAME, ago: back, x, y, z, size: 1.8 * size, life: 0.14, r: 7, g: 3.6, b: 1.2 });
+          this.particles.emit({ ago: back, x, y, z, size: 1.3, grow: 1.3, life: 3.5, r: 0.82, g: 0.82, b: 0.82, alpha: 0.2, windage: 1, slow: 0.5 });
         }
       }
     }

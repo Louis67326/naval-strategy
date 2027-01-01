@@ -11,7 +11,7 @@ export const CAPACITY = 9000;
 /** Numbers kept for each. */
 const STRIDE = 20;
 /** The clock starts again after this many seconds, to keep it exact. */
-const CLOCK = 2048;
+const CLOCK = 8192;
 
 export const SMOKE = 0;
 export const SPRAY = 1;
@@ -33,6 +33,8 @@ export interface Particle {
   /** How much the wind carries it, 0 to 1. */
   windage: number;
   kind: number;
+  /** Lives in game time, like the ship it belongs to, and was given off this many seconds of game time ago. */
+  ago: number;
 }
 
 /** One soft round puff. R and G: which way its surface faces. B: thickness. A: a cloud of drops. */
@@ -84,10 +86,13 @@ export class Particles {
   private next = 0;
   private from = 0;
   private fresh = 0;
-  private clock = 0;
-  /** Until when anything is in the air. */
-  private busy = 0;
-  private readonly uniforms = { ...AIR, uNow: { value: 0 }, uPuff: { value: puffTexture() }, uWind: { value: new Vector3() } };
+  /** Everything has to be sent again. */
+  private stale = false;
+  /** Seconds as the player lives them, and as the ships do: the game can run faster. */
+  private readonly clocks = [0, 0];
+  /** Until when anything is in the air, by each clock. */
+  private readonly busy = [0, 0];
+  private readonly uniforms = { ...AIR, uNow: { value: [0, 0] }, uPuff: { value: puffTexture() }, uWind: { value: new Vector3() } };
 
   constructor() {
     for (let i = 0; i < CAPACITY; i++) this.data[i * STRIDE + 3] = -1e6;
@@ -103,15 +108,15 @@ export class Particles {
       blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
       vertexShader: /* glsl */ `
         ${COMMON_GLSL}
-        uniform float uNow;
+        uniform float uNow[2];
         uniform vec3 uWind;
-        attribute vec4 aStart, aSpeed, aTint, aForm, aKind; // place+birth, velocity+life, colour+alpha, size+growth+gravity+drag, kind+seed+windage
+        attribute vec4 aStart, aSpeed, aTint, aForm, aKind; // place+birth, velocity+life, colour+alpha, size+growth+gravity+drag, kind+seed+windage+clock
         varying vec2 vUv, vTurn;
         varying vec4 vTint;
         varying vec3 vLight;
         varying float vFog, vAge, vKind;
         void main() {
-          float age = uNow - aStart.w;
+          float age = (aKind.w > 0.5 ? uNow[1] : uNow[0]) - aStart.w;
           float t = age / aSpeed.w;
           gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
           if (t < 0.0 || t >= 1.0) return;
@@ -177,7 +182,7 @@ export class Particles {
             gl_FragColor = vec4(c * vTint.a * fade * (1.0 - vFog), body * vTint.a * fade * 0.35);
             return;
           }
-          float body = vKind > 0.5 ? max(puff.a * 0.7, puff.b * 0.5) * smoothstep(1.0, 0.45, length(vUv - 0.5) * 2.0) : smoothstep(vAge * 0.45, vAge * 0.45 + 0.55, puff.b);
+          float body = vKind > 0.5 ? max(puff.a * 0.7, puff.b * 0.5) * smoothstep(1.0, 0.45, length(vUv - 0.5) * 2.0) : smoothstep(vAge * 0.7, vAge * 0.7 + 0.5, puff.b);
           float a = body * vTint.a * fade * smoothstep(0.0, 0.04, vAge);
           if (a < 0.004) discard;
           vec2 n = puff.rg * 2.0 - 1.0;
@@ -200,19 +205,33 @@ export class Particles {
   emit(p: Partial<Particle> & { x: number; y: number; z: number }): void {
     const at = this.next * STRIDE;
     const life = p.life ?? 1;
+    const own = p.ago === undefined ? 0 : 1;
+    const born = this.clocks[own]! - (p.ago ?? 0);
     this.data.set([
-      p.x, p.y, p.z, this.clock, p.vx ?? 0, p.vy ?? 0, p.vz ?? 0, life, p.r ?? 1, p.g ?? 1, p.b ?? 1, p.alpha ?? 1,
-      p.size ?? 1, p.grow ?? 0, p.gravity ?? 0, p.slow ?? 0, p.kind ?? SMOKE, Math.random(), p.windage ?? 0, 0,
+      p.x, p.y, p.z, born, p.vx ?? 0, p.vy ?? 0, p.vz ?? 0, life, p.r ?? 1, p.g ?? 1, p.b ?? 1, p.alpha ?? 1,
+      p.size ?? 1, p.grow ?? 0, p.gravity ?? 0, p.slow ?? 0, p.kind ?? SMOKE, Math.random(), p.windage ?? 0, own,
     ], at);
     this.next = (this.next + 1) % CAPACITY;
     this.fresh++;
-    this.busy = Math.max(this.busy, this.clock + life);
+    this.busy[own] = Math.max(this.busy[own]!, born + life);
   }
   /** Calls `make` about `n` times, fewer on lower settings. */
   burst(n: number, make: (i: number) => void): void {
     const count = n * this.share;
     const whole = Math.floor(count) + (Math.random() < count % 1 ? 1 : 0);
     for (let i = 0; i < whole; i++) make(i);
+  }
+
+  /** The ships have moved on by this many seconds. To be called before anything is given off in the new frame. */
+  advance(seconds: number): void { this.tick(1, seconds); }
+
+  private tick(i: 0 | 1, seconds: number): void {
+    this.clocks[i]! += seconds;
+    if (this.clocks[i]! <= CLOCK) return;
+    this.clocks[i]! -= CLOCK;
+    this.busy[i]! -= CLOCK;
+    for (let k = 0; k < CAPACITY; k++) if (this.data[k * STRIDE + 19] === i) this.data[k * STRIDE + 3]! -= CLOCK;
+    this.stale = true;
   }
 
   update(dt: number): void {
@@ -230,15 +249,13 @@ export class Particles {
       this.from = this.next;
       this.fresh = 0;
     }
-    this.clock += dt;
-    if (this.clock > CLOCK) {
-      this.clock -= CLOCK;
-      this.busy -= CLOCK;
-      for (let i = 0; i < CAPACITY; i++) this.data[i * STRIDE + 3]! -= CLOCK;
+    this.tick(0, dt);
+    if (this.stale) {
+      this.stale = false;
       b.clearUpdateRanges();
       b.needsUpdate = true;
     }
-    this.uniforms.uNow.value = this.clock;
-    this.mesh.visible = this.busy > this.clock;
+    this.uniforms.uNow.value = [...this.clocks];
+    this.mesh.visible = this.busy.some((until, i) => until > this.clocks[i]!);
   }
 }

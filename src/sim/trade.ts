@@ -142,15 +142,17 @@ export class Trade {
     };
   }
 
+  fleetFull(ships: number): string | null { return ships + this.orders.length >= MAX_FLEET ? `Your fleet is limited to ${MAX_FLEET} ships.` : null; }
   order(classId: string, portId: number, time: number, fleetSize: number, price = shipClass(classId).price): Result {
     const type = shipClass(classId);
     if (!this.port(portId).shipyard) return fail('There is no shipyard here.');
     if (type.spec.length > this.port(portId).maxLength) return fail('This yard is too small for that ship.');
-    if (fleetSize + this.orders.length >= MAX_FLEET) return fail(`Your fleet is limited to ${MAX_FLEET} ships.`);
+    const full = this.fleetFull(fleetSize);
+    if (full) return fail(full);
     if (price > this.money) return fail('You cannot afford that ship yet.');
     this.money -= price;
     this.orders.push({ classId, portId, readyAt: time + type.buildTime });
-    return { ok: true, message: `${type.spec.name} ordered. Ready in ${Math.ceil(type.buildTime / 60)} min.` };
+    return { ok: true, message: `${type.spec.name} ordered. Ready at ${this.port(portId).name} in ${Math.ceil(type.buildTime / 60)} min.` };
   }
 
   /** A share of everything in the hold is destroyed. What is left keeps its cost. */

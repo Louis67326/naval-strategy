@@ -348,9 +348,25 @@ export class World {
   sellGoods(shipId: number, good: number, tonnes: number): Result {
     return this.atPort(shipId, (trade, portId) => trade.sell(shipId, portId, good, tonnes));
   }
-  orderShip(shipId: number, classId: string): Result {
-    return this.atPort(shipId, (trade, portId) => trade.order(classId, portId, this.time, this.mine.length,
-      this.estate!.shipPrice(shipClass(classId).price, portId)));
+  /** Harbours that can build this ship and what they ask, the nearest to `from` first. */
+  yards(classId: string, from: { x: number; z: number } = this.land!.ports[START_PORT]!.centre): { port: Port; price: number; away: number }[] {
+    const type = shipClass(classId);
+    return this.land!.ports.filter((p) => p.shipyard && p.maxLength >= type.spec.length)
+      .map((port) => ({ port, price: this.estate!.shipPrice(type.price, port.id), away: Math.hypot(port.centre.x - from.x, port.centre.z - from.z) }))
+      .sort((a, b) => a.away - b.away);
+  }
+  /** Why this ship cannot be bought now, from one yard or from any. */
+  orderProblem(classId: string, portId?: number): string | null {
+    const prices = this.yards(classId).filter((y) => portId === undefined || y.port.id === portId).map((y) => y.price);
+    if (!prices.length) return 'No shipyard is large enough for it.';
+    const full = this.trade!.fleetFull(this.mine.length);
+    if (full) return full;
+    const short = Math.min(...prices) - this.trade!.money;
+    return short > 0 ? `You need ${moneyText(Math.ceil(short))} more.` : null;
+  }
+  /** A yard builds a ship for you, wherever your ships are. */
+  orderShip(classId: string, portId: number): Result {
+    return this.trade!.order(classId, portId, this.time, this.mine.length, this.estate!.shipPrice(shipClass(classId).price, portId));
   }
 
   setAim(shipId: number, aim: Aim | null): void {

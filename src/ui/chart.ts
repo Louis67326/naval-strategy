@@ -3,7 +3,7 @@ import { newStop, MAX_STOPS, type Load, type Protected, type Route, type Stop } 
 import type { Port } from '../sim/land';
 import { GOODS } from '../sim/market';
 import type { Point } from '../sim/navigation';
-import { trades } from '../sim/catalog';
+import { shipClass, trades } from '../sim/catalog';
 import { armed } from '../sim/shipSpec';
 import type { Ship } from '../sim/ship';
 import { moneyText, type Result } from '../sim/trade';
@@ -11,7 +11,9 @@ import type { World } from '../sim/world';
 import { DUTY, activity } from './activity';
 import { describeShip } from './raidPanel';
 import { CompanyCards } from './companyCards';
+import type { Pictures } from './catalogue';
 import { byId, make } from './dom';
+import { ShipShop } from './shipShop';
 
 const SPAN = 23000;
 const LAND_PIXELS = 460;
@@ -52,6 +54,7 @@ export class Chart {
   private readonly tabs = make('div', { class: 'tabs' });
   private readonly details = make('div', { class: 'details scroll' });
   private readonly notice = make('p', { class: 'result' });
+  private readonly money = make('span', { class: 'money' });
   private land: HTMLCanvasElement;
   private revision = 0;
   private tab: Tab = 'port';
@@ -73,12 +76,20 @@ export class Chart {
   private readonly companies: CompanyCards;
   private readonly legs = new Map<string, Point[] | null>();
 
-  constructor(private readonly world: World, private readonly actions: ChartActions) {
+  private readonly body = make('div', { class: 'chart-body' }, this.canvas, make('div', { class: 'side' }, this.tabs, this.details));
+  private readonly shop: ShipShop;
+
+  constructor(private readonly world: World, private readonly actions: ChartActions, pictures: Pictures) {
+    this.shop = new ShipShop(world, pictures, (result) => {
+      this.visitShop(false);
+      this.tab = 'ships';
+      if (result) this.act(result); else this.draw();
+    });
     this.companies = new CompanyCards(world, { act: (r) => { this.act(r); }, redraw: () => { this.say(''); this.draw(); this.details.scrollTop = 0; }, choose });
     this.land = this.paintLand();
     this.panel.append(
-      make('header', {}, make('h2', { text: 'Fleet map' }), this.notice, make('button', { text: 'Close', on: () => this.hide() })),
-      make('div', { class: 'chart-body' }, this.canvas, make('div', { class: 'side' }, this.tabs, this.details)));
+      make('header', {}, make('h2', { text: 'Fleet map' }), this.money, this.notice, make('button', { text: 'Close', on: () => this.hide() })),
+      this.body, this.shop.page);
     this.canvas.addEventListener('pointerdown', (e) => this.tap(e));
     // Touching anything else closes a menu, which lets the panel refresh again.
     this.panel.addEventListener('pointerdown', (e) => {
@@ -94,6 +105,7 @@ export class Chart {
   /** A port to point out to a new player. */
   hint: number | null = null;
   get open(): boolean { return !this.panel.hidden; }
+  get shopping(): boolean { return this.shop.open; }
   /** Port whose card is showing. */
   get chosen(): number | null { return this.tab === 'port' ? this.port?.id ?? null : null; }
   show(ship: Ship): void {
@@ -105,7 +117,11 @@ export class Chart {
     this.panel.hidden = false;
     this.draw();
   }
-  hide(): void { this.panel.hidden = true; this.siting = null; }
+  hide(): void { this.panel.hidden = true; this.siting = null; this.visitShop(false); }
+  private visitShop(open: boolean): void {
+    this.body.hidden = open;
+    if (open) { this.say(''); this.shop.show(this.ship); } else this.shop.hide();
+  }
   say(message: string): void { this.notice.textContent = message; }
 
   /** Whose harbour or factory this is, and what that means for the price. */
@@ -204,7 +220,9 @@ export class Chart {
 
   refresh(): void {
     if (!this.open) return;
+    this.money.textContent = moneyText(this.world.trade!.money);
     this.survey();
+    if (this.shop.open) { this.shop.refresh(this.pressed); return; }
     this.drawMap();
     if (!this.pressed) this.drawSide();
   }
@@ -282,6 +300,13 @@ export class Chart {
       g.strokeText(label, x + (left ? -13 : 13), y + 5);
       g.fillStyle = '#fff';
       g.fillText(label, x + (left ? -13 : 13), y + 5);
+      if (!port.shipyard) continue;
+      g.font = '12px -apple-system, system-ui, sans-serif';
+      g.lineWidth = 3;
+      g.strokeText('Shipyard', x + (left ? -13 : 13), y + 19);
+      g.fillStyle = '#ffd28a';
+      g.fillText('Shipyard', x + (left ? -13 : 13), y + 19);
+      g.font = '600 14px -apple-system, system-ui, sans-serif';
     }
     if (this.tab === 'property') this.drawProperty(g, at, size);
     for (const w of this.world.support!.wrecks) {
@@ -499,8 +524,17 @@ export class Chart {
   }
 
   private shipCards(): HTMLElement[] {
-    return [...this.contactCard(), ...this.ownCards(),
+    return [...this.contactCard(), make('button', { class: 'primary buy-ship', text: 'Buy a new ship', on: () => this.visitShop(true) }), ...this.building(), ...this.ownCards(),
       make('p', {}, make('small', { text: `The navy has ${this.world.navy!.strength}, and ${moneyText(this.world.navy!.money)} to spend.` }))];
+  }
+
+  /** Ships on order. */
+  private building(): HTMLElement[] {
+    const { orders, land } = this.world.trade!;
+    return orders.map((o) => {
+      const left = Math.max(1, Math.ceil((o.readyAt - this.world.time) / 60));
+      return make('p', { class: 'building' }, make('b', { text: `${shipClass(o.classId).spec.name}, being built at ${land.ports[o.portId]!.name}` }), make('small', { text: `${left} min left` }));
+    });
   }
 
   private ownCards(): HTMLElement[] {
