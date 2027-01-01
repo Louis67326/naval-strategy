@@ -1,7 +1,7 @@
 import {
   BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, Matrix4, Mesh, SphereGeometry, Vector3, type Material,
 } from 'three';
-import { GLAZED, LAMP, METAL, PAINT, modelMaterial } from './material';
+import { GLAZED, LAMP, METAL, PAINT, TILES, modelMaterial } from './material';
 
 export type Point = readonly [number, number, number];
 export const GLASS = 0x10202c;
@@ -28,6 +28,21 @@ export class Builder {
     this.kind = kind;
     make(this);
     this.kind = was;
+    return this;
+  }
+  /** Builds something round its own origin, then turns it and sets it down here. `angle` is from +X towards -Z. */
+  turned(x: number, y: number, z: number, angle: number, make: (b: this) => void): this {
+    const from = this.kinds.length;
+    make(this);
+    const [c, s] = [Math.cos(angle), Math.sin(angle)];
+    for (let i = from * 3; i < this.kinds.length * 3; i += 3) {
+      for (const [list, dx, dz] of [[this.position, x, z], [this.normal, 0, 0]] as const) {
+        const [u, v] = [list[i]!, list[i + 2]!];
+        list[i] = u * c + v * s + dx;
+        list[i + 2] = v * c - u * s + dz;
+      }
+      this.position[i + 1]! += y;
+    }
     return this;
   }
   /** Runs `make` only for detailed models. */
@@ -107,6 +122,35 @@ export class Builder {
     return this;
   }
 
+  /** Pitched roof on walls of this size, with the ridge along `axis`. `hip` pulls in the ends of the ridge. */
+  gable(x: number, bottom: number, z: number, sx: number, rise: number, sz: number, roof: number, wall: number, axis: 'x' | 'z' = 'z', hip = 0): this {
+    const over = 0.45;
+    const long = axis === 'z';
+    const at = (along: number, y: number, side: number): Vector3 => (long ? new Vector3(x + side, bottom + y, z + along) : new Vector3(x + along, bottom + y, z + side));
+    const [half, wide] = long ? [sz / 2, sx / 2] : [sx / 2, sz / 2];
+    const drop = (-over * rise) / wide;
+    const end = half + over;
+    const ridge = end - hip;
+    const inside = at(0, -50, 0);
+    this.of(TILES, () => {
+      for (const s of [-1, 1]) {
+        this.face([at(-end, drop, s * (wide + over)), at(end, drop, s * (wide + over)), at(ridge, rise, 0), at(-ridge, rise, 0)], inside, roof);
+        if (hip) this.face([at(s * end, drop, -wide - over), at(s * end, drop, wide + over), at(s * ridge, rise, 0)], inside, roof);
+      }
+    });
+    if (!hip) for (const s of [-1, 1]) this.face([at(s * half, 0, -wide), at(s * half, 0, wide), at(s * half, rise, 0)], at(0, 0, 0), wall);
+    return this;
+  }
+
+  /** Flat square let into a wall at x or z: a window, door or sign. `faces` is the way the wall looks. */
+  pane(x: number, y: number, z: number, width: number, height: number, faces: 'x' | '-x' | 'z' | '-z', color: number): this {
+    const s = faces.startsWith('-') ? -1 : 1;
+    const w = width / 2;
+    const p = faces.endsWith('x') ? [[0, -w], [0, w]] : [[-w, 0], [w, 0]];
+    const points = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([i, j]) => new Vector3(x + p[i!]![0]!, y + j! * height, z + p[i!]![1]!));
+    return this.face(points, new Vector3(x - (faces.endsWith('x') ? s : 0), y, z - (faces.endsWith('z') ? s : 0)), color);
+  }
+
   post(x: number, bottom: number, z: number, height: number, r0: number, r1: number, color: number): this {
     return this.add(new CylinderGeometry(r1, r0, height, this.fine ? 16 : 8), color, new Matrix4().makeTranslation(x, bottom + height / 2, z));
   }
@@ -122,7 +166,7 @@ export class Builder {
     return this.add(new SphereGeometry(1, this.fine ? 20 : 8, this.fine ? 12 : 5), color, m);
   }
 
-  /** Thin round bar between two points, without ends. */
+  /** Round bar between two points. Only thick ones have ends. */
   rod(a: Point, b: Point, r: number, color: number, sides = 4): this {
     const from = new Vector3(...a);
     const way = new Vector3(...b).sub(from);
@@ -137,6 +181,11 @@ export class Builder {
       const p = from.clone().addScaledVector(n, r);
       return { n, p, q: p.clone().add(way) };
     });
+    // Thick ones would be seen through from the end.
+    if (r > 0.45 && sides > 4) {
+      const middle = from.clone().addScaledVector(way, 0.5);
+      this.face(ring.slice(0, sides).map((e) => e.p), middle, color).face(ring.slice(0, sides).map((e) => e.q), middle, color);
+    }
     for (let i = 0; i < sides; i++) {
       const s = ring[i]!;
       const t = ring[i + 1]!;
@@ -202,6 +251,12 @@ export class Builder {
     return this;
   }
 
+  /** Hands over what has been made so far and starts afresh. */
+  take(): BufferGeometry {
+    const g = this.geometry();
+    for (const list of [this.position, this.normal, this.paint, this.kinds]) list.length = 0;
+    return g;
+  }
   geometry(): BufferGeometry {
     const n = this.kinds.length;
     const g = new BufferGeometry();

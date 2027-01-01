@@ -37,7 +37,7 @@ it('goes from the starter ship to a second ship by trading', () => {
   if (!trade.port(world.ship(id).dockedAt!).shipyard) sail(world, id, 0);
   const fleet = world.ships.length;
   trade.money = Math.max(trade.money, 400_000); // fuel for the last leg
-  expect(world.orderShip(id, 'freighter').ok).toBe(true);
+  expect(world.orderShip('freighter', world.ship(id).dockedAt!).ok).toBe(true);
   for (let i = 0; i < 60 * 241; i++) world.step();
   expect(world.ships.length).toBe(fleet + 1);
   expect(world.ships.at(-1)!.name).toBe('Freighter 1');

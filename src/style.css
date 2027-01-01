@@ -127,6 +127,12 @@ input[type='range'] { width: 100%; height: 40px; margin: 0; accent-color: var(--
 .colours button { min-width: 46px; }
 .colours button.on { border: 3px solid var(--accent); }
 .building { color: #ffd28a; }
+.look small { text-align: center; }
+.shop .pair { display: flex; align-items: center; gap: 14px; }
+.shop .pair button { flex: none; }
+.shop .pair p { margin: 0; }
+.details .building { display: flex; justify-content: space-between; gap: 10px; margin: 0; }
+.details .building b { font-weight: 400; }
 
 #chart-panel { top: max(14px, env(safe-area-inset-top)); bottom: max(20px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); width: min(1120px, calc(100% - 28px)); display: flex; flex-direction: column; gap: 12px; }
 #chart-panel header { flex-wrap: wrap; }
@@ -222,7 +228,7 @@ body:has(#guide:not([hidden])) :is(#port-panel, #chart-panel) { bottom: calc(max
 body:has(#guide:not([hidden])) { --guide: 64px; }
 body[data-guide='done']:has(#guide:not([hidden])) :is(#port-panel, #chart-panel) { bottom: calc(max(20px, env(safe-area-inset-bottom)) + 124px); }
 [data-guide='buy'] .deal .primary, [data-guide='sell'] .deal .primary, [data-guide='leave'] .leave, [data-guide='map'] #chart,
-[data-guide='send'] .details .primary, [data-guide='time'] #warp, [data-guide='open'] #port { animation: beckon .7s infinite alternate; }
+[data-guide='send'] .details .primary, [data-guide='time'] #warp, [data-guide='open'] #port, [data-guide='shop'] .buy-ship { animation: beckon .7s infinite alternate; }
 @keyframes beckon { to { box-shadow: 0 0 0 5px rgb(255 179 71 / 65%); } }
 @media (max-width: 1000px) {
   #guide { top: calc(max(16px, env(safe-area-inset-top)) + 176px); }

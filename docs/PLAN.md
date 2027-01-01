@@ -4,8 +4,8 @@ A modern naval strategy game for iPad Safari. You start with a cargo ship, buy g
 one port, sell them for more at another, and use the profit to build a bigger merchant
 fleet. Warships let you rob other companies' ships, if you can live with the consequences.
 
-**Status:** all twelve milestones are built. Section 11 describes the last two
-it. Passages marked "Later" are ideas, and all numbers can still be tuned by playing.
+**Status:** milestones 1 to 12 are built. Milestones 13 to 17 are planned: sections 12 to 16 describe
+them. Passages marked "Later" are ideas, and all numbers can still be tuned by playing.
 
 ## 1. Principles
 
@@ -174,8 +174,8 @@ You own the cargo you carry. If the ship sinks, the cargo and the money in it ar
 Eight ports on eight islands at the start, on a map about 20 km across. The first idea of 60 km made every
 trip over an hour; now a coaster's trip is about 20 minutes, or under 2 at 15x time. Each
 port has goods it produces (cheap), goods it consumes (dear) and a berth size limit; three
-have shipyards. Docking means being inside the ring of buoys below 3 knots. Ships in harbour
-get help from tugs, because a rudder does little at low speed.
+have shipyards. Docking means being inside the ring of buoys below 3 knots; tugs then bring the ship
+alongside a pier. Ships in harbour get help from tugs, because a rudder does little at low speed.
 
 Later: loading time in proportion to cargo, and repairs.
 
@@ -474,7 +474,7 @@ another pointless. A test compares every pair.
   ship. They raise the selling price of the ship too.
 - Companies and the navy use the new ships as well. The navy still has to pay for its own.
 - The shipyard gets a picture and a comparison for each ship, sorted into cargo, support and war.
-- Later: aeroplanes, mines, passenger ships.
+- Aircraft, mines and passenger ships follow in milestones 15 and 16.
 
 Built after the graphics overhaul, so that every new ship is modelled only once.
 
@@ -561,7 +561,163 @@ Companies and the council cannot close one to you, refuse to load or unload you,
 The most they can do is raise your dues, to twice the normal amount at most. Companies can close
 harbours to each other.
 
-## 12. Testing
+## 12. Graphics, second round (built in milestone 13)
+
+### Funnel smoke
+Smoke used to hang in the air in long lines, worst when time was sped up: a puff lasted 8 to 15 seconds of real
+time while the ship moved in game time.
+
+- Puffs age, drift and fade in game time, like the ship that made them. So do fire, spray, oil, bubbles and the
+  trails of missiles.
+- They are laid along the path the ship took since the last frame, so a fast ship leaves no dotted line.
+- A trail is at most one and a half ship lengths long, at any ship speed and any time speed, and fades out.
+- `tests/smoke.test.ts` measures the trail at 1x, 5x, 15x and 30x.
+
+### Buying new ships from anywhere
+- **Buy a new ship** stands under Ships on the fleet map. No ship has to be docked anywhere; all can be at sea.
+- First the ship, with picture, price and job, then the yard that builds it. The nearest yard that is big enough
+  comes first. The new ship waits there.
+- Ships being built are listed with the time left, and a message says when one is ready and where.
+- A ship that cannot be bought says why: too little money, fleet full, or no yard large enough.
+- Yards are marked on the map, the Shipyard tab in harbour stays, and the guide points to the button once a
+  second ship is affordable.
+
+### Ships
+- Names on bow and stern, company names or hull numbers on the sides, draught marks and load line. They are
+  painted on a small picture for each ship, made when it first comes close.
+- Flags in the colour of the hull, people at work on deck, hatches that open over missiles, rudders and screws.
+- Plates buckle round holes and fire glows inside them. Masts lean over gutted sections, and large ships break in
+  two where they were hit worst as they go down. The graphics chip bends the model, so it costs little.
+
+### Islands
+- Each island has a character: mountainous with snow (Calder), farmed (Reach), sandy with palms (Midway), wooded
+  (Sable), rocky (Skerry) and heath (Tarn). Islands that are built take turns. `landUse.ts` decides what every
+  place is used for, and ground, trees and farms all follow it.
+- Fields with hedges, farms, roads from harbour to harbour, streams that run down to the sea, firs, broad-leaved
+  trees, palms and bushes. Trees are planted around the viewer, a few squares in each frame.
+- Ground tiles change shape gradually into the coarser tile behind them, so they no longer jump.
+- The coast, all ground below 4 m and the surroundings of harbours stay exactly as the simulation has them.
+
+### Buildings and harbours
+- Ships lie alongside piers, bow to the sea, held by ropes. Cranes drive to the ship in front of them, lower
+  their booms and move containers. Breakwaters keep the sea out; running into one puts a ship aground.
+- Towns have streets, houses, terraces with shops, offices, a church and a town hall. Each town has its own
+  style of walls and roofs.
+- What a harbour trades can be seen on the quay: silos, coal, tanks, steel, cars and so on, with a railway and
+  lorries. Every factory can be told by its shape. Harbours you own fly your colours.
+- Cars, small boats, gulls, chimney smoke, lit windows and a lighthouse with a turning beam.
+- Only the nearest town is drawn in detail. It is built over many frames, 2 ms in each, and the others are simple.
+
+The speed rules of section 9 hold: 60 fps on Automatic, at most 250 draw calls, less than 20 MB to download.
+Measured at High in a harbour, against milestone 12: 122 draw calls instead of 90, 907,000 triangles instead of
+577,000, and about 15 to 20 percent more time for each frame on a computer without a graphics chip. The download is 1.1 MB.
+
+## 13. Cleaner interface (planned, milestone 14)
+
+The rules and functions stay. This is about finding them faster and seeing more of the sea. It comes before
+the new weapons and ships, because those need room in the shipyard and on the screen.
+
+- **One look:** the same colours, text sizes, spacing, buttons and icons everywhere, instead of panels that
+  each grew on their own.
+- **At sea:** only what matters now. Trade shows cargo, destination and money. Weapons appear when there is
+  something to aim at. Rarely used buttons move into the menu.
+- **Fleet map:** the map fills the screen and details slide in from the side. Five tabs with four more inside
+  one of them become clear sections that never wrap onto a second row. Ships, routes and companies can be
+  sorted and searched.
+- **Shipyard:** filter by job, price and harbour size, and compare two ships side by side.
+- **Trading:** the best deal from here is shown first, with the profit for the whole trip.
+- **Messages:** a list of what happened, so nothing is missed when a notice disappears. Important ones stay until
+  seen, and tapping one goes to the ship or harbour.
+- **Settings:** sorted into graphics, sound, time and saved games.
+- **Comfort:** larger text as an option, good contrast, never colour alone, and everything within reach of the
+  thumbs in both orientations.
+
+Done when every common task takes at most three taps, nothing overlaps or is cut off in either orientation,
+and the guide still leads a new player to a first profit within five minutes.
+
+## 14. New weapons and their ships (planned, milestone 15)
+
+Every weapon is best at something and can be countered. The prices, ranges and numbers are settled by trials
+when it is built.
+
+| Weapon | Good for | Countered by |
+|---|---|---|
+| Autocannon | Fast small ships and drones, close in | Staying out of range |
+| Rocket battery | A hail of rockets over a wide area, frightens crews into surrender | Moving fast: it is inaccurate |
+| Supersonic missile | Too fast for most interceptors | Foil, lasers, its short range |
+| Cruise missile | Reaches much further than other missiles | Slow: every defence has time |
+| Railgun | Very fast shells at long range that go through armour | Long recharge, and damage to the engine stops it |
+| Laser | Cheap defence against drones and missiles | Rain, fog and smoke; one target at a time |
+| Guided heavy torpedo | Large ships | Noise decoys and torpedo interceptors |
+| Depth charges and rocket depth charges | Submarines close by | Diving below the boundary, moving away quietly |
+| Mines | Closing off a stretch of sea | Minehunters; slow ships hear them in time |
+| Scout and attack drones | Looking and striking beyond the horizon | Autocannons, lasers, jamming |
+| Jammer and smoke screen | Hiding from radar and breaking a missile's lock | Coming closer, other ships' radar |
+| Boarding helicopter | Taking a surrendered ship from a distance | Escorts and close-in guns |
+
+**Twelve new warships to use them**
+
+| Ship | Carries | What it is for |
+|---|---|---|
+| Gunboat | Autocannon | The first warship you can afford |
+| Torpedo boat | Heavy torpedoes | Fastest way to hit something large |
+| Rocket ship | Rocket battery | Scaring merchants and breaking up convoys |
+| Stealth corvette | Supersonic missiles, jammer | Seen late by radar |
+| Submarine hunter | Rocket depth charges, sonar, helicopter | Finding and sinking submarines |
+| Minelayer | Mines | Blocking a passage |
+| Minehunter | Mine sonar, autocannon | Clearing mines safely |
+| Air defence destroyer | Laser, interceptors | Guarding a convoy against missiles and drones |
+| Railgun cruiser | Railgun | Armoured targets at long range |
+| Arsenal ship | Cruise missiles | The largest salvo, hardly any defence of its own |
+| Missile submarine | Cruise missiles under water | Striking and vanishing |
+| Aircraft carrier | Attack and scout aircraft | Ruling a large area, at a very high price |
+
+**The old rules stay.** Nobody attacks a player who has done nothing wrong. Companies and the navy never lay
+mines, so you can only meet your own, and your own ships avoid them. Mines cannot be laid in or near a harbour,
+and every harbour stays open to you. A company ship hit by your mine counts as your crime. The navy may use the
+new weapons, but only those it has bought and paid for. Ammunition is free for you if you own a munitions works.
+
+## 15. Many more ships (planned, milestone 16)
+
+About 24 more, which with the 12 warships brings the game from 24 kinds to about 60. Each still has a job at
+which nothing else is better, and the test that compares every pair stays.
+
+| Group | New ships |
+|---|---|
+| Small and cheap | Harbour barge, sailing freighter (no fuel), fast courier |
+| Cargo | Timber carrier, chemical tanker, fuel tanker, cement carrier, short-sea container ship, ore carrier, giant gas carrier, nuclear freighter (very fast, no fuel) |
+| Special cargo | Heavy-lift ship, half-submersible ship that carries other ships, livestock carrier |
+| Passengers | Ferry, fast ferry, cruise ship, ocean liner |
+| Fishing | Trawler and factory trawler: they catch their own cargo |
+| Support | Fireboat, survey ship (finds wrecks), repair ship, dredger (lets larger ships into a small harbour you own) |
+
+- **New business with them:** timber, chemicals and refined fuel as goods, with factories that make them, and
+  passengers who pay for speed and comfort. All of it is paid in money.
+- Every harbour can still fill every ship that fits it completely, including with the new goods.
+- Companies use the new ships too.
+- Models are made when first needed instead of all at the start, so the game does not start more slowly.
+- Liveries and more upgrades, so that two ships of a kind can differ.
+
+## 16. New sound (planned, milestone 17)
+
+It comes last, so that each new weapon and ship gets its sound once.
+
+- **Guns:** each calibre has its own voice, built from a sharp crack, the blast and a long rumble. Far away the
+  flash comes first and the sound follows, dull and low. Reloading and turrets can be heard on your own ship.
+- **Missiles and torpedoes:** launch, flight and a fly-past that changes pitch; close-in guns that roar;
+  interceptors; torpedo motors heard through sonar; lasers, railguns, rockets, mines and drones.
+- **Hits:** different for steel, water, land and your own hull. Large explosions shake the picture a little and
+  dull the other sounds for a moment.
+- **Damage:** fire, rushing water, pumps, groaning steel, alarms by kind, a ship breaking up and going down.
+- **Ships and sea:** engines by size and kind, bow waves, wind, rain, thunder, gulls, harbour noise, horns.
+- **Space:** sounds come from the left or right, echo off islands and are muffled under water.
+- **Sped-up time:** sounds are thinned out rather than piling up.
+- **Mixing:** separate volumes for combat, ship, surroundings and buttons. A warning is never drowned out.
+- Recordings free of copyright (CC0), listed in the repository, where they sound better than ones made in code.
+  Together under 5 MB, and they work offline.
+- Later: music.
+
+## 17. Testing
 
 | Area | Examples |
 |---|---|
@@ -577,11 +733,16 @@ harbours to each other.
 | New ships | Each floats, steers and survives one open compartment; no ship is beaten by another at everything; towing, salvage, supply and helicopters do their work; upgrades keep a ship afloat and seaworthy |
 | Companies | Every dollar a company has can be traced; no money from buying and selling shares straight back; robbing and sinking lower the price; dividends, control, merger, bankruptcy and auction; 20 hours without all companies going bankrupt or one owning everything, no harm to an innocent player and every harbour still filling ships |
 | Politics | Relations follow deeds and state the reason; deals, votes and disputes change what you earn; buying and selling on the spot never pays; contracts pay once; at the worst relations, no attack on an innocent player and every harbour still open and filling ships |
+| Second graphics round (planned) | A smoke trail is never longer than about one and a half ship lengths, at any time speed; limits on triangles, draw calls and download still hold |
+| Interface (planned) | Every button is at least 44 pt, nothing overlaps or is cut off in either orientation, common tasks take three taps at most |
+| New weapons (planned) | Each has a counter that works; mines never harm anyone but by the player's doing; the navy uses only what it paid for; no attack on an innocent player |
+| Many more ships (planned) | The same tests as for the ships of milestone 10, for all of them; passengers and new goods are no endless money |
+| Sound (planned) | Every weapon and hit has its sound; no more voices at once than an iPad can play, also in sped-up time |
 | Harbours | Every harbour completely fills every ship that fits it, with every good, ten times in a row; filling up with local goods raises the price by 30% at most |
 
 Tests run on every push. Only a passing build is published.
 
-## 13. Milestones
+## 18. Milestones
 
 | # | Contents | Done when |
 |---|---|---|
@@ -597,12 +758,19 @@ Tests run on every push. Only a passing build is published.
 | **10. More ships** (built) | 16 new kinds, two new goods, towing, salvage, supply at sea, helicopters, upgrades, colours | Every ship is the best choice for some job |
 | **11. Companies and shares** (built) | Companies with real money, ships and property, share trading, dividends, takeovers, bankruptcy | You can buy a company with what you earn, and its price follows what really happens to it |
 | **12. Politics** (built) | Relations, agreements, disputes, council votes, contracts, news | A vote or a deal changes your profit, and no dispute leads to an attack on you or a closed harbour |
+| **13. Graphics, second round** (built; speed on a real iPad still to be confirmed) | Funnel smoke put right first, then a button to buy new ships from anywhere. After that finer ships, islands, buildings and harbours | Smoke looks right at every time speed, a new ship can be bought in three taps with all your ships at sea, a harbour and an island look good from close by, and Automatic still holds 60 fps on your iPad |
+| **14. Cleaner interface** | One look everywhere, calmer view at sea, full-screen fleet map, better shipyard and trading, message list | Common tasks take three taps at most, in both orientations, and a new player still earns a profit within five minutes |
+| **15. New weapons** | 12 new weapons and 12 warships that use them | Every weapon is best at something, and every one has a counter that works |
+| **16. Many more ships** | About 24 cargo, passenger, fishing and support ships, new goods, passengers, liveries | Every one of about 60 ships is the best choice for some job |
+| **17. New sound** | All sounds made anew, combat above all; direction, distance and echo; separate volumes | With your eyes closed you can tell what was fired, how far away, and from which side |
 
 Trade comes second because it is the heart of the game and everything else is paid for by it.
 Graphics come before the new ships so that each is modelled once, and companies must have real money
-before there is anything to own shares in or argue about.
+before there is anything to own shares in or argue about. In the second half, graphics come first again, for the
+same reason. The interface follows, because it must have room for everything after it. Sound comes last, so that
+each new weapon and ship gets its sound once.
 
-## 14. Risks
+## 19. Risks
 
 | Risk | Answer |
 |---|---|
@@ -613,4 +781,6 @@ before there is anything to own shares in or argue about.
 | New graphics too slow or too hot on iPad | Graphics test on the real device first, one effect at a time, and settings that give way by themselves |
 | Detailed models make the download large | Made in code where possible, 20 MB limit, loaded while the game already runs |
 | Shares become a money machine | Price gap, prices that move as you buy, tests that search for free money |
+| Sixty kinds of ship become a confusing list | Filters, comparison and a stated job for each ship; the interface is redone first |
+| New weapons upset the balance | Trials against every defence, as with missiles, before prices are set |
 | Politics feels random or unfair | Every change states its reason, and every harbour always stays open to the player |

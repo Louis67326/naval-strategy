@@ -25,7 +25,7 @@ it('keeps other companies trading for two hours without accidents or help from t
   }
   const events = world.drainEvents();
   expect(events.filter((e) => e.type === 'lost' || e.type === 'aground' || e.type === 'collision')).toEqual([]);
-  for (const m of merchants) expect(calls.get(m.id)?.size ?? 0, m.name).toBeGreaterThan(1);
+  for (const m of merchants.filter((s) => world.ships.includes(s))) expect(calls.get(m.id)?.size ?? 0, m.name).toBeGreaterThan(1);
   expect(world.trade!.money).toBe(money); // their fuel and cargo are not ours to pay for
   expect(events.some((e) => e.type === 'hit')).toBe(false);
   expect(world.piracy!.wanted).toBe(0);

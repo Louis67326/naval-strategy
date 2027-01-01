@@ -1,13 +1,13 @@
-import { SHIP_CLASSES, bulkIn, type Group, type ShipClass } from '../sim/catalog';
+import { SHIP_CLASSES, bulkIn } from '../sim/catalog';
 import { GOODS } from '../sim/market';
-import { KNOT } from '../sim/math';
 import { STORE_NAME } from '../sim/ordnance';
 import { PAINTS } from '../render/paints';
-import type { ShipSpec, StoreKind } from '../sim/shipSpec';
+import type { StoreKind } from '../sim/shipSpec';
 import type { Ship } from '../sim/ship';
 import { moneyText } from '../sim/trade';
 import type { World } from '../sim/world';
 import { MAX_UPGRADES, UPGRADES, upgradeText } from '../sim/upgrades';
+import { Catalogue, type Pictures } from './catalogue';
 import { byId, make } from './dom';
 
 const perTonne = (p: number): string => `$${p < 100 ? p.toFixed(1) : Math.round(p).toLocaleString('en-US')}`;
@@ -16,30 +16,12 @@ const age = (seconds: number): string =>
   seconds < 90 ? 'now' : seconds < 5400 ? `${Math.round(seconds / 60)} min ago` : `${(seconds / 3600).toFixed(1)} h ago`;
 
 type Tab = 'market' | 'yard' | 'ship' | 'repair' | 'arms' | 'law';
-const GROUPS: [Group, string][] = [['cargo', 'Cargo ships'], ['support', 'Support ships'], ['war', 'Warships']];
-/** Draws pictures of ships. */
-export interface Pictures { ready(spec: ShipSpec): string | null; of(spec: ShipSpec): string }
-
-/** What is worth comparing between ships of one group. */
-const MEASURES: Record<Group, [string, (c: ShipClass) => number][]> = {
-  cargo: [['Hold', (c) => c.capacity], ['Speed', (c) => c.spec.maxSpeed], ['Tonnes for the price', (c) => c.capacity / c.price], ['Tonnes for the fuel', (c) => c.capacity / c.fuel]],
-  support: [['Speed', (c) => c.spec.maxSpeed], ['Toughness', (c) => toughness(c)]],
-  war: [
-    ['Speed', (c) => c.spec.maxSpeed], ['Toughness', (c) => toughness(c)],
-    ['Guns', (c) => Math.sqrt((c.spec.guns ?? []).reduce((a, g) => a + (g.barrels * (g.calibre / 127) ** 2) / g.reload, 0))],
-    ['Missiles', (c) => c.spec.stores?.missiles ?? 0], ['Torpedoes', (c) => c.spec.stores?.torpedoes ?? 0],
-    ['Missile defence', (c) => c.spec.stores?.interceptors ?? 0], ['Sonar', (c) => c.spec.sonar ?? 0]],
-};
-const toughness = (c: ShipClass): number => Math.sqrt((c.spec.length * c.spec.beam * c.spec.draft) / (1 - 0.6 * (c.spec.armour ?? 0)));
-const most = (group: Group, of: (c: ShipClass) => number): number => Math.max(...SHIP_CLASSES.filter((c) => c.group === group).map(of));
 
 /** Market and shipyard of the port where the ship is tied up. */
 export class PortPanel {
   private readonly panel = byId('port-panel');
   private tab: Tab = 'market';
-  private group: Group = 'cargo';
-  /** Ships on the page whose pictures are still to be drawn. */
-  private readonly blank: { spec: ShipSpec; img: HTMLImageElement }[] = [];
+  private readonly catalogue: Catalogue;
   private good = 0;
   private side: 'buy' | 'sell' = 'buy';
   private amount = 0;
@@ -55,8 +37,9 @@ export class PortPanel {
     private readonly onLeave: () => void,
     private readonly onSold: () => void,
     private readonly onMoney: () => void,
-    private readonly pictures: Pictures,
+    pictures: Pictures,
   ) {
+    this.catalogue = new Catalogue(pictures);
     // Replacing a button under a finger would lose the tap.
     this.panel.addEventListener('pointerdown', () => { this.touching = true; });
     for (const type of ['pointerup', 'pointercancel']) {
@@ -85,9 +68,7 @@ export class PortPanel {
   /** Prices drift while the panel is open. Redraws only when a shown figure has changed. */
   refresh(): void {
     if (!this.open) return;
-    // One picture at a time, so that the sea keeps moving.
-    const next = this.blank.shift();
-    if (next?.img.isConnected) next.img.src = this.pictures.of(next.spec);
+    this.catalogue.paint();
     if (this.touching) return;
     if (this.snapshot() !== this.drawn) this.draw();
     // Other ships spend and earn all the time, so money alone must not rebuild the panel.
@@ -103,7 +84,7 @@ export class PortPanel {
     return JSON.stringify([
       Math.round((50 * this.limit()) / (this.world.classOf(this.ship!).capacity || 1)),
       trade.orders.map((o) => minute(o.readyAt - this.world.time)),
-      SHIP_CLASSES.map((c) => this.world.estate!.shipPrice(c.price, port) <= trade.money),
+      SHIP_CLASSES.map((c) => this.world.orderProblem(c.id, port)),
       this.world.piracy!.wanted > 0, this.tab === 'law' && [this.world.piracy!.fine, this.world.piracy!.fine <= trade.money],
       this.tab === 'yard' && this.world.salePrice(this.ship!.id),
       this.tab === 'ship' && [this.ship!.upgrades, this.ship!.paint, this.ship!.name, UPGRADES.map((u) => this.world.upgradeProblem(this.ship!.id, u))],
@@ -341,33 +322,18 @@ export class PortPanel {
           this.onDeal();
           if (result.ok) { this.hide(); this.onSold(); } else { this.result = result.message; this.draw(); }
         } })));
-    list.append(make('div', { class: 'tabs groups' }, ...GROUPS.map(([id, text]) =>
-      make('button', { class: this.group === id ? 'on' : '', text, on: () => { this.group = id; this.draw(); } }))));
-    this.blank.length = 0;
-    for (const c of SHIP_CLASSES) {
-      if (c.group !== this.group) continue;
+    list.append(this.catalogue.groups(() => this.draw()));
+    this.catalogue.clear();
+    for (const c of this.catalogue.classes) {
       const cost = this.world.estate!.shipPrice(c.price, portId);
-      const short = cost - trade.money;
       const tooLong = c.spec.length > trade.port(portId).maxLength;
-      const facts = [...(c.capacity ? [tonnes(c.capacity)] : []), `${Math.round(c.spec.maxSpeed / KNOT)} kn`,
-        `${c.spec.length} m`, `fuel ${moneyText(c.fuel)}/km`, `${Math.ceil(c.buildTime / 60)} min to build`].join('  ·  ');
-      const img = make('img');
-      img.alt = '';
-      const ready = this.pictures.ready(c.spec);
-      if (ready) img.src = ready; else this.blank.push({ spec: c.spec, img });
-      const bars = make('div', { class: 'bars' }, ...MEASURES[c.group].map(([name, of]) => {
-        const bar = make('i');
-        bar.style.setProperty('--share', String(of(c) / most(c.group, of)));
-        return make('div', {}, make('span', { text: name }), bar);
-      }));
-      list.append(make('div', { class: 'ship offer' }, make('div', { class: 'look' }, img, make('button', { class: 'primary', disabled: short > 0 || tooLong,
-          text: tooLong ? 'Too long for this port' : short > 0 ? moneyText(cost) : `Buy for ${moneyText(cost)}`,
-          on: () => {
-            this.result = this.world.orderShip(ship.id, c.id).message;
-            this.onDeal();
-            this.draw();
-          } })),
-      make('div', { class: 'about' }, make('strong', { text: c.spec.name }), make('p', { text: c.summary }), make('small', { text: facts }), bars)));
+      const problem = tooLong ? 'Too long for this port.' : this.world.orderProblem(c.id, portId);
+      list.append(this.catalogue.offer(c, make('button', { class: 'primary', disabled: problem !== null, text: problem ? moneyText(cost) : `Buy for ${moneyText(cost)}`,
+        on: () => {
+          this.result = this.world.orderShip(c.id, portId).message;
+          this.onDeal();
+          this.draw();
+        } }), ...(problem ? [make('small', { text: problem })] : [])));
     }
     return list;
   }

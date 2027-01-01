@@ -14,6 +14,7 @@ import { Fleet, type Duty, type FleetState } from './fleet';
 import { Companies, type CompaniesState } from './companies';
 import { Politics, type PoliticsState } from './politics';
 import { Estate, type EstateState } from './estate';
+import { BERTHS, PIER_END, berthSpot, fromSea, onBreakwater, toSea } from './harbour';
 import { HARBOUR_RADIUS, Land, type LandState, type Port } from './land';
 import { Navy, type NavyState } from './navy';
 import { Weather, type WeatherState } from './weather';
@@ -39,8 +40,6 @@ const MARKET_EVERY = 60;
 const COARSE = 6;
 const ROUTES_EVERY = 30;
 const SPOIL_EVERY = 3600;
-const BERTHS = [0, 1, -1, 2, -2, 3, -3];
-const BERTH_SPACING = 110;
 /** Ships leave harbour straight out to here before turning. */
 const FAIRWAY = 500;
 
@@ -265,7 +264,7 @@ export class World {
   /** False while another ship is on its way out of this ship's harbour. */
   fairwayClear(ship: Ship): boolean {
     const port = this.land!.ports[ship.dockedAt!]!;
-    const berth = berthAt(port, ship.berth ?? 0);
+    const berth = berthAt(port, ship.berth ?? 0, ship.spec.beam);
     const mouth = { x: berth.x + port.seaward.x * FAIRWAY, z: berth.z + port.seaward.z * FAIRWAY };
     const near = (s: Ship, p: Point, d: number): boolean => Math.hypot(s.position.x - p.x, s.position.z - p.z) < d;
     return !this.ships.some((s) => s !== ship && !s.lost && s.dockedAt === null && s.destination !== null
@@ -279,7 +278,7 @@ export class World {
     const out: Point[] = [];
     if (ship.dockedAt !== null) {
       const port = ports[ship.dockedAt]!;
-      const berth = berthAt(port, ship.berth ?? 0);
+      const berth = berthAt(port, ship.berth ?? 0, ship.spec.beam);
       from = { x: berth.x + port.seaward.x * FAIRWAY, z: berth.z + port.seaward.z * FAIRWAY };
       out.push(from);
     }
@@ -348,9 +347,25 @@ export class World {
   sellGoods(shipId: number, good: number, tonnes: number): Result {
     return this.atPort(shipId, (trade, portId) => trade.sell(shipId, portId, good, tonnes));
   }
-  orderShip(shipId: number, classId: string): Result {
-    return this.atPort(shipId, (trade, portId) => trade.order(classId, portId, this.time, this.mine.length,
-      this.estate!.shipPrice(shipClass(classId).price, portId)));
+  /** Harbours that can build this ship and what they ask, the nearest to `from` first. */
+  yards(classId: string, from: { x: number; z: number } = this.land!.ports[START_PORT]!.centre): { port: Port; price: number; away: number }[] {
+    const type = shipClass(classId);
+    return this.land!.ports.filter((p) => p.shipyard && p.maxLength >= type.spec.length)
+      .map((port) => ({ port, price: this.estate!.shipPrice(type.price, port.id), away: Math.hypot(port.centre.x - from.x, port.centre.z - from.z) }))
+      .sort((a, b) => a.away - b.away);
+  }
+  /** Why this ship cannot be bought now, from one yard or from any. */
+  orderProblem(classId: string, portId?: number): string | null {
+    const prices = this.yards(classId).filter((y) => portId === undefined || y.port.id === portId).map((y) => y.price);
+    if (!prices.length) return 'No shipyard is large enough for it.';
+    const full = this.trade!.fleetFull(this.mine.length);
+    if (full) return full;
+    const short = Math.min(...prices) - this.trade!.money;
+    return short > 0 ? `You need ${moneyText(Math.ceil(short))} more.` : null;
+  }
+  /** A yard builds a ship for you, wherever your ships are. */
+  orderShip(classId: string, portId: number): Result {
+    return this.trade!.order(classId, portId, this.time, this.mine.length, this.estate!.shipPrice(shipClass(classId).price, portId));
   }
 
   setAim(shipId: number, aim: Aim | null): void {
@@ -615,17 +630,21 @@ export class World {
     return (free.length ? free : BERTHS).reduce((a, b) => (away(b) < away(a) ? b : a));
   }
 
-  /** Tugs warp a docked ship to its berth, bow to sea. */
+  /** Tugs bring a docked ship alongside its pier: clear of the pier ends first, then sideways while it turns its bow to sea, and then straight in. */
   private moor(ship: Ship, dt: number): void {
     if (ship.dockedAt === null) return;
     const port = this.land!.ports[ship.dockedAt]!;
     ship.berth ??= this.freeBerth(port, ship.position);
-    const berth = berthAt(port, ship.berth);
-    const dx = berth.x - ship.position.x;
-    const dz = berth.z - ship.position.z;
+    const berth = berthSpot(ship.berth, ship.spec.beam);
+    const now = fromSea(port, ship.position.x, ship.position.z);
+    const lined = Math.abs(now.along - berth.along) < 1.5 && Math.abs(wrapAngle(bearingOf(port.seaward.x, port.seaward.z) - ship.heading)) < 0.06;
+    const clear = PIER_END + ship.spec.length / 2 + 10;
+    const goal = toSea(port, lined ? berth : now.out < clear - 2 ? { out: clear, along: now.along } : { out: clear, along: berth.along });
+    const dx = goal.x - ship.position.x;
+    const dz = goal.z - ship.position.z;
     const left = Math.hypot(dx, dz);
-    if (left < 1) return;
-    const shift = (Math.min(2, 0.05 * left) * dt) / left;
+    if (left < 0.3) return;
+    const shift = (Math.min(3, 0.08 * left) * dt) / left;
     ship.position = vec(ship.position.x + dx * shift, ship.position.y, ship.position.z + dz * shift);
   }
 
@@ -660,11 +679,13 @@ export class World {
     if (!land || (ship.dockedAt !== null && !ship.aground)) return;
     const { x, z } = ship.position;
     if (land.shoreDistance(x, z) > ship.spec.length + 200) { ship.aground = false; return; }
+    // Captains on passage know where the breakwaters are. Only the player can steer into one.
+    const steered = !this.onAutopilot(ship);
     let touching = false;
     const struck = Math.abs(ship.speed);
     for (const part of [0.46, 0, -0.46]) {
       const p = ship.toWorld(vec(part * ship.spec.length, 0, 0));
-      const ground = land.height(p.x, p.z);
+      const ground = steered && land.ports.some((port) => onBreakwater(port, p.x, p.z)) ? 2 : land.height(p.x, p.z);
       if (ship.lost) {
         // A wreck settles on the bottom.
         const keel = ship.toWorld(vec(part * ship.spec.length, -ship.spec.draft, 0)).y;
@@ -733,11 +754,21 @@ export class World {
   berthNew(spec: ShipSpec, portId: number): Ship {
     const port = this.land!.ports[portId]!;
     const n = this.freeBerth(port, port.centre);
-    const berth = berthAt(port, n);
+    const berth = berthAt(port, n, spec.beam);
     const ship = this.addShip(spec, berth.x, berth.z, bearingOf(port.seaward.x, port.seaward.z));
     ship.dockedAt = portId;
     ship.berth = n;
     return ship;
+  }
+
+  /** Puts a ship in harbour straight to a free berth. */
+  alongside(ship: Ship): void {
+    if (ship.dockedAt === null) return;
+    const port = this.land!.ports[ship.dockedAt]!;
+    ship.berth ??= this.freeBerth(port, port.centre);
+    const berth = berthAt(port, ship.berth, ship.spec.beam);
+    ship.position = ship.prevPosition = vec(berth.x, ship.position.y, berth.z);
+    ship.orientation = ship.prevOrientation = quatFromHeading(bearingOf(port.seaward.x, port.seaward.z));
   }
 
   /** Move a ship, pointing it at somewhere. */
@@ -1068,9 +1099,7 @@ export class World {
   }
 }
 
-const berthAt = (port: Port, n: number): Point => ({
-  x: port.centre.x - port.seaward.z * n * BERTH_SPACING, z: port.centre.z + port.seaward.x * n * BERTH_SPACING,
-});
+const berthAt = (port: Port, n: number, beam = 20): Point => toSea(port, berthSpot(n, beam));
 
 /** The freighter's round trip when nobody is steering it. */
 export const FREIGHTER_LOOP = [
@@ -1093,18 +1122,14 @@ export const START_PORT = 7;
 /** The main game: one coaster, a little money, eight ports and, if wanted, other people's ships. */
 export function createTradingGame(seed = 1, traffic = false): World {
   const world = new World(seed, 0, true);
-  const port = world.land!.ports[START_PORT]!;
-  const ship = world.addShip(shipClass('coaster').spec, port.centre.x, port.centre.z,
-    bearingOf(port.seaward.x, port.seaward.z));
-  ship.name = 'Coaster 1';
-  ship.dockedAt = port.id;
+  world.berthNew(shipClass('coaster').spec, START_PORT).name = 'Coaster 1';
   if (traffic) { world.traffic!.populate(); world.weather!.changing = true; }
   return world;
 }
 
 // ---- Saving -----------------------------------------------------------------
 
-const SAVE_VERSION = 10;
+const SAVE_VERSION = 11;
 const SHIP_FIELDS = [
   'position', 'orientation', 'velocity', 'angularVelocity', 'throttleOrder', 'rudderOrder', 'throttle', 'rudder',
   'hitsTaken', 'waypoints', 'waypointIndex', 'destination', 'dockedAt', 'tugTurn', 'aground', 'name',
@@ -1152,8 +1177,9 @@ export function loadGame(text: string): World {
   // people's ships, version 4 no missiles or submarines, and version 5 no property, navy accounts
   // or weather; otherwise they are the same.
   // Until version 8 the other companies were only names, and until version 9 there were no politics.
+  // Until version 11 ships in harbour lay in open water, not at piers.
   // Version 7 had eight kinds of ship and seven goods, and harbours that held less: until then stocks start afresh.
-  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, SAVE_VERSION].includes(data?.version)) throw new Error('This save is from a different version of the game');
+  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, SAVE_VERSION].includes(data?.version)) throw new Error('This save is from a different version of the game');
   if (!Array.isArray(data.ships) || data.ships.length === 0 || !Number.isFinite(data.trade?.money)) {
     throw new Error('This save is damaged');
   }
@@ -1183,6 +1209,8 @@ export function loadGame(text: string): World {
   }
   if (data.estate) world.estate!.restore(data.estate);
   if (data.version < 8) world.estate!.modernise();
+  if (data.version < 11) for (const ship of world.ships) if (ship.dockedAt !== null) ship.berth = null;
+  if (data.version < 11) for (const ship of world.ships) world.alongside(ship);
   if (data.air) world.air.restore(data.air);
   if (data.support) world.support!.restore(data.support);
   if (data.navy) world.navy!.restore(data.navy); else world.navy!.adopt();

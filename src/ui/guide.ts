@@ -1,16 +1,18 @@
 import type { Ship } from '../sim/ship';
+import { SHIP_CLASSES } from '../sim/catalog';
 import { GOODS } from '../sim/market';
 import { moneyText } from '../sim/trade';
 import type { World } from '../sim/world';
 import { byId, make } from './dom';
 
 const KEY = 'naval-strategy-guide';
+const SHIP_KEY = 'naval-strategy-guide-ship';
 /** Fast enough for a first voyage. */
 const FAST = 15;
 
 export type Step = 'open' | 'buy' | 'leave' | 'map' | 'pick' | 'send' | 'time' | 'wait' | 'sell' | 'done';
 /** What the player can see at the moment. */
-export interface Screen { port: boolean; map: boolean; chosen: number | null; warp: number }
+export interface Screen { port: boolean; map: boolean; chosen: number | null; warp: number; /** Choosing a new ship. */ shop?: boolean }
 export interface Advice { step: Step; text: string; /** Port to point out on the map. */ portId: number | null }
 
 /** Where the cargo aboard is known to fetch most. Null if that is right here. */
@@ -44,6 +46,15 @@ export function advise(world: World, ship: Ship, screen: Screen, sold: boolean):
   return screen.port ? say('leave', `Your hold has ${good} aboard. Tap Choose destination.`) : say('map', `Tap Fleet map to take your ${good} to ${name}.`);
 }
 
+/** Left over after buying a ship, so that there is something to trade with. */
+const FLOAT = 30_000;
+/** Whether the player has one ship and enough money for another. */
+export function canGrow(world: World): boolean {
+  const cheapest = Math.min(...SHIP_CLASSES.filter((c) => c.group === 'cargo').flatMap((c) => world.yards(c.id).map((y) => y.price)));
+  return world.mine.length === 1 && !world.trade!.orders.length && world.trade!.money >= cheapest + FLOAT;
+}
+const read = (key: string): string | null => { try { return localStorage.getItem(key); } catch { return null; } };
+
 /** Leads a new player through the first voyage. */
 export class Guide {
   private readonly box = byId('guide');
@@ -51,6 +62,8 @@ export class Guide {
   private loaded = false;
   private shown = '';
   active = false;
+  /** Whether the player knows where to buy ships. */
+  private hinted: boolean | null = null;
 
   constructor(private readonly world: World) {}
 
@@ -73,9 +86,32 @@ export class Guide {
     try { localStorage.setItem(KEY, 'done'); } catch { /* shown again next time */ }
   }
 
+  /** Once there is money for a second ship, show where to buy it. Only ever once. */
+  private suggest(screen: Screen): void {
+    if (this.hinted === null) this.hinted = read(SHIP_KEY) === 'done';
+    if (this.hinted) return;
+    const told = this.shown.startsWith('ship');
+    const over = this.world.mine.length > 1 || this.world.trade!.orders.length > 0;
+    if (over) { this.endHint(); return; }
+    if (!canGrow(this.world) && !told) return;
+    const text = screen.shop ? 'Choose a ship, then the yard that builds it.' : screen.map ? 'Tap Ships, then Buy a new ship. It makes no difference where your ship is now.' : 'You can afford a second ship. Tap Fleet map to buy it.';
+    if (this.shown === `ship ${text}`) return;
+    this.shown = `ship ${text}`;
+    document.body.dataset.guide = screen.map ? 'shop' : 'map';
+    this.box.hidden = false;
+    this.box.replaceChildren(make('p', { text }), make('button', { text: 'Not now', on: () => this.endHint() }));
+  }
+  private endHint(): void {
+    this.hinted = true;
+    this.shown = '';
+    this.box.hidden = true;
+    delete document.body.dataset.guide;
+    try { localStorage.setItem(SHIP_KEY, 'done'); } catch { /* shown again next time */ }
+  }
+
   /** A few times a second. Returns the port to mark on the map. */
   refresh(ship: Ship, screen: Screen): number | null {
-    if (!this.active) return null;
+    if (!this.active) { this.suggest(screen); return null; }
     const loaded = this.world.trade!.loaded(ship.id) > 0;
     if (this.loaded && !loaded && ship.dockedAt !== null) this.sold = true;
     this.loaded = loaded;
@@ -85,7 +121,7 @@ export class Guide {
       document.body.dataset.guide = step;
       this.box.hidden = false;
       this.box.replaceChildren(make('p', { text }), ...(step === 'done'
-        ? [make('p', { text: 'With more money, buy a bigger ship at a shipyard, set up a route on the fleet map so that ships trade by themselves, or buy an oil field for free fuel.' })] : []),
+        ? [make('p', { text: 'With more money, buy another ship on the fleet map, set up a route on the fleet map so that ships trade by themselves, or buy an oil field for free fuel.' })] : []),
       make('button', { class: step === 'done' ? 'primary' : '', text: step === 'done' ? 'Close' : 'Skip the guide', on: () => this.stop() }));
     }
     return portId;

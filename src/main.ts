@@ -98,7 +98,7 @@ function start(): void {
     // With the ship you are steering on its way, back to the view from the bridge.
     sent: (ship, message) => { if (ship === controlled) { chart!.hide(); notify(message); } },
     ordered: (ship) => { if (ship === controlled) controls.sync(controlled.throttleOrder, 0); },
-  }) : null;
+  }, view.portraits) : null;
   const portPanel = world.trade ? new PortPanel(world, () => { save(); }, () => openChart(),
     () => { const next = nextShip(); if (next) sail(next); }, () => sound.coins(), view.portraits) : null;
   const notify = (message: string): void => {
@@ -367,7 +367,7 @@ function start(): void {
     if (refreshed) {
       arms.refresh(controlled);
       raidPanel?.refresh(controlled, chart!.open || portPanel!.open || damagePanel.open);
-      if (guide && chart) chart.hint = guide.refresh(controlled, { port: portPanel!.open, map: chart.open, chosen: chart.chosen, warp });
+      if (guide && chart) chart.hint = guide.refresh(controlled, { port: portPanel!.open, map: chart.open, chosen: chart.chosen, warp, shop: chart.shopping });
       damagePanel.refresh(); chart?.refresh(); portPanel?.refresh();
     }
     if (now - lastSave > SAVE_EVERY_MS) { lastSave = now; save(); }

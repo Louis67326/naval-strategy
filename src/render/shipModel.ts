@@ -71,11 +71,21 @@ export const MODELLED: readonly ShipSpec[] = [...DESIGNS.keys()];
 interface Shapes { fine: BufferGeometry; simple: BufferGeometry; radar: BufferGeometry | null; turrets: { mount: BufferGeometry; barrel: BufferGeometry }[] }
 const shapes = new Map<ShipSpec, Shapes>();
 
+/** Height over the deck of the flag at the stern. */
+export const flagHeight = (spec: ShipSpec): number => Math.min(7, 2.6 + spec.length * 0.022);
+
 /** Lights that every ship shows at night: red to port, green to starboard, white aft and aloft. */
 function lights(b: Builder, spec: ShipSpec, [x, y, over]: Place): void {
   const fin = spec.submarine ? spec.superstructure[0]! : null;
   const r = Math.min(0.4, spec.length / 180);
   b.post(x, y - 1, over, 4, 0.14, 0.1, DARK).lamp(x, y + 3, over, r, 0xfff2d8).lamp(fin ? fin.min.x - 0.8 : -spec.length * 0.49, fin ? fin.max.y - 0.2 : spec.freeboard + 1.5, 0, r * 0.9, 0xfff2d8);
+  if (!fin) b.detail(() => {
+    // Staff for the flag, the rudder and the shaft
+    const top = spec.freeboard + flagHeight(spec);
+    b.rod([-spec.length * 0.488, spec.freeboard, 0], [-spec.length * 0.497, top + 0.3, 0], 0.07, 0xd9dcd8, 6);
+    const deep = spec.draft;
+    b.box(-spec.length * 0.484, -deep * 0.97, 0, spec.length * 0.018 + 0.6, deep * 0.9, 0.35, 0x6a2a22).rod([-spec.length * 0.42, -deep * 0.62, 0], [-spec.length * 0.46, -deep * 0.62, 0], 0.3, 0x8d9498, 8);
+  });
   // The side lights stand in small open boxes at the edge of the deck.
   const z = fin ? fin.max.z - 0.1 : spec.beam / 2 - 0.35;
   const at = spec.length * (fin ? 0.11 : 0.12);
@@ -125,6 +135,7 @@ export function buildShip(spec: ShipSpec): ShipModel {
   const wear = newWear(spec.submarine ? 0.08 : armed(spec) ? 0.22 : 0.7);
   wear.uSections.value.set(-spec.length / 2, spec.length / spec.compartments);
   wear.uPaint.value.set(design.hull?.side ?? 0x262b2f);
+  wear.uBreak.value.z = spec.submarine ? 1e4 : spec.superstructure.reduce((a, b) => Math.max(a, b.max.y), spec.freeboard) + 0.5;
   const skin = modelMaterial(wear);
   const fittings = modelMaterial(newWear(wear.uAge.value));
   const root = new Group();

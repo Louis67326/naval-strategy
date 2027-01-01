@@ -13,7 +13,7 @@ it('a ten-ship fleet runs itself for two hours at a profit, without accidents', 
     return world.ships.at(-1)!.id;
   };
   const fleet = world.fleet!;
-  trade.money = 2_000_000;
+  trade.money = 4_000_000;
   const plan: [number[], string[], string | null][] = [
     [[7, 5], ['freighter', 'freighter'], 'patrol'],
     [[0, 1, 7], ['freighter', 'container'], 'frigate'],
@@ -49,6 +49,6 @@ it('a ten-ship fleet runs itself for two hours at a profit, without accidents', 
   // Everything earned, with cargo still aboard at what it cost.
   const afloat = world.ships.flatMap((s) => trade.hold(s.id)).reduce((a, l) => a + l.paid, 0);
   console.log('worth', Math.round(trade.money + afloat));
-  expect(trade.money + afloat).toBeGreaterThan(2_500_000);
+  expect(trade.money + afloat).toBeGreaterThan(4_500_000);
   for (const r of routes) expect(r.sales, r.name).toBeGreaterThanOrEqual(1);
 }, 60000);
