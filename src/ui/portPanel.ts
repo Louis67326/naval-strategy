@@ -14,7 +14,7 @@ const age = (seconds: number): string =>
 /** Market and shipyard of the port where the ship is tied up. */
 export class PortPanel {
   private readonly panel = byId('port-panel');
-  private tab: 'market' | 'yard' | 'repair' = 'market';
+  private tab: 'market' | 'yard' | 'repair' | 'law' = 'market';
   private good = 0;
   private side: 'buy' | 'sell' = 'buy';
   private amount = 0;
@@ -28,6 +28,7 @@ export class PortPanel {
     private readonly world: World,
     private readonly onDeal: () => void,
     private readonly onLeave: () => void,
+    private readonly onSold: () => void,
   ) {
     // Replacing a button under a finger would lose the tap.
     this.panel.addEventListener('pointerdown', () => { this.touching = true; });
@@ -71,6 +72,8 @@ export class PortPanel {
     return JSON.stringify([
       SHIP_CLASSES.map((c) => c.price <= trade.money), Math.round((50 * this.limit()) / (this.world.classOf(this.ship!).capacity || 1)),
       trade.orders.map((o) => minute(o.readyAt - this.world.time)),
+      this.world.piracy!.wanted > 0, this.tab === 'law' && [this.world.piracy!.fine, this.world.piracy!.fine <= trade.money],
+      this.tab === 'yard' && this.world.salePrice(this.ship!.id),
       this.ship!.damage.damaged, this.tab === 'repair' && [this.world.repairCost(this.ship!.id), this.world.repairCost(this.ship!.id) <= trade.money],
       this.tab === 'market' && trade.markets[port]!.stock.map((_, i) => perTonne(trade.markets[port]!.quote(i).buy)),
       this.tab === 'market' && trade.reports.map((r) => minute(this.world.time - r.time)),
@@ -101,13 +104,15 @@ export class PortPanel {
     const type = this.world.classOf(ship);
 
     const tabs = make('div', { class: 'tabs' });
-    const tab = (id: 'market' | 'yard' | 'repair', text: string): void => {
+    const tab = (id: 'market' | 'yard' | 'repair' | 'law', text: string): void => {
       tabs.append(make('button', { class: this.tab === id ? 'on' : '', text, on: () => { this.tab = id; this.draw(); } }));
     };
     tab('market', 'Market');
     if (port.shipyard) tab('yard', 'Shipyard');
     if (ship.damage.damaged) tab('repair', 'Repairs');
     else if (this.tab === 'repair') this.tab = 'market';
+    if (this.world.piracy!.wanted > 0) tab('law', 'Fine');
+    else if (this.tab === 'law') this.tab = 'market';
     tabs.append(make('p', { class: 'result', text: this.result }));
 
     this.panel.replaceChildren(
@@ -119,7 +124,7 @@ export class PortPanel {
         ? `${ship.name}: ${tonnes(trade.loaded(ship.id))} of ${tonnes(type.capacity)} loaded`
         : `${ship.name} carries no cargo` }),
       tabs,
-      ...(this.tab === 'market' ? this.market(ship, port.id) : [this.tab === 'yard' ? this.yard(ship, port.id) : this.repairs(ship)]),
+      ...(this.tab === 'market' ? this.market(ship, port.id) : [this.tab === 'yard' ? this.yard(ship, port.id) : this.tab === 'law' ? this.law() : this.repairs(ship)]),
     );
     const list = this.panel.querySelector('.scroll');
     if (list) list.scrollTop = scroll;
@@ -208,6 +213,16 @@ export class PortPanel {
       make('div', { class: 'line' }, go, make('button', { text: 'Choose destination', on: () => { this.hide(); this.onLeave(); } })))];
   }
 
+  private law(): HTMLElement {
+    const piracy = this.world.piracy!;
+    const { fine } = piracy;
+    return make('div', { class: 'scroll yard' }, make('div', { class: 'ship' },
+      make('div', {}, make('strong', { text: 'Clear your name' }),
+        make('p', { text: 'Pay the fine and the navy goes home. Or stay out of sight: it forgets a little every minute.' })),
+      make('button', { class: 'primary', disabled: fine > this.world.trade!.money, text: `Pay ${moneyText(fine)}`,
+        on: () => { this.result = piracy.payFine().message; this.onDeal(); this.draw(); } })));
+  }
+
   private repairs(ship: Ship): HTMLElement {
     const cost = this.world.repairCost(ship.id);
     const { damage } = ship;
@@ -229,6 +244,17 @@ export class PortPanel {
       const name = SHIP_CLASSES.find((c) => c.id === o.classId)!.spec.name;
       list.append(make('p', { class: 'building', text: `${name} building at ${trade.port(o.portId).name}: ${Math.ceil(left / 60)} min left` }));
     }
+    const price = this.world.salePrice(ship.id);
+    list.append(make('div', { class: 'ship' },
+      make('div', {}, make('strong', { text: `Sell ${ship.name}` }),
+        make('p', { text: typeof price === 'string' ? price : 'The yard pays at most a quarter of the price of a new ship.' })),
+      make('button', { disabled: typeof price === 'string', text: typeof price === 'string' ? 'Sell' : `Sell for ${moneyText(price)}`,
+        on: () => {
+          if (!confirm(`Sell ${ship.name}?`)) return;
+          const result = this.world.sellShip(ship.id);
+          this.onDeal();
+          if (result.ok) { this.hide(); this.onSold(); } else { this.result = result.message; this.draw(); }
+        } })));
     for (const c of SHIP_CLASSES) {
       const short = c.price - trade.money;
       const facts = [c.capacity ? tonnes(c.capacity) : 'No cargo', `${Math.round(c.spec.maxSpeed / KNOT)} kn`,

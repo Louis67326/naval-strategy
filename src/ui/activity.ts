@@ -11,6 +11,11 @@ export function activity(world: World, ship: Ship): string {
     const charge = world.ships.find((s) => s.id === duty.guarding);
     return charge ? `Escorting ${charge.name}` : 'Waiting for a ship to escort';
   }
+  if (duty?.kind === 'raid' && !duty.paused) {
+    const prey = world.ships.find((s) => s.id === duty.targetId);
+    if (!prey) return 'Looking for its prey';
+    return prey.foreign?.surrendered ? `Coming alongside ${prey.name}` : `Chasing ${prey.name}`;
+  }
   if (ship.dockedAt !== null) {
     const { name } = ports[ship.dockedAt]!;
     if (duty?.kind !== 'route' || duty.paused) return `At ${name}`;

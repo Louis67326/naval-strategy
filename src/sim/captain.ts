@@ -1,0 +1,89 @@
+import { approach, bearingOf, clamp } from './math';
+import type { Point } from './navigation';
+import { inSight } from './sensors';
+import type { Ship } from './ship';
+import type { World } from './world';
+
+/** Further than this from where it should be, a ship plans a way round land. */
+const FAR = 1500;
+const REPLAN = 45;
+const GUN_RANGE = 4500;
+
+/** Ship handling shared by everyone's officers: passages, keeping station and gun actions. */
+export class Captain {
+  constructor(private readonly world: World) {}
+
+  private away(ship: Ship, p: Point): number { return Math.hypot(p.x - ship.position.x, p.z - ship.position.z); }
+
+  /** Full speed to a distant point by a safe way. */
+  travel(ship: Ship, to: Point): void {
+    ship.dockedAt = null;
+    const { time } = this.world;
+    if (!ship.course || time >= ship.course.planAt) {
+      ship.course = { path: this.world.passage(ship.position, to, []) ?? [], planAt: time + REPLAN };
+    }
+    const { path } = ship.course;
+    if (path.length > 1 && this.away(ship, path[0]!) < ship.spec.length * 1.5) path.shift();
+    const error = this.world.steerTowards(ship, path.length > 1 ? path[0]! : to, this.world.avoidance(ship));
+    ship.throttleOrder = Math.abs(error) > 0.6 ? 0.4 : 1;
+  }
+
+  /** Take and hold a place, either at rest (no velocity) or on a moving ship's beam. */
+  keepStation(ship: Ship, point: Point, moving: Point | null, dt: number): void {
+    const distance = this.away(ship, point);
+    if (distance > FAR) { this.travel(ship, point); return; }
+    ship.course = null;
+    if (!moving && distance < 150) {
+      ship.rudderOrder = 0;
+      ship.throttleOrder = approach(ship.throttleOrder, clamp(-0.3 * ship.speed, -0.4, 0), dt);
+      return;
+    }
+    const v = moving ?? { x: 0, z: 0 };
+    // Aim at where the station will be, so the ship settles on a parallel course.
+    const lead = moving ? 45 : 0;
+    const error = this.world.steerTowards(ship, { x: point.x + v.x * lead, z: point.z + v.z * lead }, this.world.avoidance(ship));
+    const f = ship.forward;
+    const behind = (point.x - ship.position.x) * f.x + (point.z - ship.position.z) * f.z;
+    const wanted = moving ? Math.hypot(v.x, v.z) + 0.015 * behind : 0.012 * distance;
+    ship.throttleOrder = clamp(wanted / ship.spec.maxSpeed, Math.abs(error) > 1 ? 0.25 : 0.1, 1);
+  }
+
+  /** Close to gun range, then circle so that every gun bears. */
+  fight(ship: Ship, foe: Ship): void {
+    const range = this.away(ship, foe.position);
+    if (range > 3000 || !inSight(this.world.land!, ship.position, foe.position)) { this.travel(ship, foe.position); return; }
+    ship.dockedAt = null;
+    ship.course = null;
+    const bearing = bearingOf(foe.position.x - ship.position.x, foe.position.z - ship.position.z);
+    const swing = range > 1800 ? 0.6 : range < 1000 ? 2.1 : 1.35;
+    let best = bearing;
+    let room = -Infinity;
+    for (const side of ship.id % 2 ? [1, -1] : [-1, 1]) {
+      const h = bearing + side * swing;
+      const clear = Math.min(500, this.world.land!.shoreDistance(ship.position.x + Math.sin(h) * 600, ship.position.z - Math.cos(h) * 600));
+      if (clear > room) { room = clear; best = h; }
+    }
+    this.world.steerTowards(ship, { x: ship.position.x + Math.sin(best) * 1000, z: ship.position.z - Math.cos(best) * 1000 }, this.world.avoidance(ship));
+    ship.throttleOrder = 0.85;
+  }
+
+  /** Can this ship fire on another now? Nobody shoots into a harbour. */
+  canEngage(ship: Ship, foe: Ship): boolean {
+    return !foe.lost && this.away(ship, foe.position) < GUN_RANGE
+      && !this.world.land!.harbourAt(foe.position.x, foe.position.z)
+      && !this.world.land!.harbourAt(ship.position.x, ship.position.z)
+      && inSight(this.world.land!, ship.position, foe.position);
+  }
+
+  /** Point the guns and open fire, or cease fire. Merchants are shot at above the water, to stop and not sink them. `scatter` is the gunners' error, in radians. */
+  shoot(ship: Ship, foe: Ship | null, scatter: number): void {
+    const arm = this.world.weapons(ship.id);
+    if (!arm) return;
+    const target = foe && this.canEngage(ship, foe) ? foe : null;
+    if (!target) { if (arm.trigger) this.world.setTrigger(ship.id, false); return; }
+    if (arm.aim?.kind !== 'ship' || arm.aim.shipId !== target.id) this.world.setAim(ship.id, { kind: 'ship', shipId: target.id });
+    this.world.setAimHeight(ship.id, target.spec.guns ? 'waterline' : 'deck');
+    this.world.setScatter(ship.id, scatter);
+    this.world.setTrigger(ship.id, true);
+  }
+}

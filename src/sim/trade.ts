@@ -5,6 +5,7 @@ import { GOODS, Market, type Quote } from './market';
 export const STARTING_MONEY = 60_000;
 export const MAX_FLEET = 12;
 const ADVANCE = 20_000;
+const RESALE = 0.25;
 
 /** One kind of goods in a hold. `paid` is what the whole lot cost. */
 export interface Lot { good: number; tonnes: number; paid: number }
@@ -120,8 +121,12 @@ export class Trade {
     for (const lot of lots) lot.tonnes = Math.floor(lot.tonnes * (1 - share));
     this.holds.set(shipId, lots.filter((l) => l.tonnes > 0));
   }
+  /** Cargo that cost nothing. */
+  seize(shipId: number, cargo: readonly Lot[]): void { this.holds.set(shipId, cargo.map((l) => ({ ...l, paid: 0 }))); }
   forget(shipId: number): void { this.holds.delete(shipId); }
 
+  /** Second-hand price of a ship in this condition. */
+  resale(type: ShipClass, share: number): number { return Math.floor(type.price * Math.max(0.1, RESALE - share)); }
   repairCost(type: ShipClass, share: number): number { return Math.ceil(type.price * share); }
 
   /** Removes and returns orders that are finished. */

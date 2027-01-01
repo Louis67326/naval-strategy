@@ -1,5 +1,6 @@
 import { KNOT } from '../sim/math';
 import type { GunStatus } from '../sim/gunnery';
+import { MAX_WANTED } from '../sim/piracy';
 import type { Ship } from '../sim/ship';
 import { moneyText } from '../sim/trade';
 import { SEA_STATES, type World } from '../sim/world';
@@ -30,6 +31,7 @@ export class Hud {
   private sinceUpdate = Infinity;
   private frames = 0;
   private toastUntil = 0;
+  private readonly waiting: string[] = [];
 
   private text(id: string, value: string): void {
     if (this.cache.get(id) === value) return;
@@ -37,10 +39,17 @@ export class Hud {
     byId(id).textContent = value;
   }
 
+  /** Messages take turns, so that one never hides another before it can be read. */
   toast(message: string): void {
-    this.text('toast', message);
+    if (this.waiting.length < 4) this.waiting.push(message);
+    this.nextToast();
+  }
+  private nextToast(): void {
+    const now = performance.now();
+    if (!this.waiting.length || now < this.toastUntil - 2500) return;
+    this.text('toast', this.waiting.shift()!);
     byId('toast').hidden = false;
-    this.toastUntil = performance.now() + 4500;
+    this.toastUntil = now + 4500;
   }
 
   /** Returns true on the few frames a second when slow-changing text is refreshed. */
@@ -51,6 +60,7 @@ export class Hud {
     if (Number.isFinite(this.sinceUpdate)) this.text('fps', `${Math.round(this.frames / this.sinceUpdate)} fps`);
     this.sinceUpdate = 0;
     this.frames = 0;
+    this.nextToast();
     if (performance.now() > this.toastUntil) byId('toast').hidden = true;
 
     const { world, ship, next, warp } = state;
@@ -70,7 +80,7 @@ export class Hud {
     byId('pause').classList.toggle('on', state.paused);
     const handed = ship.duty?.paused === true && !ship.lost;
     byId('resume').hidden = !handed;
-    if (handed) this.text('resume', ship.duty!.kind === 'route' ? 'Back to its route' : 'Back to escort');
+    if (handed) this.text('resume', { route: 'Back to its route', escort: 'Back to escort', raid: 'Back to the chase' }[ship.duty!.kind]);
 
     const gun = world.weapons(ship.id);
     document.body.classList.toggle('unarmed', !gun);
@@ -82,6 +92,9 @@ export class Hud {
     const button = byId('damage');
     button.classList.toggle('alarm', damage.active || ship.lost);
     button.classList.toggle('calm', !damage.damaged);
+    const wanted = world.piracy?.wanted ?? 0;
+    byId('wanted').hidden = wanted <= 0;
+    if (wanted > 0) this.text('wanted', `Wanted: level ${Math.ceil(wanted)} of ${MAX_WANTED}`);
     let status = '';
     if (trade) {
       this.text('money', moneyText(trade.money));
@@ -104,7 +117,7 @@ export class Hud {
     const button = byId<HTMLButtonElement>('port');
     const port = world.land && (ship.dockedAt !== null ? world.land.ports[ship.dockedAt]!
       : world.land.harbourAt(ship.position.x, ship.position.z));
-    button.hidden = !port || ship.destination !== null || ship.duty?.kind === 'escort' && !ship.duty.paused;
+    button.hidden = !port || ship.destination !== null || ship.duty !== null && ship.duty.kind !== 'route' && !ship.duty.paused;
     if (!port) return;
     const problem = ship.dockedAt === null ? world.dockingProblem(ship.id) : null;
     button.disabled = problem !== null;
@@ -124,6 +137,7 @@ export class Hud {
     if (gun.solution) parts.push(`${gun.solution.timeOfFlight.toFixed(1)} s flight`);
     if (aim?.kind === 'ship') {
       const target = world.ship(aim.shipId);
+      if (target.foreign?.surrendered) return 'It has surrendered: cease fire and come alongside';
       parts.push(target.lost ? 'Target sinking' : `${target.hitsTaken} ${target.hitsTaken === 1 ? 'hit' : 'hits'}`);
     }
     byId('fire').dataset.state = gun.status;
@@ -134,6 +148,41 @@ export class Hud {
     const el = byId('reticle');
     el.hidden = !at;
     if (at) el.style.transform = `translate(${at.x}px, ${at.y}px)`;
+  }
+}
+
+/** Names floating over other people's ships, as far as the player can tell. */
+export class ShipLabels {
+  private readonly labels = new Map<number, HTMLElement>();
+
+  constructor(private readonly world: World) {}
+
+  update(ship: Ship, project: (x: number, y: number, z: number) => { x: number; y: number } | null): void {
+    const { world } = this;
+    for (const [id, el] of this.labels) {
+      if (!world.ships.some((s) => s.id === id && s.foreign && !s.lost)) { el.remove(); this.labels.delete(id); }
+    }
+    for (const s of world.ships) {
+      if (!s.foreign || s.lost) continue;
+      const km = Math.hypot(s.position.x - ship.position.x, s.position.z - ship.position.z) / 1000;
+      const contact = world.contacts!.list.get(s.id);
+      const seen = contact && world.time - contact.seenAt < 5 && km < 7;
+      const at = seen ? project(s.position.x, 12 + 0.25 * s.spec.length, s.position.z) : null;
+      let el = this.labels.get(s.id);
+      if (!at) { if (el) el.hidden = true; continue; }
+      if (!el) {
+        el = document.createElement('div');
+        byId('labels').append(el);
+        this.labels.set(s.id, el);
+      }
+      el.hidden = false;
+      const hostile = s.foreign.prey !== null;
+      const style = `port-label ship-label${hostile ? ' hostile' : ''}`;
+      if (el.className !== style) el.className = style;
+      el.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -100%)`;
+      const text = `${contact!.identified ? s.name : 'Unknown ship'}  ${km.toFixed(1)} km${s.foreign.surrendered ? '  surrendered' : ''}`;
+      if (el.textContent !== text) el.textContent = text;
+    }
   }
 }
 

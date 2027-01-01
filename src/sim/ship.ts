@@ -3,6 +3,7 @@ import {
   quatFromHeading, rotate, sub, unrotate, vec, type Quat, type Rng, type Vec3,
 } from './math';
 import type { Duty } from './fleet';
+import type { Foreign } from './traffic';
 import { Damage, type Surroundings } from './damage';
 import { halfBreadth, type ShipSpec } from './shipSpec';
 import type { WaveField } from './waves';
@@ -49,9 +50,15 @@ export class Ship {
   berth: number | null = null;
   /** Standing orders: a trade route, or a ship to guard. */
   duty: Duty | null = null;
+  /** Set on ships that are not the player's. */
+  foreign: Foreign | null = null;
+  /** Way round land to a distant point, when not bound for a port. */
+  course: { path: { x: number; z: number }[]; planAt: number } | null = null;
   /** Turn rate from harbour tugs, rad/s clockwise. */
   tugTurn = 0;
   aground = false;
+  /** Seconds the autopilot will still go astern to get off the ground. */
+  backing = 0;
   name: string;
   readonly damage: Damage;
   /** Past saving: capsized or foundering. */

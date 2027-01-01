@@ -6,6 +6,7 @@ import type { Ship } from '../sim/ship';
 import { moneyText, type Result } from '../sim/trade';
 import type { World } from '../sim/world';
 import { activity } from './activity';
+import { describeShip } from './raidPanel';
 import { byId, make } from './dom';
 
 const SPAN = 23000;
@@ -49,6 +50,8 @@ export class Chart {
   private readonly land: HTMLCanvasElement;
   private tab: Tab = 'port';
   private ship: Ship | null = null;
+  /** Someone else's ship picked on the map. */
+  private contact: number | null = null;
   private port: Port | null = null;
   private routeId: number | null = null;
   /** A route being made or changed. */
@@ -97,9 +100,15 @@ export class Chart {
     const port = this.world.land!.ports.reduce((a, b) => (away(b.centre) < away(a.centre) ? b : a));
     if (this.draft) { this.tapDraft(port, away(port.centre) < 1.6 * reach, { x, z }); this.draw(); return; }
     // A ship in harbour is picked from the list; on the map the port comes first.
-    const atSea = this.world.ships.filter((s) => s.dockedAt === null && away(s.position) < reach);
+    const atSea = this.world.mine.filter((s) => s.dockedAt === null && away(s.position) < reach);
     const ship = atSea.length ? atSea.reduce((a, b) => (away(b.position) < away(a.position) ? b : a)) : null;
-    if (ship && away(ship.position) < away(port.centre)) { this.ship = ship; this.tab = 'ships'; }
+    const known = [...this.world.contacts!.list.values()].filter((c) => away(c) < reach && !this.world.land!.harbourAt(c.x, c.z));
+    const contact = known.length ? known.reduce((a, b) => (away(b) < away(a) ? b : a)) : null;
+    this.contact = null;
+    if (contact && away(contact) < Math.min(away(port.centre), ship ? away(ship.position) : Infinity)) {
+      this.contact = contact.shipId;
+      this.tab = 'ships';
+    } else if (ship && away(ship.position) < away(port.centre)) { this.ship = ship; this.tab = 'ships'; }
     else if (away(port.centre) < 1.6 * reach) { this.port = port; this.tab = 'port'; }
     this.draw();
   }
@@ -190,7 +199,7 @@ export class Chart {
       line(ports[s.portId]!.centre, this.leg(s.portId, next.portId, s.via) ?? [], 'rgb(255 210 138 / 80%)', 3, []);
       for (const v of s.via) { const [x, y] = at(v); g.fillStyle = '#ffd28a'; g.fillRect(x - 4, y - 4, 8, 8); }
     });
-    for (const s of this.world.ships) {
+    for (const s of this.world.mine) {
       if (!s.waypoints || s.destination === null) continue;
       line(s.position, s.waypoints.slice(s.waypointIndex), s === ship ? '#ffb347' : 'rgb(255 255 255 / 40%)', 2, [6, 5]);
     }
@@ -213,8 +222,27 @@ export class Chart {
       g.fillStyle = '#fff';
       g.fillText(label, x + (left ? -13 : 13), y + 5);
     }
+    // Other people's ships where they were last seen, fading as the news gets old.
+    for (const c of this.world.contacts!.list.values()) {
+      const other = this.world.ships.find((s) => s.id === c.shipId);
+      if (!other) continue;
+      const [x, y] = at(c);
+      g.save();
+      g.globalAlpha = Math.max(0.35, 1 - (this.world.time - c.seenAt) / 240);
+      g.translate(x, y);
+      g.rotate(c.heading);
+      g.beginPath();
+      g.moveTo(0, -8); g.lineTo(4.5, 6); g.lineTo(-4.5, 6);
+      g.closePath();
+      g.fillStyle = !c.identified ? '#8f9da5' : other.foreign?.prey != null ? '#ff5a3c' : other.foreign?.role === 'merchant' ? '#7fd6a0' : '#c58be8';
+      g.fill();
+      g.strokeStyle = c.shipId === this.contact ? '#fff' : '#0b1c28';
+      g.lineWidth = c.shipId === this.contact ? 2.5 : 1.5;
+      g.stroke();
+      g.restore();
+    }
     // The chosen ship last, so nothing hides it.
-    for (const s of [...this.world.ships].sort((a, b) => Number(a === ship) - Number(b === ship))) {
+    for (const s of [...this.world.mine].sort((a, b) => Number(a === ship) - Number(b === ship))) {
       const [x, y] = at(s.position);
       const scale = s === ship ? 1 : 0.8;
       g.save();
@@ -236,10 +264,10 @@ export class Chart {
   /** Redrawn only when something on it has changed, and never under a finger or an open menu. */
   private drawSide(force = false): void {
     if (!force && (document.activeElement instanceof HTMLSelectElement && this.details.contains(document.activeElement))) return;
-    if (this.ship && !this.world.ships.includes(this.ship)) this.ship = this.world.ships[0] ?? null;
+    if (this.ship && !this.world.mine.includes(this.ship)) this.ship = this.world.mine[0] ?? null;
     const next = make('div');
     next.append(...(this.tab === 'port' ? this.portCard() : this.tab === 'ships' ? this.shipCards() : this.routeCards()));
-    const tabs = ([['port', 'Port'], ['ships', `Ships ${this.world.ships.length}`], ['routes', 'Routes']] as [Tab, string][])
+    const tabs = ([['port', 'Port'], ['ships', `Ships ${this.world.mine.length}`], ['routes', 'Routes']] as [Tab, string][])
       .map(([id, text]) => make('button', { class: this.tab === id ? 'on' : '', text, on: () => { this.tab = id; this.say(''); this.draw(); } }));
     const tabsHtml = tabs.map((t) => t.outerHTML).join('');
     if (tabsHtml !== this.shownTabs) { this.shownTabs = tabsHtml; this.tabs.replaceChildren(...tabs); }
@@ -279,7 +307,7 @@ export class Chart {
     const facts: string[] = [];
     if (port.shipyard) facts.push('Shipyard');
     facts.push(port.maxLength < 400 ? `Ships up to ${port.maxLength} m` : 'Ships of any size');
-    const here = this.world.ships.filter((s) => s.dockedAt === port.id).map((s) => s.name);
+    const here = this.world.mine.filter((s) => s.dockedAt === port.id).map((s) => s.name);
     const label = ship.dockedAt === port.id ? `${ship.name} is here` : ship.destination === port.id ? `${ship.name} is on the way`
       : ship.spec.length > port.maxLength ? `${ship.name} is too long` : `Send ${ship.name} here`;
     return [
@@ -297,8 +325,32 @@ export class Chart {
 
   // ---- Ships ----------------------------------------------------------------------
 
+  /** What is known of a ship picked on the map, and who could go after it. */
+  private contactCard(): HTMLElement[] {
+    const seen = this.world.contacts!.list.get(this.contact ?? -1);
+    const target = seen && this.world.ships.find((s) => s.id === seen.shipId && s.foreign);
+    if (!target) { this.contact = null; return []; }
+    const { title, facts } = describeShip(this.world, target);
+    const ago = Math.round((this.world.time - seen.seenAt) / 60);
+    const warships = this.world.mine.filter((s) => s.spec.guns && !s.lost);
+    const out: HTMLElement[] = [make('h3', { text: title }), ...facts.map((text) => make('p', { text })),
+      make('p', {}, make('small', { text: ago < 1 ? 'On radar now' : `Last seen ${ago} min ago` }))];
+    if (target.foreign!.role === 'merchant' && !target.foreign!.robbed) {
+      if (!warships.length) out.push(make('p', { text: 'You need a warship to rob it.' }));
+      for (const s of warships) {
+        out.push(make('button', { text: `Send ${s.name} after it`,
+          on: () => { if (this.act(this.world.piracy!.raid(s.id, target.id), s)) this.ship = s; } }));
+      }
+    }
+    return [make('div', { class: 'stop' }, ...out)];
+  }
+
   private shipCards(): HTMLElement[] {
-    return this.world.ships.flatMap((s) => {
+    return [...this.contactCard(), ...this.ownCards()];
+  }
+
+  private ownCards(): HTMLElement[] {
+    return this.world.mine.flatMap((s) => {
       const item = make('button', { class: `item${s === this.ship ? ' on' : ''}`, on: () => { this.ship = s; this.say(''); this.draw(); } },
         make('b', { text: s.name }), make('small', { class: s.lost || s.damage.active ? 'bad' : '', text: this.summary(s) }));
       return s === this.ship && !s.lost ? [item, ...this.orders(s)] : [item];
@@ -308,7 +360,7 @@ export class Chart {
   private summary(s: Ship): string {
     const parts = [activity(this.world, s)];
     if (s.damage.active && !s.lost) parts.push('Damaged');
-    if (s.duty?.paused) parts.push(s.duty.kind === 'route' ? 'Route interrupted' : 'Escort interrupted');
+    if (s.duty?.paused) parts.push({ route: 'Route interrupted', escort: 'Escort interrupted', raid: 'Chase interrupted' }[s.duty.kind]);
     const capacity = this.world.classOf(s).capacity;
     if (capacity) parts.push(`${Math.round((100 * this.world.trade!.loaded(s.id)) / capacity)}% full`);
     return parts.join('  ·  ');
@@ -319,8 +371,12 @@ export class Chart {
     const { duty } = ship;
     const out: HTMLElement[] = [make('button', { class: 'primary', text: `Sail ${ship.name} yourself`, on: () => this.actions.sail(ship) })];
     if (duty?.paused) {
-      out.push(make('button', { text: duty.kind === 'route' ? 'Go back to the route' : 'Go back to escorting',
+      out.push(make('button', { text: { route: 'Go back to the route', escort: 'Go back to escorting', raid: 'Go on with the chase' }[duty.kind],
         on: () => { fleet.resume(ship.id); this.act(null, ship); } }));
+    }
+    if (duty?.kind === 'raid') {
+      out.push(make('button', { text: 'Call off the chase',
+        on: () => { fleet.release(ship); this.act({ ok: true, message: `${ship.name} has given up the chase.` }, ship); } }));
     }
     if (this.world.classOf(ship).capacity) {
       const at = duty?.kind === 'route' ? fleet.routes.findIndex((r) => r.id === duty.routeId) + 1 : 0;
@@ -332,7 +388,7 @@ export class Chart {
     } else {
       const targets: [string, Protected][] = [
         ...fleet.routes.map((r): [string, Protected] => [`Route: ${r.name}`, { kind: 'route', id: r.id }]),
-        ...this.world.ships.filter((s) => s !== ship && !s.lost && s.duty?.kind !== 'escort')
+        ...this.world.mine.filter((s) => s !== ship && !s.lost && s.duty?.kind !== 'escort')
           .map((s): [string, Protected] => [s.name, { kind: 'ship', id: s.id }]),
       ];
       const at = duty?.kind === 'escort' ? targets.findIndex(([, t]) => t.kind === duty.target.kind && t.id === duty.target.id) + 1 : 0;
@@ -384,7 +440,7 @@ export class Chart {
   private manage(route: Route, ships: Ship[], escorts: Ship[]): HTMLElement[] {
     const fleet = this.world.fleet!;
     const free = (wanted: boolean, already: Ship[]): Ship[] =>
-      this.world.ships.filter((s) => !s.lost && (this.world.classOf(s).capacity > 0) === wanted && !already.includes(s));
+      this.world.mine.filter((s) => !s.lost && (this.world.classOf(s).capacity > 0) === wanted && !already.includes(s));
     const add = (label: string, list: Ship[], order: (s: Ship) => Result): HTMLElement =>
       choose(label, [list.length ? 'Choose a ship' : 'No others', ...list.map((s) => s.name + (s.duty ? ' (busy)' : ''))], 0, (i) => {
         if (i > 0) this.act(order(list[i - 1]!), list[i - 1]!); else this.draw();

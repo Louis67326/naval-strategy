@@ -38,17 +38,25 @@ const LOFT_LIMIT = Math.PI / 4;
 
 /** Height relative to the muzzle when a shell has covered `range` metres; null if it never does. */
 function heightAtRange(gun: GunSpec, elevation: number, range: number, floor: number): number | null {
-  let p = vec();
-  let v = vec(gun.muzzleSpeed * Math.cos(elevation), gun.muzzleSpeed * Math.sin(elevation), 0);
+  // The same sums as flyShell, written out in plain numbers: this runs thousands of times a second.
+  const half = SOLVER_DT / 2;
+  let x = 0;
+  let y = 0;
+  let vx = gun.muzzleSpeed * Math.cos(elevation);
+  let vy = gun.muzzleSpeed * Math.sin(elevation);
   for (let i = 0; i < 3000; i++) {
-    const next = flyShell(p, v, gun.drag, SOLVER_DT);
-    if (next.position.x >= range) {
-      const f = (range - p.x) / (next.position.x - p.x);
-      return p.y + (next.position.y - p.y) * f;
-    }
-    if (next.velocity.y < 0 && next.position.y < floor) return null;
-    p = next.position;
-    v = next.velocity;
+    const d = -gun.drag * Math.sqrt(vx * vx + vy * vy);
+    const mx = vx + vx * d * half;
+    const my = vy + (vy * d - GRAVITY) * half;
+    const nx = x + mx * SOLVER_DT;
+    const ny = y + my * SOLVER_DT;
+    if (nx >= range) return y + (ny - y) * ((range - x) / (nx - x));
+    const e = -gun.drag * Math.sqrt(mx * mx + my * my);
+    vx += mx * e * SOLVER_DT;
+    vy += (my * e - GRAVITY) * SOLVER_DT;
+    if (vy < 0 && ny < floor) return null;
+    x = nx;
+    y = ny;
   }
   return null;
 }
