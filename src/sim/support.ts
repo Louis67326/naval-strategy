@@ -57,7 +57,8 @@ export class Support {
   save(): SupportState { return JSON.parse(JSON.stringify({ wrecks: this.wrecks, findAt: this.findAt })) as SupportState; }
   restore(s: SupportState): void { this.wrecks = s.wrecks; this.findAt = s.findAt; }
 
-  private find(id: number): Ship | undefined { return this.world.ships.find((s) => s.id === id && !s.lost && !s.foreign); }
+  /** One of the player's ships, or someone else's that needs a tug. */
+  private find(id: number): Ship | undefined { return this.world.ships.find((s) => s.id === id && !s.lost && (!s.foreign || s.foreign.broken !== undefined || s.tow !== null)); }
   private news(message: string): void { this.world.report({ type: 'news', message, urgent: false }); }
 
   // ---- Wrecks --------------------------------------------------------------------
@@ -106,9 +107,10 @@ export class Support {
       return others.filter((s) => armed(s.spec)).sort((a, b) => wants(b) - wants(a) || gap(a.position, ship.position) - gap(b.position, ship.position))
         .map((s) => ({ targetId: s.id, text: `${s.name}, ${s.damage.damaged ? 'damaged' : wants(s) ? 'needs weapons' : 'all well'}, ${km(s.position)}` }));
     }
-    const trouble = (s: Ship): number => (s.aground ? 4 : 0) + (s.damage.output('engine') < 0.9 ? 2 : 0) + (s.damage.active ? 1 : 0);
+    others.push(...this.world.ships.filter((s) => s.foreign?.broken !== undefined && !s.lost && !s.foreign.surrendered && s.dockedAt === null));
+    const trouble = (s: Ship): number => (s.foreign ? 3 : 0) + (s.aground ? 4 : 0) + (s.damage.output('engine') < 0.9 ? 2 : 0) + (s.damage.active ? 1 : 0);
     return others.filter((s) => s.tow === null && s.spec.work !== 'tow').sort((a, b) => trouble(b) - trouble(a) || gap(a.position, ship.position) - gap(b.position, ship.position))
-      .map((s) => ({ targetId: s.id, text: `${s.name}, ${s.aground ? 'aground' : s.damage.output('engine') < 0.9 ? 'engine damaged' : s.damage.active ? 'damaged' : 'all well'}, ${km(s.position)}` }));
+      .map((s) => ({ targetId: s.id, text: `${s.name}, ${s.foreign ? `${s.foreign.company} pays $${this.world.politics!.rescueFee(s).toLocaleString('en-US')}` : s.aground ? 'aground' : s.damage.output('engine') < 0.9 ? 'engine damaged' : s.damage.active ? 'damaged' : 'all well'}, ${km(s.position)}` }));
   }
 
   assign(shipId: number, targetId: number): Result {
@@ -136,7 +138,8 @@ export class Support {
   /** Twice a second. */
   step(dt: number): void {
     const { world } = this;
-    for (const s of world.mine) {
+    for (const s of world.ships) {
+      if (s.foreign && !s.tow) continue;
       const helper = (id: number): Ship | undefined => world.mine.find((h) => h.id === id && !h.lost && h.duty?.kind === 'service' && !h.duty.paused && h.duty.targetId === s.id);
       if (s.tow && !helper(s.tow.by)) s.tow = null;
       if (s.tendedBy !== null && (!helper(s.tendedBy) || s.dockedAt !== null)) s.tendedBy = null;
@@ -174,6 +177,7 @@ export class Support {
       const { name } = this.world.land!.ports[load.dockedAt]!;
       const towed = duty.busy;
       load.tow = null;
+      if (towed && load.foreign) this.world.politics!.rescued(load);
       this.done(tug, towed ? `${tug.name} has brought ${load.name} safely into ${name}.` : `${load.name} no longer needs ${tug.name}.`);
       this.world.sendTo(tug, this.harbourFor(tug)!.id);
       return;

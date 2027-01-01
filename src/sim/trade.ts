@@ -1,14 +1,15 @@
 import { bulkIn, shipClass, type ShipClass } from './catalog';
 import type { Land, Port } from './land';
 import { GOODS, Market, type Quote } from './market';
+import { YOU, type Politics } from './politics';
 
 export const STARTING_MONEY = 60_000;
 export const MAX_FLEET = 16;
 const ADVANCE = 20_000;
 const RESALE = 0.25;
 
-/** One kind of goods in a hold. `paid` is what the whole lot cost. */
-export interface Lot { good: number; tonnes: number; paid: number }
+/** One kind of goods in a hold. `paid` is what the whole lot cost, and `here` how much was bought at which port last. */
+export interface Lot { good: number; tonnes: number; paid: number; here?: { portId: number; tonnes: number } }
 export interface Order { classId: string; portId: number; readyAt: number }
 /** Prices as the player last saw them. */
 export interface Report { time: number; quotes: Quote[] }
@@ -33,6 +34,8 @@ export class Trade {
   readonly reports: Report[];
   readonly orders: Order[];
   private readonly holds: Map<number, Lot[]>;
+  /** Agreements, disputes and subsidies that change what a sale brings. */
+  politics: Pick<Politics, 'extra' | 'sold'> | null = null;
 
   constructor(readonly land: Land, saved?: TradeState) {
     this.money = saved?.money ?? STARTING_MONEY;
@@ -87,8 +90,36 @@ export class Trade {
     const lots = this.holds.get(shipId) ?? [];
     const lot = lots.find((l) => l.good === good);
     if (lot) { lot.tonnes += tonnes; lot.paid += cost; } else lots.push({ good, tonnes, paid: cost });
+    const bought = lots.find((l) => l.good === good)!;
+    bought.here = { portId, tonnes: tonnes + (bought.here?.portId === portId ? bought.here.tonnes : 0) };
     this.holds.set(shipId, lots);
     return { ok: true, message: `Bought ${tonnesText(tonnes)} of ${GOODS[good]!.name.toLowerCase()} for ${moneyText(cost)}.` };
+  }
+
+  /** Goods aboard that were not bought in this very port. Only these count for contracts and bonuses. */
+  brought(shipId: number, portId: number, good: number): number {
+    const lot = this.hold(shipId).find((l) => l.good === good);
+    return !lot ? 0 : Math.max(0, lot.tonnes - (lot.here?.portId === portId ? lot.here.tonnes : 0));
+  }
+  /** What a sale would bring, with everything that has been agreed. */
+  valueAt(shipId: number, portId: number, good: number, tonnes: number): number {
+    const value = this.markets[portId]!.valueOf(good, tonnes);
+    return value + (this.politics?.extra(YOU, portId, good, this.counted(shipId, portId, good, tonnes, value)) ?? 0);
+  }
+  /** The part of a sale's value that bonuses are paid on. */
+  private counted(shipId: number, portId: number, good: number, tonnes: number, value: number): number {
+    return tonnes > 0 ? (value * Math.min(tonnes, this.brought(shipId, portId, good))) / tonnes : 0;
+  }
+  /** Takes goods out of the hold, and returns what they cost. */
+  handOver(shipId: number, good: number, tonnes: number): number {
+    const lots = this.holds.get(shipId)!;
+    const lot = lots.find((l) => l.good === good)!;
+    const paid = (lot.paid * tonnes) / lot.tonnes;
+    lot.tonnes -= tonnes;
+    lot.paid -= paid;
+    if (lot.here) lot.here.tonnes = Math.min(lot.here.tonnes, lot.tonnes);
+    this.holds.set(shipId, lots.filter((l) => l.tonnes > 0));
+    return paid;
   }
 
   sell(shipId: number, portId: number, good: number, tonnes: number): Result {
@@ -97,13 +128,12 @@ export class Trade {
     const lot = lots.find((l) => l.good === good);
     if (!lot || lot.tonnes < tonnes) return fail('You are not carrying that much.');
     const market = this.markets[portId]!;
-    const value = market.valueOf(good, tonnes);
-    const paid = (lot.paid * tonnes) / lot.tonnes;
+    const counted = this.counted(shipId, portId, good, tonnes, market.valueOf(good, tonnes));
+    const value = this.valueAt(shipId, portId, good, tonnes);
     this.money += value;
     market.add(good, tonnes);
-    lot.tonnes -= tonnes;
-    lot.paid -= paid;
-    this.holds.set(shipId, lots.filter((l) => l.tonnes > 0));
+    const paid = this.handOver(shipId, good, tonnes);
+    this.politics?.sold(YOU, portId, good, tonnes, counted);
     const profit = Math.round(value - paid);
     return {
       ok: true, profit,

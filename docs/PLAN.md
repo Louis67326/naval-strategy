@@ -4,7 +4,7 @@ A modern naval strategy game for iPad Safari. You start with a cargo ship, buy g
 one port, sell them for more at another, and use the profit to build a bigger merchant
 fleet. Warships let you rob other companies' ships, if you can live with the consequences.
 
-**Status:** milestones 1 to 11 are built. Milestone 12 is planned: section 11 describes
+**Status:** all twelve milestones are built. Section 11 describes the last two
 it. Passages marked "Later" are ideas, and all numbers can still be tuned by playing.
 
 ## 1. Principles
@@ -478,7 +478,7 @@ another pointless. A test compares every pair.
 
 Built after the graphics overhaul, so that every new ship is modelled only once.
 
-## 11. Companies, shares and politics (milestone 11 built, milestone 12 planned)
+## 11. Companies, shares and politics (built in milestones 11 and 12)
 
 ### Real companies (built in milestone 11)
 The four companies are real businesses, with the same rules as the navy: nothing comes from nowhere.
@@ -512,25 +512,45 @@ Everything is paid in money, still the only currency.
 |---|---|
 | Any share | Dividends, and a look at its accounts |
 | 10% | 10% off dues, ships and repairs in its harbours |
-| 25% | A vote on what it spends its profit on; from milestone 12 it never joins in measures against you |
-| Over 50% | Control: you set its routes, order and sell ships, and build, all with its money; no dues. Its politics follow in milestone 12 |
+| 25% | A vote on what it spends its profit on; it never begins a dispute with you |
+| Over 50% | Control: you set its routes, order and sell ships, and build, all with its money; no dues. You also decide its politics |
 | 100% | Merge it into your own business: ships (up to the limit of 16), property, money and debts |
 
 - Companies also buy shares in each other, up to 20%.
 - The Companies tab on the fleet map shows the price over the last six hours, owners, ships, property,
-  profit and accounts. Relations follow in milestone 12.
+  profit, accounts and relations.
 
-### Politics (milestone 12)
-- **Relations** between each pair of companies, and between each company and you, from hostile to
-  allied. They follow from deeds: undercutting prices, buying shares, robbing, rescuing a ship,
-  keeping or breaking contracts. The game always says why a relation changed.
-- **Agreements:** lower harbour dues, shared escorts, a price deal, an alliance, for a set time.
-- **Disputes:** higher dues, a price war, a boycott of your factories. You can settle
-  one with money or an agreement, or take a side.
-- **The council** meets once every game hour. Companies vote by size, and so do you. It decides on the
-  navy's duty and budget, fines, harbour dues and subsidies for a good. Votes can be won over with deals.
-- **Contracts:** companies pay for a delivery or an escort by a deadline.
-- **News** reports what happens and how it moves prices and shares.
+### Politics (built in milestone 12)
+- **Relations** between each pair of companies, and between each company and you, run from -100
+  (hostile) to 100 (close). They follow from deeds: undercutting prices, buying large parts of a
+  company, robbing, rescuing a ship, gifts, votes, paying dues, keeping or breaking contracts. Each
+  change is listed with its reason, and old grudges fade slowly. Friends of a company you rob mind too.
+- **Agreements** last three hours and cost money. Better relations make them cheaper.
+
+| Agreement | Needs relations of | Effect |
+|---|---|---|
+| Lower dues | 0 | Half the harbour dues, both ways |
+| Price deal | 20 | 4% more for what each sells where the other has property |
+| Shared escorts | 30 | Its escorts mind only crimes against its own ships |
+| Alliance | 60 | All three, no disputes, and it votes with you |
+
+- **Disputes** last two hours and begin when relations fall below -35 between companies, or -40 with
+  you: double dues, a price war (6% less for goods where the other has property), a boycott (factories
+  earn a quarter less) and, only between companies, closed harbours. Settle yours with money or an
+  agreement. In the companies' disputes you can take a side: that side wins, and the loser pays it.
+- **The council** meets once every game hour, and its business is known half an hour before. Votes go by
+  what everyone is worth. It decides on the duty (5, 10 or 15%), the size of the navy, fines, harbour
+  dues, and 5% extra for sellers of one good, which the navy's money pays for. You can propose a motion
+  yourself and pay companies for their votes.
+- **Contracts:** up to three offers at a time, sized to your ships. A delivery pays about a quarter more
+  than the market, and only goods from another harbour count. An escort pays when a warship of yours has
+  stayed near the ship for most of a voyage. Breaking one costs goodwill.
+- **Rescues:** now and then a company's ship loses its engine. Its crew mends it in 40 minutes, but the
+  company pays a fee if your tug brings it in first.
+- **News** lists what has happened and how it moved the price of shares.
+- **Control:** with a quarter of its shares a company never begins a dispute with you. With more than
+  half you decide on its agreements and disputes, and it votes as you do.
+- It is all under Companies on the fleet map: Shares, Council, Contracts and News.
 
 **The rule that nobody attacks an innocent player stays.** Disputes are fought with money, harbours and
 votes. No company ever sends warships against you or blocks your ships by force, however bad relations
@@ -556,7 +576,7 @@ harbours to each other.
 | Graphics | Light changes without jumps and never comes from below; quality is given up in the right order; the drawn coast is the simulated coast; ship models have the simulated size, stay within their triangle limits and carry every gun on something solid |
 | New ships | Each floats, steers and survives one open compartment; no ship is beaten by another at everything; towing, salvage, supply and helicopters do their work; upgrades keep a ship afloat and seaworthy |
 | Companies | Every dollar a company has can be traced; no money from buying and selling shares straight back; robbing and sinking lower the price; dividends, control, merger, bankruptcy and auction; 20 hours without all companies going bankrupt or one owning everything, no harm to an innocent player and every harbour still filling ships |
-| Politics (planned) | At the worst relations, no attack on an innocent player and every harbour still open and trading |
+| Politics | Relations follow deeds and state the reason; deals, votes and disputes change what you earn; buying and selling on the spot never pays; contracts pay once; at the worst relations, no attack on an innocent player and every harbour still open and filling ships |
 | Harbours | Every harbour completely fills every ship that fits it, with every good, ten times in a row; filling up with local goods raises the price by 30% at most |
 
 Tests run on every push. Only a passing build is published.
@@ -576,7 +596,7 @@ Tests run on every push. Only a passing build is published.
 | **9. Ships up close** (built; speed on a real iPad still to be confirmed) | High-poly models, PBR materials, visible damage, particles moved by the graphics chip | The eight existing ships look right from 20 m away, and a battle with 20 ships holds 60 fps |
 | **10. More ships** (built) | 16 new kinds, two new goods, towing, salvage, supply at sea, helicopters, upgrades, colours | Every ship is the best choice for some job |
 | **11. Companies and shares** (built) | Companies with real money, ships and property, share trading, dividends, takeovers, bankruptcy | You can buy a company with what you earn, and its price follows what really happens to it |
-| **12. Politics** | Relations, agreements, disputes, council votes, contracts, news | A vote or a deal changes your profit, and no dispute leads to an attack on you or a closed harbour |
+| **12. Politics** (built) | Relations, agreements, disputes, council votes, contracts, news | A vote or a deal changes your profit, and no dispute leads to an attack on you or a closed harbour |
 
 Trade comes second because it is the heart of the game and everything else is paid for by it.
 Graphics come before the new ships so that each is modelled once, and companies must have real money

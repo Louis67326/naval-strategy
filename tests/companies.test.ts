@@ -3,6 +3,7 @@ import { shipClass } from '../src/sim/catalog';
 import { CONTROL_AT, SHARES, type Company } from '../src/sim/companies';
 import { PLANTS } from '../src/sim/estate';
 import { newStop } from '../src/sim/fleet';
+import { YOU } from '../src/sim/politics';
 import { createTradingGame, loadGame, saveGame, type World } from '../src/sim/world';
 
 const run = (world: World, seconds: number, until?: () => boolean): boolean => {
@@ -127,7 +128,10 @@ it('gives the owner of a tenth cheaper harbours, and an owner of half its orders
   Object.defineProperty(ship.spec, 'length', { value: 120, configurable: true });
   expect(estate!.dues(ship)).toBe(due);
   companies!.buyShares(c.name, 100);
-  expect(estate!.dues(ship)).toBe(Math.round(0.9 * due));
+  // They do not like being bought, so the full price goes up a little.
+  const asked = world.politics!.dues(YOU, c.name);
+  expect(0.9 * asked).toBeLessThan(0.95);
+  expect(estate!.dues(ship)).toBe(Math.round(0.9 * due * asked));
   expect(companies!.discount(portId)).toBe(0.9);
 
   expect(companies!.vote(c.name, 'property').ok).toBe(false);

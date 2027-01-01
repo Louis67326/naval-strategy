@@ -2,7 +2,6 @@ import { shipClass, type ShipClass } from './catalog';
 import { MANNERS, type Company } from './companies';
 import { newStop, planLoad, type Stop } from './fleet';
 import { GOODS } from './market';
-import { DUTY } from './navy';
 import type { Ship } from './ship';
 import { armed } from './shipSpec';
 import type { Lot } from './trade';
@@ -33,6 +32,8 @@ export interface Foreign {
   shells?: number;
   /** Profit expected from the cargo aboard. */
   hopes?: number;
+  /** Its engine has failed, until then unless someone helps. */
+  broken?: number;
   /** To be sold at the next port. */
   leaving?: boolean;
   /** One of the player's routes, given by an owner with more than half the shares. */
@@ -133,7 +134,9 @@ export class Traffic {
       if (to !== from) return { to, stop: at ?? { ...newStop(from), load: 'none' } };
     }
     f.route = null;
-    const ports = world.land!.ports.filter((p) => p.id !== from && p.maxLength >= ship.spec.length);
+    const fit = world.land!.ports.filter((p) => p.id !== from && p.maxLength >= ship.spec.length);
+    const open = fit.filter((p) => !world.politics!.closedTo(company.name, p.id));
+    const ports = open.length > 1 ? open : fit;
     const away = (a: number, b: number): number => 2500 + Math.hypot(world.land!.ports[a]!.centre.x - world.land!.ports[b]!.centre.x, world.land!.ports[a]!.centre.z - world.land!.ports[b]!.centre.z);
     const rate = (a: number, b: number): number => world.companies!.prospect(type, a, b) / away(a, b);
     const best = ports.map((p) => ({ id: p.id, rate: rate(from, p.id) })).filter((p) => p.rate > 0).sort((a, b) => b.rate - a.rate);
@@ -167,7 +170,7 @@ export class Traffic {
       markets[from]!.take(good, n);
       world.companies!.enter(company, 'cargo', -paid);
       f.cargo.push({ good, tonnes: n, paid });
-      f.hopes += markets[to]!.valueOf(good, inbound[good]! + n) - markets[to]!.valueOf(good, inbound[good]!) - paid - DUTY * n * GOODS[good]!.base;
+      f.hopes += markets[to]!.valueOf(good, inbound[good]! + n) - markets[to]!.valueOf(good, inbound[good]!) - paid - world.politics!.laws.duty * n * GOODS[good]!.base;
     }
     f.hopes = Math.max(0, Math.round(f.hopes));
     f.bound = to;
@@ -195,6 +198,11 @@ export class Traffic {
   private trade(ship: Ship): void {
     const f = ship.foreign!;
     const { time } = this.world;
+    if (f.broken) {
+      const mended = time >= f.broken || ship.dockedAt !== null;
+      ship.damage.systems.find((s) => s.id === 'engine')!.health = mended ? 0.9 : 0;
+      if (mended) delete f.broken;
+    }
     if (f.surrendered) {
       ship.throttleOrder = Math.max(-0.4, Math.min(0, -0.3 * ship.speed));
       ship.rudderOrder = 0;
@@ -234,10 +242,15 @@ export class Traffic {
     const f = ship.foreign!;
     const company = world.companies!.find(f.company);
     const market = world.trade!.markets[ship.dockedAt!]!;
-    world.navy!.receive(DUTY * cargoValue(f.cargo));
-    if (company) world.companies!.enter(company, 'duty', -DUTY * cargoValue(f.cargo));
+    const duty = world.politics!.laws.duty * cargoValue(f.cargo);
+    world.navy!.receive(duty);
+    if (company) world.companies!.enter(company, 'duty', -duty);
     for (const l of f.cargo) {
-      if (company) world.companies!.enter(company, 'cargo', market.valueOf(l.good, l.tonnes));
+      if (company) {
+        const value = market.valueOf(l.good, l.tonnes);
+        world.companies!.enter(company, 'cargo', value + world.politics!.extra(company.name, ship.dockedAt!, l.good, value));
+        world.politics!.sold(company.name, ship.dockedAt!, l.good, l.tonnes, value);
+      }
       market.add(l.good, l.tonnes);
     }
     f.cargo = [];

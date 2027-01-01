@@ -1,6 +1,7 @@
 import { gunReach } from './captain';
 import { clamp } from './math';
 import { PERISCOPE_DEPTH, detects } from './sensors';
+import { YOU } from './politics';
 import type { Ship } from './ship';
 import { armed } from './shipSpec';
 import { MAX_FLEET, moneyText, type Result, type Trade } from './trade';
@@ -72,11 +73,18 @@ export class Piracy {
     if (this.wanted === 0) this.navyAt = this.world.time + 60; // time to raise steam
     this.wanted = Math.min(MAX_WANTED, this.wanted + amount);
     this.outlaws.add(culprit.id);
+    const { politics } = this.world;
+    const company = victim.foreign!.company;
+    politics!.wronged(company, amount, `You attacked ${victim.name}`);
     this.alarm = { x: culprit.position.x, z: culprit.position.z };
     this.hotUntil = this.world.time + 120;
     // The victim's escorts turn on the culprit, and so does any other escort close by.
     for (const s of this.world.ships) {
-      if (s.foreign?.role === 'escort' && !s.lost && !s.foreign.retiring && s.foreign.prey === null && gap(s, culprit) < (s === victim || s.duty?.kind === 'escort' && s.duty.target.id === victim.id ? 6000 : 2500)) {
+      const own = s.foreign?.company;
+      // Under an agreement with the player, escorts mind only their own company's ships.
+      if (own && own !== company && politics!.has('escorts', YOU, own)) continue;
+      const near = s === victim || s.duty?.kind === 'escort' && s.duty.target.id === victim.id || own && own !== company && politics!.has('escorts', own, company);
+      if (s.foreign?.role === 'escort' && !s.lost && !s.foreign.retiring && s.foreign.prey === null && gap(s, culprit) < (near ? 6000 : 2500)) {
         s.foreign.prey = culprit.id;
         s.waypoints = null;
         s.destination = null;
@@ -113,6 +121,8 @@ export class Piracy {
     this.outlaws.delete(victim.id);
     if (!victim.foreign || this.world.time > this.hotUntil) return;
     if (victim.foreign.role !== 'navy') this.wanted = Math.min(MAX_WANTED, this.wanted + 1);
+    if (victim.foreign.role !== 'navy') this.world.politics!.wronged(victim.foreign.company, 1, `You sank ${victim.name}`);
+    this.world.politics!.note(`${victim.name} of ${victim.foreign.company} has been sunk.`, { company: victim.foreign.company, stir: -0.02 });
     this.news(`${victim.name} is going down${victim.foreign.cargo.length ? ' with its cargo' : ''}.`);
   }
 
@@ -203,6 +213,7 @@ export class Piracy {
     this.crime(this.world.ship(shipId), 0.5, target);
     this.trade.money += money;
     this.world.companies!.charge(target.foreign!.company, 'robbery', money);
+    this.world.politics!.note(`${target.name} of ${target.foreign!.company} has been robbed of ${moneyText(money)}.`, { company: target.foreign!.company, stir: -0.01 });
     const f = target.foreign!;
     f.robbed = true;
     f.surrendered = false;
@@ -219,6 +230,7 @@ export class Piracy {
     if (this.world.mine.length + this.trade.orders.length >= MAX_FLEET) return fail(`Your fleet is limited to ${MAX_FLEET} ships.`);
     const target = this.world.ship(targetId);
     this.crime(this.world.ship(shipId), 1, target);
+    this.world.politics!.note(`${target.name} of ${target.foreign!.company} has been taken by pirates.`, { company: target.foreign!.company, stir: -0.02 });
     this.trade.seize(target.id, target.foreign!.cargo);
     target.foreign = null;
     target.duty = null;
@@ -234,7 +246,7 @@ export class Piracy {
 
   // ---- The law -----------------------------------------------------------------------
 
-  get fine(): number { return Math.ceil(100 * Math.max(0, this.wanted) ** 1.5) * 1000; }
+  get fine(): number { return Math.ceil(100 * this.world.politics!.laws.fines * Math.max(0, this.wanted) ** 1.5) * 1000; }
 
   payFine(): Result {
     const cost = this.fine;

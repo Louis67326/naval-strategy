@@ -12,6 +12,7 @@ import { MAX_UPGRADES, upgradePrice, upgradeText, upgradedClass, type UpgradeId 
 import { Ordnance, type MunitionKind, type OrdnanceState } from './ordnance';
 import { Fleet, type Duty, type FleetState } from './fleet';
 import { Companies, type CompaniesState } from './companies';
+import { Politics, type PoliticsState } from './politics';
 import { Estate, type EstateState } from './estate';
 import { HARBOUR_RADIUS, Land, type LandState, type Port } from './land';
 import { Navy, type NavyState } from './navy';
@@ -123,6 +124,7 @@ export class World {
   readonly estate: Estate | null;
   readonly navy: Navy | null;
   readonly companies: Companies | null;
+  readonly politics: Politics | null;
   readonly weather: Weather | null;
   readonly captain = new Captain(this);
   readonly ordnance = new Ordnance(this);
@@ -131,6 +133,8 @@ export class World {
   /** Use simple physics for the watched ship too, for time running very fast. */
   coarse = false;
   private navigator: Navigator | null = null;
+  /** Drawn up when first needed, and again when the land has changed. */
+  private get charts(): Navigator { return (this.navigator ??= new Navigator(this.land!)); }
 
   constructor(private readonly seed = 1, seaState = 1, trading = false, saved?: TradeState, built?: LandState) {
     this.land = trading ? new Land(built) : null;
@@ -142,6 +146,7 @@ export class World {
     this.estate = this.trade ? new Estate(this) : null;
     this.navy = this.trade ? new Navy(this) : null;
     this.companies = this.trade ? new Companies(this) : null;
+    this.politics = this.trade ? new Politics(this) : null;
     this.support = this.trade ? new Support(this) : null;
     this.weather = this.trade ? new Weather(this, seed) : null;
     this.rng = new Rng(seed);
@@ -235,11 +240,10 @@ export class World {
 
   /** Sea route through the given points, or null if there is none. */
   passage(from: Point, to: Point, via: readonly Point[]): Point[] | null {
-    this.navigator ??= new Navigator(this.land!);
     const path: Point[] = [];
     let at = from;
     for (const next of [...via, to]) {
-      const leg = this.navigator.route(at, next);
+      const leg = this.charts.route(at, next);
       if (!leg) return null;
       path.push(...leg);
       at = next;
@@ -320,6 +324,7 @@ export class World {
         if (!ship.duty || ship.duty.paused) this.report({ type: 'news', message: `Harbour dues at ${port.name}: ${moneyText(paid)}.`, urgent: false });
       }
     }
+    if (!ship.foreign) this.politics!.deliver(ship);
     if (this.trade.relieve()) this.events.push({ type: 'advance' });
     this.events.push({ type: 'docked', shipId, portId: port.id });
     return true;
@@ -712,6 +717,7 @@ export class World {
       this.estate!.step(MARKET_EVERY * TICK);
       this.navy!.step();
       this.companies!.step(MARKET_EVERY * TICK);
+      this.politics!.step(MARKET_EVERY * TICK);
       this.support!.tick();
       this.weather!.step();
     }
@@ -838,7 +844,7 @@ export class World {
   /** Find a new way to the next waypoint, keeping the rest of the passage. */
   private goRound(ship: Ship): void {
     const rest = ship.waypoints!.slice(ship.waypointIndex);
-    const path = this.navigator!.route(ship.position, rest[0]!);
+    const path = this.charts.route(ship.position, rest[0]!);
     if (path) { ship.waypoints = [...path, ...rest]; ship.waypointIndex = 0; }
   }
 
@@ -920,7 +926,7 @@ export class World {
     // Pushed wide of a turning point while avoiding someone: go straight to the next if there is water.
     if (Math.abs(error) > 1 && ship.waypointIndex < points.length - 1 && this.tick % 60 < COARSE
       && distance(points[ship.waypointIndex]!) < 4 * ship.spec.length
-      && this.navigator?.clear(ship.position, points[ship.waypointIndex + 1]!)) ship.waypointIndex++;
+      && this.charts.clear(ship.position, points[ship.waypointIndex + 1]!)) ship.waypointIndex++;
     const port = this.land!.ports[ship.destination!]!;
     const left = distance(port.centre);
     if (left < 1200) ship.depthOrder = 0;
@@ -1098,7 +1104,7 @@ export function createTradingGame(seed = 1, traffic = false): World {
 
 // ---- Saving -----------------------------------------------------------------
 
-const SAVE_VERSION = 9;
+const SAVE_VERSION = 10;
 const SHIP_FIELDS = [
   'position', 'orientation', 'velocity', 'angularVelocity', 'throttleOrder', 'rudderOrder', 'throttle', 'rudder',
   'hitsTaken', 'waypoints', 'waypointIndex', 'destination', 'dockedAt', 'tugTurn', 'aground', 'name',
@@ -1115,6 +1121,7 @@ export function saveGame(world: World): string {
     estate: world.estate!.save(),
     navy: world.navy!.save(),
     companies: world.companies!.save(),
+    politics: world.politics!.save(),
     weather: world.weather!.save(),
     fleet: world.fleet!.save(),
     traffic: world.traffic!.save(),
@@ -1134,7 +1141,7 @@ export function saveGame(world: World): string {
 /** Rebuilds a saved game. Throws if the text is not a save this version understands. */
 export function loadGame(text: string): World {
   const data = JSON.parse(text) as ReturnType<World['saveCore']> & {
-    version: number; trade: TradeState; land?: LandState; estate?: EstateState; navy?: NavyState; companies?: CompaniesState; weather?: WeatherState; fleet?: FleetState; traffic?: TrafficState; piracy?: PiracyState; ordnance?: OrdnanceState;
+    version: number; trade: TradeState; land?: LandState; estate?: EstateState; navy?: NavyState; companies?: CompaniesState; politics?: PoliticsState; weather?: WeatherState; fleet?: FleetState; traffic?: TrafficState; piracy?: PiracyState; ordnance?: OrdnanceState;
     air?: AirState; support?: SupportState;
     ships: ({ id: number; classId: string; damage?: DamageState; duty?: Duty | null; berth?: number | null;
       foreign?: Foreign | null; course?: Ship['course'];
@@ -1144,9 +1151,9 @@ export function loadGame(text: string): World {
   // Version 1 had no damage, version 2 no routes or escorts, and version 3 no other
   // people's ships, version 4 no missiles or submarines, and version 5 no property, navy accounts
   // or weather; otherwise they are the same.
-  // Until version 8 the other companies were only names.
+  // Until version 8 the other companies were only names, and until version 9 there were no politics.
   // Version 7 had eight kinds of ship and seven goods, and harbours that held less: until then stocks start afresh.
-  if (![1, 2, 3, 4, 5, 6, 7, 8, SAVE_VERSION].includes(data?.version)) throw new Error('This save is from a different version of the game');
+  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, SAVE_VERSION].includes(data?.version)) throw new Error('This save is from a different version of the game');
   if (!Array.isArray(data.ships) || data.ships.length === 0 || !Number.isFinite(data.trade?.money)) {
     throw new Error('This save is damaged');
   }
@@ -1186,6 +1193,7 @@ export function loadGame(text: string): World {
   }
   if (data.ordnance) world.ordnance.restore(data.ordnance);
   world.loadCore(data);
+  if (data.politics) world.politics!.restore(data.politics); else world.politics!.begin();
   if (data.companies) world.companies!.restore(data.companies);
   if (!data.traffic) world.traffic!.populate();
   else {

@@ -105,7 +105,7 @@ describe('trading', () => {
     expect(t.buy(1, coaster, 7, 0, 1000).ok).toBe(true);
     expect(t.money).toBe(STARTING_MONEY - cost);
     expect(t.markets[7]!.stock[0]).toBe(stock - 1000);
-    expect(t.hold(1)).toEqual([{ good: 0, tonnes: 1000, paid: cost }]);
+    expect(t.hold(1)).toEqual([{ good: 0, tonnes: 1000, paid: cost, here: { portId: 7, tonnes: 1000 } }]);
     const value = t.markets[0]!.valueOf(0, 400);
     expect(t.sell(1, 0, 0, 400).ok).toBe(true);
     expect(t.money).toBe(STARTING_MONEY - cost + value);
