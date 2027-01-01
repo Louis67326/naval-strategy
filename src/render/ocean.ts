@@ -4,7 +4,7 @@ import {
 } from 'three';
 import { Rng } from '../sim/math';
 import { WAVE_COUNT, type WaveField } from '../sim/waves';
-import { COMMON_GLSL, WAVES_GLSL } from './glsl';
+import { AIR, COMMON_GLSL, WAVES_GLSL } from './glsl';
 
 const SECTORS = 320;
 const INNER = 3;
@@ -114,7 +114,7 @@ export class Ocean {
     this.uniforms.uFoamMap.value = foamMap;
     this.uniforms.uFoamSize.value = foamSize;
     const material = new ShaderMaterial({
-      uniforms: this.uniforms,
+      uniforms: { ...this.uniforms, ...AIR },
       vertexShader: /* glsl */ `
         ${WAVES_GLSL}
         varying vec3 vLocal; // relative to the mesh origin
@@ -173,7 +173,7 @@ export class Ocean {
           float churn = texture2D(uFoamMap, uv).r * edge.x * edge.y;
           float foam = max(breaking * 0.7, smoothstep(0.95 - churn, 1.25 - churn * 0.6, lace + 0.25) * step(0.01, churn));
           float light = 0.55 + 0.45 * max(dot(N, SUN_DIR), 0.0);
-          color = mix(color, vec3(0.80, 0.87, 0.90) * light, clamp(foam, 0.0, 0.92));
+          color = mix(color, vec3(0.80, 0.87, 0.90) * light * (1.0 - 0.45 * uGloom), clamp(foam, 0.0, 0.92));
 
           color = mix(color, skyColor(vec3(-V.x, 0.0, -V.z)), fogAmount(dist));
           gl_FragColor = vec4(color, 1.0);

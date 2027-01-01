@@ -13,18 +13,19 @@ export interface Good {
 
 /** Order matters: markets are stored as lists in this order. */
 export const GOODS: readonly Good[] = [
-  { id: 'grain', name: 'Grain', base: 40, normalStock: 16000 },
-  { id: 'coal', name: 'Coal', base: 55, normalStock: 16000 },
-  { id: 'oil', name: 'Crude oil', base: 90, normalStock: 30000 },
-  { id: 'steel', name: 'Steel', base: 140, normalStock: 7000 },
-  { id: 'vehicles', name: 'Vehicles', base: 420, normalStock: 2600 },
-  { id: 'machinery', name: 'Machinery', base: 600, normalStock: 1500 },
-  { id: 'electronics', name: 'Electronics', base: 1500, normalStock: 600 },
+  { id: 'grain', name: 'Grain', base: 40, normalStock: 60000 },
+  { id: 'coal', name: 'Coal', base: 55, normalStock: 60000 },
+  { id: 'oil', name: 'Crude oil', base: 90, normalStock: 90000 },
+  { id: 'steel', name: 'Steel', base: 140, normalStock: 30000 },
+  { id: 'vehicles', name: 'Vehicles', base: 420, normalStock: 8000 },
+  { id: 'machinery', name: 'Machinery', base: 600, normalStock: 2000 },
+  { id: 'electronics', name: 'Electronics', base: 1500, normalStock: 500 },
 ];
 export const goodIndex = (id: GoodId): number => GOODS.findIndex((g) => g.id === id);
 
-/** What each port makes and needs, in the order of PORT_DEFINITIONS. */
-export const PORT_TRADE: readonly { makes: GoodId[]; needs: GoodId[] }[] = [
+export interface PortTrade { makes: readonly GoodId[]; needs: readonly GoodId[] }
+/** What each port makes and needs at the start, in the order of PORT_DEFINITIONS. */
+export const PORT_TRADE: readonly PortTrade[] = [
   { makes: ['machinery', 'vehicles'], needs: ['grain', 'steel', 'oil'] },
   { makes: ['coal', 'steel'], needs: ['grain', 'electronics'] },
   { makes: ['grain'], needs: ['coal', 'machinery'] },
@@ -36,6 +37,8 @@ export const PORT_TRADE: readonly { makes: GoodId[]; needs: GoodId[] }[] = [
 ];
 
 const SURPLUS = 1.6;
+/** What a second factory for the same goods adds. */
+const EXTRA = 0.5;
 const SHORTAGE = 0.6;
 /** Price follows (normal / stock) ^ 0.5, held between these multiples of the base price. */
 const LOWEST = 0.4;
@@ -50,16 +53,21 @@ export interface Quote { buy: number; sell: number }
 /** One port's stocks. Prices come only from stock, so buying and selling move them. */
 export class Market {
   readonly stock: number[];
-  private readonly settled: number[];
+  private settled: number[] = [];
 
-  constructor(portId: number, stock?: number[]) {
-    const trade = PORT_TRADE[portId]!;
+  constructor(private readonly portId: number, stock?: number[], trade: PortTrade = PORT_TRADE[portId]!) {
+    this.follow(trade);
+    this.stock = stock ? [...stock] : [...this.settled];
+  }
+
+  /** Stocks drift towards what this much making and needing leads to. */
+  follow(trade: PortTrade): void {
     this.settled = GOODS.map((g, i) => {
-      const role = trade.makes.includes(g.id) ? SURPLUS : trade.needs.includes(g.id) ? SHORTAGE : 1;
-      const local = 1 + 0.08 * Math.sin(portId * 2.4 + i * 1.7); // small fixed differences between ports
+      const factories = trade.makes.filter((id) => id === g.id).length;
+      const role = factories ? SURPLUS + EXTRA * (factories - 1) : trade.needs.includes(g.id) ? SHORTAGE : 1;
+      const local = 1 + 0.08 * Math.sin(this.portId * 2.4 + i * 1.7); // small fixed differences between ports
       return g.normalStock * role * local;
     });
-    this.stock = stock ? [...stock] : [...this.settled];
   }
 
   /** Price per tonne before the buy/sell gap. */

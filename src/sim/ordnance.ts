@@ -80,10 +80,10 @@ export class Ordnance {
   }
   private find(id: number): Ship | undefined { return this.world.ships.find((s) => s.id === id && !s.lost); }
   /**
-   * May this weapon go for that ship? In practice everything but the firing ship is fair game. Other people's weapons
+   * May this weapon or shell hit that ship? In practice everything but the firing ship is fair game. Other people's weapons
    * are only ever a danger to ships of the player's that have broken the law.
    */
-  private hostile(m: Munition, ship: Ship): boolean {
+  hostile(m: { ownerId: number; foreign?: boolean }, ship: Ship): boolean {
     return !ship.lost && ship.id !== m.ownerId && (!this.world.trade
       || (m.foreign ? !ship.foreign && this.world.piracy!.isOutlaw(ship.id) : ship.foreign !== null));
   }

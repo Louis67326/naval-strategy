@@ -1,6 +1,7 @@
+import { HARBOUR_PRICE, ISLAND_PRICE, PLANTS, PLANT_KINDS } from '../sim/estate';
 import { newStop, MAX_STOPS, type Load, type Protected, type Route, type Stop } from '../sim/fleet';
 import type { Port } from '../sim/land';
-import { GOODS, PORT_TRADE } from '../sim/market';
+import { GOODS } from '../sim/market';
 import type { Point } from '../sim/navigation';
 import { armed } from '../sim/shipSpec';
 import type { Ship } from '../sim/ship';
@@ -16,7 +17,8 @@ const RESERVES = [0, 25_000, 100_000, 500_000, 2_000_000];
 /** Nearest a detour may pass to a coast. */
 const DETOUR_ROOM = 400;
 
-type Tab = 'port' | 'ships' | 'routes';
+type Tab = 'port' | 'ships' | 'routes' | 'property';
+const hourly = (m: number): string => `${moneyText(m)} an hour`;
 export interface ChartActions {
   /** Steer this ship yourself. */
   sail(ship: Ship): void;
@@ -48,13 +50,18 @@ export class Chart {
   private readonly tabs = make('div', { class: 'tabs' });
   private readonly details = make('div', { class: 'details scroll' });
   private readonly notice = make('p', { class: 'result' });
-  private readonly land: HTMLCanvasElement;
+  private land: HTMLCanvasElement;
+  private revision = 0;
   private tab: Tab = 'port';
   private ship: Ship | null = null;
   /** Someone else's ship picked on the map. */
   private contact: number | null = null;
   private port: Port | null = null;
   private routeId: number | null = null;
+  /** Island picked in the property tab, when it is not a port. */
+  private island: number | null = null;
+  /** What the next tap on the map is to build. */
+  private siting: 'island' | 'harbour' | null = null;
   /** A route being made or changed. */
   private draft: { id: number | null; stops: Stop[]; detour: number | null; open: number | null } | null = null;
   private shown = '';
@@ -80,8 +87,13 @@ export class Chart {
     }
   }
 
+  /** A port to point out to a new player. */
+  hint: number | null = null;
   get open(): boolean { return !this.panel.hidden; }
+  /** Port whose card is showing. */
+  get chosen(): number | null { return this.tab === 'port' ? this.port?.id ?? null : null; }
   show(ship: Ship): void {
+    this.survey();
     this.ship = ship;
     this.port = ship.destination === null ? null : this.world.land!.ports[ship.destination]!;
     this.tab = this.draft ? 'routes' : 'port';
@@ -89,7 +101,7 @@ export class Chart {
     this.panel.hidden = false;
     this.draw();
   }
-  hide(): void { this.panel.hidden = true; }
+  hide(): void { this.panel.hidden = true; this.siting = null; }
   say(message: string): void { this.notice.textContent = message; }
 
   private tap(e: PointerEvent): void {
@@ -100,6 +112,17 @@ export class Chart {
     const reach = (28 / r.width) * SPAN;
     const port = this.world.land!.ports.reduce((a, b) => (away(b.centre) < away(a.centre) ? b : a));
     if (this.draft) { this.tapDraft(port, away(port.centre) < 1.6 * reach, { x, z }); this.draw(); return; }
+    if (this.tab === 'property') {
+      if (this.siting) this.site({ x, z });
+      else if (away(port.centre) < 1.3 * reach) { this.port = port; this.island = null; } else {
+        const { islands } = this.world.land!;
+        const on = (i: number): number => Math.hypot((x - islands[i]!.x) / islands[i]!.rx, (z - islands[i]!.z) / islands[i]!.rz);
+        const nearest = islands.reduce((a, _, i) => (on(i) < on(a) ? i : a), 0);
+        if (on(nearest) < 1.15 || away(islands[nearest]!) < reach) { this.island = nearest; this.port = null; }
+      }
+      this.draw();
+      return;
+    }
     // A ship in harbour is picked from the list; on the map the port comes first.
     const atSea = this.world.mine.filter((s) => s.dockedAt === null && away(s.position) < reach);
     const ship = atSea.length ? atSea.reduce((a, b) => (away(b.position) < away(a.position) ? b : a)) : null;
@@ -112,6 +135,19 @@ export class Chart {
     } else if (ship && away(ship.position) < away(port.centre)) { this.ship = ship; this.tab = 'ships'; }
     else if (away(port.centre) < 1.6 * reach) { this.port = port; this.tab = 'port'; }
     this.draw();
+  }
+
+  private site(at: Point): void {
+    const estate = this.world.estate!;
+    const plan = this.siting === 'harbour' ? estate.planHarbour(at.x, at.z) : null;
+    const problem = this.siting === 'island' ? estate.islandProblem(at.x, at.z) : typeof plan === 'string' ? plan : null;
+    if (problem) { this.say(problem); return; }
+    const harbour = plan !== null && typeof plan !== 'string' ? plan : null;
+    const price = harbour ? estate.buildPrice(HARBOUR_PRICE, harbour.island) : ISLAND_PRICE;
+    if (!confirm(`Build ${harbour ? `a harbour called ${harbour.name}` : 'an island'} here for ${moneyText(price)}?`)) return;
+    const result = harbour ? estate.buildHarbour(at.x, at.z) : estate.buildIsland(at.x, at.z);
+    if (result.ok) this.siting = null;
+    this.act(result);
   }
 
   private tapDraft(port: Port, onPort: boolean, at: Point): void {
@@ -129,6 +165,15 @@ export class Chart {
       else if (draft.stops.length >= MAX_STOPS) this.say(`A route can have at most ${MAX_STOPS} stops.`);
       else { draft.stops.push(newStop(port.id)); this.say(''); }
     }
+  }
+
+  /** New land and harbours change the map and the ways round it. */
+  private survey(): void {
+    const { revision } = this.world.estate!;
+    if (revision === this.revision) return;
+    this.revision = revision;
+    this.land = this.paintLand();
+    this.legs.clear();
   }
 
   private paintLand(): HTMLCanvasElement {
@@ -152,6 +197,7 @@ export class Chart {
 
   refresh(): void {
     if (!this.open) return;
+    this.survey();
     this.drawMap();
     if (!this.pressed) this.drawSide();
   }
@@ -207,10 +253,17 @@ export class Chart {
     g.font = '600 14px -apple-system, system-ui, sans-serif';
     for (const port of ports) {
       const [x, y] = at(port.centre);
-      const chosen = this.draft ? stops.some((s) => s.portId === port.id) : port === this.port && this.tab === 'port';
+      if (port.id === this.hint) {
+        g.beginPath();
+        g.arc(x, y, 18 + 4 * Math.sin(performance.now() / 200), 0, 7);
+        g.strokeStyle = '#ffb347';
+        g.lineWidth = 4;
+        g.stroke();
+      }
+      const chosen = this.draft ? stops.some((s) => s.portId === port.id) : port === this.port && (this.tab === 'port' || this.tab === 'property');
       g.beginPath();
       g.arc(x, y, chosen ? 9 : 6, 0, 7);
-      g.fillStyle = chosen ? '#ffb347' : '#f4f7f8';
+      g.fillStyle = chosen ? '#ffb347' : this.world.estate!.ownsHarbour(port.id) ? '#8fe0a4' : '#f4f7f8';
       g.fill();
       g.strokeStyle = '#0b1c28';
       g.lineWidth = 2;
@@ -223,6 +276,7 @@ export class Chart {
       g.fillStyle = '#fff';
       g.fillText(label, x + (left ? -13 : 13), y + 5);
     }
+    if (this.tab === 'property') this.drawProperty(g, at, size);
     // Where a ship that is only heard, not seen, may be.
     for (const c of this.world.contacts!.list.values()) {
       if (c.error < 100) continue;
@@ -272,21 +326,50 @@ export class Chart {
     }
   }
 
+  /** Islands by name, and what is being built where. */
+  private drawProperty(g: CanvasRenderingContext2D, at: (p: Point) => [number, number], size: number): void {
+    const estate = this.world.estate!;
+    const { ports } = this.world.land!;
+    g.textAlign = 'center';
+    g.font = '600 13px -apple-system, system-ui, sans-serif';
+    const crowded = size < 480;
+    this.world.land!.islands.forEach((island, i) => {
+      if (crowded && i !== this.island && ports.some((p) => p.island === i)) return;
+      const [x, y] = at(island);
+      g.lineWidth = 3;
+      g.strokeStyle = '#0b1c28';
+      g.strokeText(island.name, x, y);
+      g.fillStyle = i === this.island ? '#ffb347' : estate.ownsIsland(i) ? '#8fe0a4' : '#fff';
+      g.fillText(island.name, x, y);
+    });
+    for (const p of estate.projects) {
+      if (p.what === 'plant') continue;
+      const [x, y] = at(p.what === 'island' ? p.island : this.world.land!.survey(p.definition).quay);
+      g.beginPath();
+      g.arc(x, y, p.what === 'island' ? (p.island.rx / SPAN) * size : 7, 0, 7);
+      g.setLineDash([5, 4]);
+      g.strokeStyle = '#ffd28a';
+      g.lineWidth = 2;
+      g.stroke();
+      g.setLineDash([]);
+    }
+  }
+
   /** Redrawn only when something on it has changed, and never under a finger or an open menu. */
   private drawSide(force = false): void {
     if (!force && (document.activeElement instanceof HTMLSelectElement && this.details.contains(document.activeElement))) return;
     if (this.ship && !this.world.mine.includes(this.ship)) this.ship = this.world.mine[0] ?? null;
     const next = make('div');
-    next.append(...(this.tab === 'port' ? this.portCard() : this.tab === 'ships' ? this.shipCards() : this.routeCards()));
-    const tabs = ([['port', 'Port'], ['ships', `Ships ${this.world.mine.length}`], ['routes', 'Routes']] as [Tab, string][])
-      .map(([id, text]) => make('button', { class: this.tab === id ? 'on' : '', text, on: () => { this.tab = id; this.say(''); this.draw(); } }));
+    next.append(...(this.tab === 'port' ? this.portCard() : this.tab === 'ships' ? this.shipCards() : this.tab === 'property' ? this.propertyCards() : this.routeCards()));
+    const tabs = ([['port', 'Port'], ['ships', `Ships ${this.world.mine.length}`], ['routes', 'Routes'], ['property', 'Property']] as [Tab, string][])
+      .map(([id, text]) => make('button', { class: this.tab === id ? 'on' : '', text, on: () => { this.tab = id; this.siting = null; this.say(''); this.draw(); } }));
     const tabsHtml = tabs.map((t) => t.outerHTML).join('');
     if (tabsHtml !== this.shownTabs) { this.shownTabs = tabsHtml; this.tabs.replaceChildren(...tabs); }
-    // Small print changes all the time and is rewritten in place, leaving the buttons alone.
-    const html = next.innerHTML.replace(/<small[^>]*>[^<]*<\/small>/g, '<small>');
+    // Small print and money change all the time and are rewritten in place, leaving the buttons alone.
+    const html = next.innerHTML.replace(/<small[^>]*>[^<]*<\/small>/g, '<small>').replace(/<b class="live">[^<]*/g, '');
     if (html === this.shown && !force) {
-      const fresh = next.querySelectorAll('small');
-      this.details.querySelectorAll('small').forEach((old, i) => {
+      const fresh = next.querySelectorAll('small, .live');
+      this.details.querySelectorAll('small, .live').forEach((old, i) => {
         if (old.textContent !== fresh[i]!.textContent) old.textContent = fresh[i]!.textContent;
         old.className = fresh[i]!.className;
       });
@@ -313,8 +396,8 @@ export class Chart {
     const port = this.port;
     const ship = this.ship;
     if (!port || !ship) return [make('p', { text: 'Tap a port to see what it trades, or a ship to give it orders.' })];
-    const names = (ids: string[]): string => ids.map((id) => GOODS.find((g) => g.id === id)!.name).join(', ');
-    const trade = PORT_TRADE[port.id]!;
+    const names = (ids: readonly string[]): string => ids.map((id) => GOODS.find((g) => g.id === id)!.name).join(', ');
+    const trade = port;
     const facts: string[] = [];
     if (port.shipyard) facts.push('Shipyard');
     facts.push(port.maxLength < 400 ? `Ships up to ${port.maxLength} m` : 'Ships of any size');
@@ -366,7 +449,8 @@ export class Chart {
   }
 
   private shipCards(): HTMLElement[] {
-    return [...this.contactCard(), ...this.ownCards()];
+    return [...this.contactCard(), ...this.ownCards(),
+      make('p', {}, make('small', { text: `The navy has ${this.world.navy!.strength}, and ${moneyText(this.world.navy!.money)} to spend.` }))];
   }
 
   private ownCards(): HTMLElement[] {
@@ -418,6 +502,85 @@ export class Chart {
       }));
     }
     return out;
+  }
+
+  // ---- Property ---------------------------------------------------------------------
+
+  private propertyCards(): HTMLElement[] {
+    const estate = this.world.estate!;
+    const { money } = this.world.trade!;
+    const out: HTMLElement[] = [make('p', {}, make('small', { text: 'You have' }), make('b', { class: 'live', text: moneyText(money) })),
+      make('p', {}, make('small', { text: 'Your property earns' }), make('b', { text: hourly(estate.income) }))];
+    const perks = [estate.freeFuel && 'Fuel is free.', estate.freeMunitions && 'Munitions are free.'].filter(Boolean).join(' ');
+    if (perks) out.push(make('p', { class: 'good', text: perks }));
+    for (const p of estate.projects) {
+      const name = p.what === 'plant' ? `${PLANTS[p.kind].name}, ${this.world.trade!.port(p.portId).name}` : p.what === 'harbour' ? p.definition.name : p.island.name;
+      const left = Math.ceil((p.readyAt - this.world.time) / 60);
+      out.push(make('p', { class: 'building' }, make('b', { text: name }), make('small', { text: left > 0 ? `Ready in ${left} min` : 'Waiting for ships to move away' })));
+    }
+    if (this.siting) {
+      out.push(make('p', { text: this.siting === 'island' ? 'Tap open sea, well away from land and harbours.' : 'Tap the coast where the harbour should be.' }),
+        make('button', { text: 'Cancel', on: () => { this.siting = null; this.say(''); this.draw(); } }));
+      return out;
+    }
+    if (this.port) out.push(...this.portProperty(this.port));
+    else if (this.island !== null) out.push(...this.islandProperty(this.island));
+    else out.push(make('p', { text: 'Tap a port or an island on the map to see what you can buy and build there.' }));
+    out.push(make('button', { text: `Build a new island for ${moneyText(ISLAND_PRICE)}`, disabled: money < ISLAND_PRICE,
+      on: () => { this.siting = 'island'; this.say(''); this.draw(); } }));
+    return out;
+  }
+
+  /** One thing that can be owned, with a button to buy or sell it. */
+  private lot(name: string, facts: string, price: number, mine: boolean, buy: () => Result, sell: () => Result): HTMLElement {
+    const estate = this.world.estate!;
+    const back = estate.sellingPrice(price);
+    return make('div', { class: 'stop' }, make('b', { text: mine ? `${name} (yours)` : name }), make('p', { text: facts }),
+      mine ? make('button', { text: `Sell for ${moneyText(back)}`, on: () => { if (confirm(`Sell ${name} for ${moneyText(back)}?`)) this.act(sell()); } })
+        : make('button', { class: 'primary', text: `Buy for ${moneyText(price)}`, disabled: price > this.world.trade!.money, on: () => { this.act(buy()); } }));
+  }
+
+  private portProperty(port: Port): HTMLElement[] {
+    const estate = this.world.estate!;
+    const free = estate.freePlots(port);
+    const out = [make('h3', { text: port.name }),
+      this.lot('Harbour', `${hourly(estate.harbourIncome(port))}, and dues from every visiting ship.`, estate.harbourPrice(port), estate.ownsHarbour(port.id),
+        () => estate.buyHarbour(port.id), () => estate.sellHarbour(port.id)),
+      ...estate.plantsAt(port.id).map((p) => {
+        const type = PLANTS[p.kind];
+        return this.lot(type.name, `${hourly(type.income)}. ${type.summary}`, type.price, p.mine, () => estate.buyPlant(p.id), () => estate.sellPlant(p.id));
+      })];
+    const island = this.world.land!.islands[port.island]!;
+    const kinds = PLANT_KINDS.filter((k) => k !== 'shipyard' || !port.shipyard);
+    if (free > 0) {
+      out.push(choose('Build something new', ['Choose', ...kinds.map((k) => `${PLANTS[k].name}, ${moneyText(estate.buildPrice(PLANTS[k].price, port.island))}`)], 0, (i) => {
+        const kind = kinds[i - 1];
+        if (!kind) return;
+        const type = PLANTS[kind];
+        const price = estate.buildPrice(type.price, port.island);
+        if (price > this.world.trade!.money) this.say(`A ${type.name.toLowerCase()} costs ${moneyText(price)}.`);
+        else if (confirm(`Build a ${type.name.toLowerCase()} at ${port.name} for ${moneyText(price)}? It will earn ${hourly(type.income)}. ${type.summary}`)) { this.act(estate.buildPlant(port.id, kind)); return; }
+        this.draw();
+      }), make('p', {}, make('small', { text: `Room for ${free} more. ${estate.ownsIsland(port.island) ? 'You own the land, so building costs a quarter less.' : `Building costs a quarter less if you own ${island.name}.`}` })));
+    } else out.push(make('p', { text: 'There is no room to build more here.' }));
+    out.push(make('button', { text: `See ${island.name}`, on: () => { this.island = port.island; this.port = null; this.say(''); this.draw(); } }));
+    return out;
+  }
+
+  private islandProperty(index: number): HTMLElement[] {
+    const estate = this.world.estate!;
+    const island = this.world.land!.islands[index]!;
+    const income = estate.islandIncome(index);
+    const mine = estate.ownsIsland(index);
+    const ports = this.world.land!.ports.filter((p) => p.island === index);
+    const price = estate.buildPrice(HARBOUR_PRICE, index);
+    return [
+      this.lot(island.name, `${income ? `${hourly(income)} in rent.` : 'Nobody lives here yet.'} Building here costs the owner a quarter less, and only the owner can add harbours.`,
+        estate.islandPrice(index), mine, () => estate.buyIsland(index), () => estate.sellIsland(index)),
+      ...(mine ? [make('button', { class: 'primary', text: `Build a harbour for ${moneyText(price)}`, disabled: price > this.world.trade!.money,
+        on: () => { this.siting = 'harbour'; this.say(''); this.draw(); } })] : []),
+      ...ports.map((p) => make('button', { text: `See ${p.name}`, on: () => { this.port = p; this.island = null; this.say(''); this.draw(); } })),
+    ];
   }
 
   // ---- Routes -----------------------------------------------------------------------

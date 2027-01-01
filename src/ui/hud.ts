@@ -4,6 +4,7 @@ import { MAX_WANTED } from '../sim/piracy';
 import type { Ship } from '../sim/ship';
 import { moneyText } from '../sim/trade';
 import { SEA_STATES, type World } from '../sim/world';
+import { WEATHER } from '../sim/weather';
 import { activity } from './activity';
 import { threatText } from './armsPanel';
 import { byId } from './dom';
@@ -75,6 +76,10 @@ export class Hud {
     this.text('throttle-label', Math.abs(ship.throttleOrder) < 0.005 ? 'Stop'
       : `${ship.throttleOrder < 0 ? 'Astern' : 'Ahead'} ${Math.round(Math.abs(ship.throttleOrder) * 100)}%`);
     this.text('sea', `Sea: ${SEA_STATES[world.seaState]!.name}`);
+    if (world.weather) {
+      this.text('weather', WEATHER[world.weather.kind].name);
+      this.text('weather-mode', `Weather: ${world.weather.changing ? 'changing' : 'always fine'}`);
+    }
     this.text('scope', state.scoped ? 'Close sight' : 'Gun sight');
     byId('switch').hidden = !next;
     if (next) this.text('switch', `Sail ${next.name}`);
@@ -228,8 +233,11 @@ export class ThreatMarks {
 export class PortLabels {
   private readonly labels: { el: HTMLElement; x: number; z: number; name: string }[] = [];
 
-  constructor(world: World) {
-    for (const p of world.land?.ports ?? []) {
+  constructor(private readonly world: World) {}
+
+  /** Harbours can be added at any time. */
+  private complete(): void {
+    for (const p of this.world.land?.ports.slice(this.labels.length) ?? []) {
       const el = document.createElement('div');
       el.className = 'port-label';
       byId('labels').append(el);
@@ -238,6 +246,7 @@ export class PortLabels {
   }
 
   update(ship: Ship, project: (x: number, y: number, z: number) => { x: number; y: number } | null): void {
+    this.complete();
     for (const l of this.labels) {
       const km = Math.hypot(l.x - ship.position.x, l.z - ship.position.z) / 1000;
       const at = km < 9 && km > 0.7 ? project(l.x, 90, l.z) : null;

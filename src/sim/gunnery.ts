@@ -6,6 +6,8 @@ import type { GunSpec } from './shipSpec';
 export interface Shell {
   id: number;
   ownerId: number;
+  /** Fired by someone else's ship. */
+  foreign?: boolean;
   position: Vec3;
   prevPosition: Vec3;
   velocity: Vec3;
@@ -189,7 +191,7 @@ export class Gun {
       local.x + spread * rng.gaussian(), local.y + spread * rng.gaussian(), local.z + spread * rng.gaussian());
     const direction = rotate(ship.orientation, scale(bent, 1 / length(bent)));
     return {
-      id, ownerId: ship.id, position, prevPosition: position,
+      id, ownerId: ship.id, foreign: ship.foreign !== null, position, prevPosition: position,
       velocity: add(scale(direction, this.spec.muzzleSpeed), ship.velocity),
       drag: this.spec.drag, age: 0, calibre: this.spec.calibre, kind,
     };

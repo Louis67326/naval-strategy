@@ -46,7 +46,7 @@ describe('market', () => {
   it('recovers after a large sale', () => {
     const m = new Market(0);
     const usual = m.quote(0).sell;
-    m.stock[0]! += 9000;
+    m.stock[0]! += 30_000;
     m.recover(1);
     expect(m.quote(0).sell).toBeLessThan(usual * 0.85);
     for (let i = 0; i < 3600; i++) m.recover(1);
