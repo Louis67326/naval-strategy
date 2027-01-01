@@ -5,7 +5,7 @@ import {
 import type { Duty } from './fleet';
 import type { Foreign } from './traffic';
 import { Damage, type Surroundings } from './damage';
-import { halfBreadth, type ShipSpec } from './shipSpec';
+import { halfBreadth, type ShipSpec, type Stores } from './shipSpec';
 import type { WaveField } from './waves';
 
 /** Vertical slice of hull. `x`, `z` are relative to the centre of gravity. */
@@ -21,6 +21,8 @@ const ROLL_DAMPING_RATIO = 0.1;
 const BILGE_KEEL = 12;
 /** Sideways resistance per ship length travelled. */
 const SIDE_GRIP = 2.6;
+/** Metres a second, up or down. */
+const DIVE_RATE = 1.6;
 
 export class Ship {
   /** World position of the centre of gravity. */
@@ -59,6 +61,14 @@ export class Ship {
   aground = false;
   /** Seconds the autopilot will still go astern to get off the ground. */
   backing = 0;
+  /** What is left aboard of missiles, torpedoes and decoys. Null on ships that carry none. */
+  stores: Stores | null;
+  /** Submarines: metres to dive below surface trim. */
+  depthOrder = 0;
+  /** Deepest the sea allows here. */
+  depthLimit = 300;
+  /** Sending out sonar pulses: finds quiet submarines, and tells everyone where this ship is. */
+  pinging = false;
   name: string;
   readonly damage: Damage;
   /** Past saving: capsized or foundering. */
@@ -77,6 +87,7 @@ export class Ship {
   constructor(readonly id: number, readonly spec: ShipSpec, x: number, z: number, heading: number) {
     this.name = spec.name;
     this.damage = new Damage(spec);
+    this.stores = spec.stores ? { ...spec.stores } : null;
     const dx = spec.length / STATIONS;
     let area = 0;
     let moment = 0;
@@ -133,6 +144,11 @@ export class Ship {
   /** Radians, positive bow up. */
   get pitch(): number { return Math.asin(clamp(this.forward.y, -1, 1)); }
 
+  /** Metres below surface trim. Zero for anything that cannot dive. */
+  get depth(): number { return this.spec.submarine ? Math.max(0, this.centreOfGravity.y - this.position.y) : 0; }
+  /** Under water, out of reach of eyes, radar, guns and missiles. */
+  get submerged(): boolean { return !this.lost && this.depth > 4; }
+
   toWorld(designPoint: Vec3): Vec3 {
     return add(this.position, rotate(this.orientation, sub(designPoint, this.centreOfGravity)));
   }
@@ -151,6 +167,11 @@ export class Ship {
     this.prevPosition = this.position;
     this.prevOrientation = this.orientation;
     const { spec, mass } = this;
+    // Under water there are no waves to ride. Too much water aboard brings a submarine up.
+    if (spec.submarine && !this.lost) {
+      if (this.depthOrder > 0 && this.damage.reserve < 0.5) this.depthOrder = 0;
+      if (this.depthOrder > 0 || this.depth > 2) waves = null;
+    }
 
     this.throttle = approach(
       this.throttle, clamp(this.throttleOrder, -0.4, 1) * this.enginePower, dt / spec.engineLag);
@@ -225,8 +246,10 @@ export class Ship {
         this.velocity.z + (ahead.z * surge + abeam.z * sway) * dt);
       const rate = turnRate + ((wanted - turnRate) / lag) * dt;
       this.angularVelocity = vec(0, -rate, 0);
+      const trim = this.centreOfGravity.y;
+      const y = spec.submarine ? approach(this.position.y, trim - clamp(this.depthOrder, 0, Math.max(0, this.depthLimit)), DIVE_RATE * dt) : trim;
       this.position = vec(
-        this.position.x + this.velocity.x * dt, this.centreOfGravity.y, this.position.z + this.velocity.z * dt);
+        this.position.x + this.velocity.x * dt, y, this.position.z + this.velocity.z * dt);
       this.orientation = quatFromHeading(this.heading + rate * dt);
       return;
     }
@@ -278,11 +301,12 @@ export class Ship {
       heightOf: (p) => this.toWorld(p).y,
       seaAbove: (p) => { const w = this.toWorld(p); return waves.sample(w.x, w.z, time).height - w.y; },
       list: this.roll, inPort: this.dockedAt !== null, lost: this.lost,
+      sealed: this.spec.submarine,
     };
     this.damage.step(dt, around, rng);
     if (this.lost) return false;
     const deck = this.toWorld(vec(0, this.spec.freeboard, 0)).y;
-    this.lost = deck < -1 || this.uprightness < 0.35;
+    this.lost = (this.spec.submarine ? this.damage.reserve < 0.02 : deck < -1) || this.uprightness < 0.35;
     return this.lost;
   }
 }

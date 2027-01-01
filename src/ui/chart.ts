@@ -2,6 +2,7 @@ import { newStop, MAX_STOPS, type Load, type Protected, type Route, type Stop } 
 import type { Port } from '../sim/land';
 import { GOODS, PORT_TRADE } from '../sim/market';
 import type { Point } from '../sim/navigation';
+import { armed } from '../sim/shipSpec';
 import type { Ship } from '../sim/ship';
 import { moneyText, type Result } from '../sim/trade';
 import type { World } from '../sim/world';
@@ -222,6 +223,16 @@ export class Chart {
       g.fillStyle = '#fff';
       g.fillText(label, x + (left ? -13 : 13), y + 5);
     }
+    // Where a ship that is only heard, not seen, may be.
+    for (const c of this.world.contacts!.list.values()) {
+      if (c.error < 100) continue;
+      const [x, y] = at(c);
+      g.beginPath();
+      g.arc(x, y, (c.error / SPAN) * size, 0, 7);
+      g.strokeStyle = 'rgb(255 255 255 / 45%)';
+      g.lineWidth = 1.5;
+      g.stroke();
+    }
     // Other people's ships where they were last seen, fading as the news gets old.
     for (const c of this.world.contacts!.list.values()) {
       const other = this.world.ships.find((s) => s.id === c.shipId);
@@ -252,7 +263,7 @@ export class Chart {
       g.beginPath();
       g.moveTo(0, -11); g.lineTo(6, 8); g.lineTo(0, 4); g.lineTo(-6, 8);
       g.closePath();
-      g.fillStyle = s.lost || s.damage.active ? '#ff7a50' : s === ship ? '#ffb347' : s.spec.guns ? '#9fc3ff' : '#d8e4ea';
+      g.fillStyle = s.lost || s.damage.active ? '#ff7a50' : s === ship ? '#ffb347' : armed(s.spec) ? '#9fc3ff' : '#d8e4ea';
       g.fill();
       g.strokeStyle = '#0b1c28';
       g.lineWidth = 1.5;
@@ -334,7 +345,16 @@ export class Chart {
     const ago = Math.round((this.world.time - seen.seenAt) / 60);
     const warships = this.world.mine.filter((s) => s.spec.guns && !s.lost);
     const out: HTMLElement[] = [make('h3', { text: title }), ...facts.map((text) => make('p', { text })),
-      make('p', {}, make('small', { text: ago < 1 ? 'On radar now' : `Last seen ${ago} min ago` }))];
+      make('p', {}, make('small', { text: ago < 1 ? seen.error > 50 ? `Heard, not seen. Somewhere within ${Math.ceil(seen.error / 100) * 100} m` : seen.submerged ? 'Found by sonar now' : 'On radar now' : `Last seen ${ago} min ago` }))];
+    const mine = this.ship;
+    if (mine && armed(mine.spec) && !mine.lost && mine.dockedAt === null) {
+      out.push(make('button', { text: `Aim ${mine.name} at it`, on: () => {
+        this.world.setAim(mine.id, { kind: 'ship', shipId: target.id });
+        if (target.foreign!.role === 'merchant') this.world.setAimHeight(mine.id, 'deck');
+        this.say(`${mine.name} has it in its sights.`);
+        this.actions.sent(mine, `${mine.name} has it in its sights.`);
+      } }));
+    }
     if (target.foreign!.role === 'merchant' && !target.foreign!.robbed) {
       if (!warships.length) out.push(make('p', { text: 'You need a warship to rob it.' }));
       for (const s of warships) {

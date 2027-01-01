@@ -1,7 +1,8 @@
 import { shipClass } from './catalog';
 import { clamp } from './math';
-import { detects } from './sensors';
+import { PERISCOPE_DEPTH, detects } from './sensors';
 import type { Ship } from './ship';
+import { armed } from './shipSpec';
 import { MAX_FLEET, moneyText, type Result, type Trade } from './trade';
 import { cargoValue } from './traffic';
 import type { World } from './world';
@@ -26,7 +27,9 @@ const RANSOM = 0.3;
 const SAFE = 0.01;
 const WORDS = 0.7;
 /** Ships the navy sends out at each level. */
-const RESPONSE: string[][] = [[], ['patrol'], ['patrol', 'frigate'], ['frigate', 'frigate'], ['frigate', 'destroyer'], ['frigate', 'destroyer', 'destroyer']];
+const RESPONSE: string[][] = [[], ['patrol'], ['patrol', 'frigate'], ['frigate', 'frigate'], ['frigate', 'destroyer', 'submarine'], ['frigate', 'destroyer', 'destroyer', 'submarine']];
+/** The navy keeps its missiles and torpedoes for serious criminals. */
+const ALL_OUT = 3;
 const NAVY_SCATTER = 0.022;
 const ESCORT_SCATTER = 0.03;
 const OWN_SCATTER = 0.018;
@@ -89,11 +92,15 @@ export class Piracy {
   }
   private news(message: string, urgent = false): void { this.world.report({ type: 'news', message, urgent }); }
 
-  /** A shell fired by the player's ship struck someone else's. */
-  onHit(shooter: Ship, victim: Ship): void {
+  /** A missile or torpedo is on its way to someone else's ship. */
+  onLaunch(shooter: Ship, victim: Ship): void {
+    this.crime(shooter, victim.foreign!.role === 'merchant' ? 0.3 : 0.05, victim);
+  }
+  /** Something fired by the player's ship struck someone else's. `weight` is 1 for a shell. */
+  onHit(shooter: Ship, victim: Ship, weight = 1): void {
     const f = victim.foreign!;
-    this.crime(shooter, f.role !== 'merchant' ? 0.03 : f.surrendered ? 0.3 : 0.12, victim);
-    this.scare(victim, 0.3);
+    this.crime(shooter, f.role !== 'merchant' ? 0.03 : f.surrendered ? 0.3 * weight : 0.12 * weight, victim);
+    this.scare(victim, 0.3 * weight);
   }
   onSplash(shooter: Ship, x: number, z: number): void {
     for (const s of this.world.ships) {
@@ -132,7 +139,8 @@ export class Piracy {
     const ship = this.world.ship(shipId);
     const target = this.world.ships.find((s) => s.id === targetId);
     if (!target?.foreign || target.lost) return 'That ship is gone.';
-    if (!ship.spec.guns || ship.foreign) return 'Only a warship can do that.';
+    if (!armed(ship.spec) || ship.foreign) return 'Only a warship can do that.';
+    if (ship.submerged) return 'Surface first.';
     if (ship.lost) return `${ship.name} is sinking.`;
     if (target.foreign.role !== 'merchant') return 'Warships do not surrender.';
     if (this.world.land!.harbourAt(target.position.x, target.position.z)) return `${target.name} is safe in harbour.`;
@@ -163,6 +171,7 @@ export class Piracy {
   raid(shipId: number, targetId: number): Result {
     const v = this.victim(shipId, targetId);
     if (typeof v === 'string') return fail(v);
+    if (v.ship.spec.submarine) return fail('A submarine cannot chase ships down by itself. Steer it yourself.');
     if (this.world.fleet!.escortsOf({ kind: 'ship', id: shipId }).length) return fail(`${v.ship.name} has escorts of its own.`);
     v.ship.waypoints = null;
     v.ship.destination = null;
@@ -264,7 +273,7 @@ export class Piracy {
       const f = ship.foreign!;
       // Beaten ships break off and go home.
       if (!f.retiring && (ship.damage.reserve < 0.6 || ship.damage.output('engine') < 0.35)) { f.retiring = true; f.prey = null; ship.duty = null; }
-      if (f.retiring) { world.captain.shoot(ship, null, 0); continue; }
+      if (f.retiring) { ship.depthOrder = 0; ship.pinging = false; world.captain.shoot(ship, null, 0); continue; }
       if (f.role === 'navy' || f.prey !== null) {
         const near = f.role === 'navy' ? Infinity : 7000;
         const seen = wanted.filter((s) => gap(s, ship) < near && !world.land!.harbourAt(s.position.x, s.position.z) && detects(world, ship, s))
@@ -273,7 +282,11 @@ export class Piracy {
         if (seen && f.role === 'navy') this.alarm = { x: seen.position.x, z: seen.position.z };
       }
       const prey = f.prey === null ? null : world.ship(f.prey);
-      if (prey && world.captain.canEngage(ship, prey)) { this.warn(prey, ship); this.hotUntil = Math.max(this.hotUntil, time + 30); }
+      // Ships hunting a submarine ping for it; submarines themselves never do.
+      ship.pinging = !ship.spec.submarine && ship.spec.sonar !== undefined && ship.dockedAt === null
+        && wanted.some((s) => s.submerged) && (prey?.submerged ?? (f.role === 'navy' && !!this.alarm && Math.hypot(ship.position.x - this.alarm.x, ship.position.z - this.alarm.z) < 4000));
+      if (prey && (this.wanted >= ALL_OUT || prey.submerged || ship.spec.submarine)) world.captain.launch(ship, prey, true);
+      if (prey && (prey.submerged ? gap(ship, prey) < 3000 : world.captain.canEngage(ship, prey))) { this.warn(prey, ship); this.hotUntil = Math.max(this.hotUntil, time + 30); }
       world.captain.shoot(ship, prey, f.role === 'navy' ? NAVY_SCATTER : ESCORT_SCATTER);
     }
     for (const ship of world.mine) this.stepOwn(ship);
@@ -305,6 +318,7 @@ export class Piracy {
     if (ship.id === world.focusId) return;
     const foe = this.foeOf(ship);
     const stubborn = target && !target.foreign!.surrendered && target.foreign!.threats >= WORDS - 0.01 && gap(ship, target) < 2000;
+    if (this.wanted >= ALL_OUT || foe?.submerged) world.captain.launch(ship, foe, true);
     world.captain.shoot(ship, foe ?? (stubborn ? target : null), OWN_SCATTER);
   }
 
@@ -346,13 +360,15 @@ export class Piracy {
     if (f) {
       if (f.role === 'merchant' || f.retiring) return false;
       const prey = world.ships.find((s) => s.id === f.prey);
-      if (prey) { world.captain.fight(ship, prey); return true; }
+      if (ship.spec.submarine) ship.depthOrder = PERISCOPE_DEPTH;
+      if (prey) { if (ship.spec.submarine) world.captain.stalk(ship, prey); else world.captain.fight(ship, prey); return true; }
       if (f.role === 'navy') {
         // Search around the last report.
         const a = this.alarm ?? { x: ship.position.x, z: ship.position.z };
         const turn = world.time / 240 + ship.id * 2.1;
         const point = { x: a.x + 1800 * Math.cos(turn), z: a.z + 1800 * Math.sin(turn) };
         world.captain.travel(ship, world.land!.shoreDistance(point.x, point.z) > 400 ? point : a);
+        if (ship.pinging || ship.spec.submarine && Math.hypot(a.x - ship.position.x, a.z - ship.position.z) < 4000) ship.throttleOrder = Math.min(ship.throttleOrder, 0.5);
         return true;
       }
       return false;

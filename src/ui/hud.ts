@@ -5,6 +5,7 @@ import type { Ship } from '../sim/ship';
 import { moneyText } from '../sim/trade';
 import { SEA_STATES, type World } from '../sim/world';
 import { activity } from './activity';
+import { threatText } from './armsPanel';
 import { byId } from './dom';
 
 const STATUS: Record<GunStatus, string> = {
@@ -15,6 +16,8 @@ const STATUS: Record<GunStatus, string> = {
 /** With several guns, report the one most able to fire. */
 const BEST: GunStatus[] = ['ready', 'loading', 'turning', 'blocked', 'out-of-range', 'idle', 'damaged'];
 const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+
+const activityOr = (world: World, ship: Ship, other: string): string => (world.land && activity(world, ship)) || other;
 
 export interface HudState {
   world: World;
@@ -96,11 +99,13 @@ export class Hud {
     byId('wanted').hidden = wanted <= 0;
     if (wanted > 0) this.text('wanted', `Wanted: level ${Math.ceil(wanted)} of ${MAX_WANTED}`);
     let status = '';
+    const dive = ship.spec.submarine ? (ship.submerged ? `Depth ${Math.round(ship.depth)} m` : 'On the surface') : '';
+    if (!trade) this.text('cargo', dive);
     if (trade) {
       this.text('money', moneyText(trade.money));
       const capacity = world.classOf(ship).capacity;
       this.text('cargo', capacity
-        ? `Cargo ${trade.loaded(ship.id).toLocaleString('en-US')} / ${capacity.toLocaleString('en-US')} t` : 'No cargo space');
+        ? `Cargo ${trade.loaded(ship.id).toLocaleString('en-US')} / ${capacity.toLocaleString('en-US')} t` : dive || 'No cargo space');
       status = activity(world, ship);
     } else if (!gun) status = ship.waypoints ? 'On its own route. Move a slider to take over.' : 'You have the helm';
     this.portButton(world, ship);
@@ -108,7 +113,9 @@ export class Hud {
     const alarm = ship.lost ? `${ship.name} is sinking`
       : damage.fire.some((f) => f > 0) ? 'Fire aboard'
         : damage.inflow > 0.02 ? 'Taking on water' : damage.output('engine') === 0 ? 'Engine out of action' : '';
-    this.text('status', [alarm, ship.lost ? '' : status].filter(Boolean).join('  ·  '));
+    const threat = threatText(world, ship);
+    byId('status').classList.toggle('danger', threat !== '');
+    this.text('status', [threat, alarm, ship.lost || threat ? '' : status].filter(Boolean).join('  ·  '));
     return true;
   }
 
@@ -127,6 +134,10 @@ export class Hud {
   private gunText(world: World, ship: Ship, range: number | null): string {
     const arm = world.weapons(ship.id)!;
     const aim = arm.aim;
+    if (!arm.guns.length) {
+      if (aim?.kind !== 'ship' || range === null) return activityOr(world, ship, 'Tap a ship to aim');
+      return `Target ${(range / 1000).toFixed(1)} km`;
+    }
     const gun = BEST.map((b) => arm.guns.find((g) => g.status === b)).find((g) => g)!;
     const parts = [STATUS[gun.status]];
     if (arm.guns.length > 1 && aim) {
@@ -166,8 +177,9 @@ export class ShipLabels {
       if (!s.foreign || s.lost) continue;
       const km = Math.hypot(s.position.x - ship.position.x, s.position.z - ship.position.z) / 1000;
       const contact = world.contacts!.list.get(s.id);
-      const seen = contact && world.time - contact.seenAt < 5 && km < 7;
-      const at = seen ? project(s.position.x, 12 + 0.25 * s.spec.length, s.position.z) : null;
+      const seen = contact && world.time - contact.seenAt < 5 && km < (ship.stores ? 9.5 : 7);
+      const tied = s.dockedAt !== null && km > 3; // a crowded harbour needs no names from afar
+      const at = seen && !tied ? project(contact.x, s.submerged ? 8 : 12 + 0.25 * s.spec.length, contact.z) : null;
       let el = this.labels.get(s.id);
       if (!at) { if (el) el.hidden = true; continue; }
       if (!el) {
@@ -180,9 +192,35 @@ export class ShipLabels {
       const style = `port-label ship-label${hostile ? ' hostile' : ''}`;
       if (el.className !== style) el.className = style;
       el.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -100%)`;
-      const text = `${contact!.identified ? s.name : 'Unknown ship'}  ${km.toFixed(1)} km${s.foreign.surrendered ? '  surrendered' : ''}`;
+      const text = `${contact!.identified ? s.name : contact!.submerged ? 'Submarine' : 'Unknown ship'}  ${contact!.error > 50 ? 'about ' : ''}${km.toFixed(1)} km${s.foreign.surrendered ? '  surrendered' : ''}`;
       if (el.textContent !== text) el.textContent = text;
     }
+  }
+}
+
+/** Marks on the weapons coming for the ship being steered. */
+export class ThreatMarks {
+  private readonly marks = [0, 1, 2, 3].map(() => {
+    const el = document.createElement('div');
+    el.className = 'port-label hostile';
+    el.hidden = true;
+    byId('labels').append(el);
+    return el;
+  });
+
+  constructor(private readonly world: World) {}
+
+  update(ship: Ship, project: (x: number, y: number, z: number) => { x: number; y: number } | null): void {
+    const threats = this.world.ordnance.threats(ship);
+    this.marks.forEach((el, i) => {
+      const m = threats[i];
+      const at = m ? project(m.position.x, Math.max(0, m.position.y), m.position.z) : null;
+      el.hidden = !at;
+      if (!at) return;
+      el.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -100%)`;
+      const km = Math.hypot(m!.position.x - ship.position.x, m!.position.z - ship.position.z) / 1000;
+      el.textContent = `${m!.kind === 'missile' ? 'Missile' : 'Torpedo'}  ${km.toFixed(1)} km`;
+    });
   }
 }
 

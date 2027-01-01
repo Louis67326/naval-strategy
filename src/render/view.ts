@@ -15,7 +15,7 @@ import { buildShip, type ShipModel } from './shipModel';
 import { Sky } from './sky';
 
 interface ShipView {
-  ship: Ship; group: Group; model: ShipModel; smoke: number; burning: number; bubbles: number; scars: InstancedMesh | null;
+  ship: Ship; group: Group; model: ShipModel; ghost: boolean; smoke: number; burning: number; bubbles: number; scars: InstancedMesh | null;
 }
 
 const MAX_SCARS = 30;
@@ -84,7 +84,7 @@ export class View {
       model.root.position.set(-c.x, -c.y, -c.z);
       group.add(model.root);
       this.scene.add(group);
-      view = { ship, group, model, smoke: 0, burning: 0, bubbles: 0, scars: null };
+      view = { ship, group, model, ghost: false, smoke: 0, burning: 0, bubbles: 0, scars: null };
       this.ships.push(view);
     }
     return view;
@@ -129,7 +129,7 @@ export class View {
     this.sun.position.copy(this.sun.target.position).addScaledVector(SUN_DIRECTION, 350);
 
     const pixels = this.renderer.domElement.height;
-    this.effects.update(dt, this.world.shells, alpha,
+    this.effects.update(dt, this.world.shells, this.world.ordnance.items, alpha,
       pixels / (2 * Math.tan((this.camera.fov * Math.PI) / 360)));
     this.renderer.render(this.scene, this.camera);
   }
@@ -151,14 +151,33 @@ export class View {
       barrel.position.x = gun.cooldown > 0 ? -1.3 * (gun.spec.calibre / 127) * Math.exp(-since * 4) : 0;
     });
     this.showDamage(view, dt);
+    this.showThroughWater(view);
     if (group.position.distanceTo(this.camera.position) > 2500) return;
     view.smoke += dt * (ship.dockedAt === null ? 3 + 9 * Math.abs(ship.throttle) : 1);
-    if (ship.lost) view.smoke = 0;
+    if (ship.lost || ship.spec.submarine) view.smoke = 0;
     while (view.smoke > 1) {
       view.smoke--;
       const [x, y, z] = model.funnel;
       this.effects.funnelSmoke(ship.toWorld(vec(x, y, z)), Math.abs(ship.throttle));
     }
+  }
+
+  /** The sea hides everything below it, so the player's own submarines are drawn as a faint shape on top. */
+  private showThroughWater(view: ShipView): void {
+    const ghost = view.ship.submerged && !view.ship.foreign;
+    view.group.visible = ghost || !view.ship.submerged;
+    if (view.ghost === ghost) return;
+    view.ghost = ghost;
+    view.group.traverse((o) => {
+      if (!(o instanceof Mesh)) return;
+      const m = o.material as Material;
+      m.transparent = ghost;
+      m.opacity = ghost ? 0.3 : 1;
+      m.depthTest = !ghost;
+      m.needsUpdate = true;
+      o.renderOrder = ghost ? 2 : 0;
+      o.castShadow = !ghost;
+    });
   }
 
   /** Scorched holes on the hull, fires, and the boil of water over a sinking ship. */
@@ -244,10 +263,18 @@ export class View {
     this.camera.lookAt(this.focus);
   }
 
+  /** Where the player thinks a ship is, when it is only heard. */
+  private guess(ship: Ship): { x: number; z: number } | null {
+    const contact = ship.foreign ? this.world.contacts?.list.get(ship.id) : undefined;
+    return contact && (contact.error > 0 || this.world.time - contact.seenAt > 5) ? contact : null;
+  }
+
   aimPoint(aim: Aim | null, alpha = 1, time = this.world.time): Vector3 | null {
     if (!aim) return null;
     if (aim.kind === 'ship') {
       const ship = this.world.ship(aim.shipId);
+      const guess = this.guess(ship);
+      if (guess) return new Vector3(guess.x, 6, guess.z);
       const p = add(ship.prevPosition, scale(sub(ship.position, ship.prevPosition), alpha));
       return new Vector3(p.x, 6, p.z);
     }
@@ -272,8 +299,11 @@ export class View {
     let bestScore = 1;
     for (const ship of this.world.ships) {
       if (ship.lost) continue;
+      const contact = ship.foreign && this.world.contacts?.list.get(ship.id);
+      if (ship.foreign && (!contact || this.world.time - contact.seenAt > 15)) continue;
+      const guess = this.guess(ship);
       for (let i = -2; i <= 2; i++) {
-        const spot = ship.toWorld(vec((i * ship.spec.length) / 5, 6, 0));
+        const spot = guess ? vec(guess.x, 6, guess.z) : ship.toWorld(vec((i * ship.spec.length) / 5, 6, 0));
         const to = new Vector3(spot.x, spot.y, spot.z).sub(eye);
         const along = to.dot(ray);
         if (along <= 0) continue;

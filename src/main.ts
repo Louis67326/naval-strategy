@@ -1,7 +1,7 @@
 import './style.css';
 import { Vector3 } from 'three';
 import type { Ship } from './sim/ship';
-import { CARGO_SHIP } from './sim/shipSpec';
+import { CARGO_SHIP, SUBMARINE } from './sim/shipSpec';
 import {
   FREIGHTER_LOOP, SEA_STATES, TICK, createMilestoneOne, createTradingGame, loadGame, saveGame,
   type SimEvent, type World,
@@ -11,7 +11,8 @@ import { Chart } from './ui/chart';
 import { Controls } from './ui/controls';
 import { DamagePanel } from './ui/damagePanel';
 import { byId } from './ui/dom';
-import { Hud, PortLabels, ShipLabels } from './ui/hud';
+import { ArmsPanel } from './ui/armsPanel';
+import { Hud, PortLabels, ShipLabels, ThreatMarks } from './ui/hud';
 import { RaidPanel } from './ui/raidPanel';
 import { PortPanel } from './ui/portPanel';
 import { clearSave, downloadSave, pickSaveFile, readSave, writeSave } from './ui/storage';
@@ -30,7 +31,11 @@ window.addEventListener('hashchange', () => location.reload());
 const newSeed = (): number => 1 + Math.floor(Math.random() * 1e6);
 
 function openWorld(): { world: World; notice: string | null } {
-  if (practice) return { world: createMilestoneOne().world, notice: 'Gun practice: tap the freighter, then hold Fire.' };
+  if (practice) {
+    const { world } = createMilestoneOne();
+    world.addShip(SUBMARINE, -900, 700, 0.6);
+    return { world, notice: 'Weapons practice: tap the freighter, then hold Fire. Attack drill is in the menu.' };
+  }
   const saved = readSave();
   if (saved) {
     try {
@@ -54,6 +59,7 @@ function start(): void {
   const hud = new Hud();
   const labels = new PortLabels(world);
   const shipLabels = world.trade ? new ShipLabels(world) : null;
+  const marks = new ThreatMarks(world);
   let controlled: Ship = world.mine.find((s) => s.id === world.focusId) ?? world.mine[0]!;
   if (world.trade) world.focusId = controlled.id;
   let warp = 1;
@@ -83,6 +89,7 @@ function start(): void {
   const notify = (message: string): void => {
     if (portPanel?.open) portPanel.say(message); else if (chart?.open) chart.say(message); else hud.toast(message);
   };
+  const arms = new ArmsPanel(world, (message) => notify(message));
   const raidPanel = world.trade ? new RaidPanel(world, {
     done: (result) => { notify(result.message); save(); },
     captured: () => { if (view.scoped) view.toggleScope(); },
@@ -98,7 +105,7 @@ function start(): void {
       // She has gone down; there is nobody left to give orders to.
     } else if (practice) {
       // The freighter goes back to its route; the destroyer holds course and speed.
-      if (!world.weapons(controlled.id)) world.setWaypoints(controlled.id, FREIGHTER_LOOP, 0.6);
+      if (controlled.spec === CARGO_SHIP) world.setWaypoints(controlled.id, FREIGHTER_LOOP, 0.6);
     } else if (controlled.destination === null && !onDuty(controlled)) {
       world.setHelm(controlled.id, 0, 0); // never leave a ship running unattended
     }
@@ -131,7 +138,7 @@ function start(): void {
       if (throttle !== 0) portPanel?.hide();
     },
     trigger: (held) => world.setTrigger(controlled.id, held),
-    scope: () => { if (world.weapons(controlled.id)) view.toggleScope(); },
+    scope: () => { if (controlled.spec.guns) view.toggleScope(); },
     switchShip: () => { const next = nextShip(); if (next) sail(next); },
     nextSea: () => world.setSeaState((world.seaState + 1) % SEA_STATES.length),
   });
@@ -158,6 +165,7 @@ function start(): void {
     world.drill(controlled.id);
     damagePanel.show(controlled);
   });
+  tap('attack', () => { byId('menu-panel').hidden = true; world.ordnance.drill(controlled.id); });
   tap('pause', () => { paused = !paused; });
   tap('resume', () => { world.fleet!.resume(controlled.id); portPanel?.hide(); save(); });
   tap('warp', () => { paused = false; warp = WARPS[(WARPS.indexOf(warp) + 1) % WARPS.length]!; });
@@ -183,15 +191,15 @@ function start(): void {
     clearSave();
     location.reload();
   });
-  byId('mode').textContent = practice ? 'Back to trading' : 'Gun practice';
+  byId('mode').textContent = practice ? 'Back to trading' : 'Weapons practice';
 
-  /** Gun practice never runs out of ships. */
+  /** Practice never runs out of ships. */
   const replaceTarget = (lostId: number): void => {
     const wasPlayer = lostId === controlled.id;
     const { x, z } = controlled.position;
-    const spec = wasPlayer ? controlled.spec : CARGO_SHIP;
+    const spec = wasPlayer ? controlled.spec : world.ships.some((s) => s.spec === CARGO_SHIP) ? SUBMARINE : CARGO_SHIP;
     const ship = world.addShip(spec, wasPlayer ? x : x + 900, wasPlayer ? z + 400 : z - 1200, 1.4);
-    if (!spec.guns) world.setWaypoints(ship.id, [[1400, -1400], [1400, 1400], [-1400, 1400], [-1400, -1400]]
+    if (spec === CARGO_SHIP) world.setWaypoints(ship.id, [[1400, -1400], [1400, 1400], [-1400, 1400], [-1400, -1400]]
       .map(([dx, dz]) => ({ x: x + dx!, z: z + dz! })), 0.6);
     if (wasPlayer) sail(ship);
   };
@@ -202,6 +210,23 @@ function start(): void {
     if (event.type === 'news') {
       notify(event.message);
       if (event.urgent) warp = 1;
+      return;
+    }
+    if (event.type === 'incoming') {
+      if (!own(event.shipId) || practice && event.shipId !== controlled.id) return;
+      warp = 1;
+      const what = event.kind === 'missile' ? 'Missile' : 'Torpedo';
+      notify(event.shipId !== controlled.id ? `${what} heading for ${world.ship(event.shipId).name}.`
+        : event.kind === 'missile' ? 'Missile coming! Tap Decoys when it is close.' : 'Torpedo coming! Turn away, go fast and tap Decoys.');
+      return;
+    }
+    if (event.type === 'explosion') {
+      const hit = world.ships.find((s) => s.id === event.shipId);
+      if (!hit) return;
+      const known = !hit.foreign || (world.contacts!.list.get(hit.id)?.identified ?? false);
+      if (own(hit.id) || Math.hypot(hit.position.x - controlled.position.x, hit.position.z - controlled.position.z) < 10_000) {
+        notify(`${known ? hit.name : 'The target'} was hit by a ${event.kind}.`);
+      }
       return;
     }
     if (event.type === 'alongside') {
@@ -291,12 +316,14 @@ function start(): void {
     const at = view.aimPoint(aim);
     hud.reticle(at && view.project(at));
     labels.update(controlled, (x, y, z) => view.project(new Vector3(x, y, z)));
+    marks.update(controlled, (x, y, z) => view.project(new Vector3(x, y, z)));
     shipLabels?.update(controlled, (x, y, z) => view.project(new Vector3(x, y, z)));
     const refreshed = hud.update(dt, {
       world, ship: controlled, next: nextShip(), scoped: view.scoped, warp, paused,
       aimRange: at && Math.hypot(at.x - controlled.position.x, at.z - controlled.position.z),
     });
     if (refreshed) {
+      arms.refresh(controlled);
       raidPanel?.refresh(controlled, chart!.open || portPanel!.open || damagePanel.open);
       damagePanel.refresh(); chart?.refresh(); portPanel?.refresh();
     }

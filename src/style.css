@@ -28,7 +28,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: non
 button { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-height: 46px; padding: 0 16px; pointer-events: auto; touch-action: none; }
 button:active { background: rgb(60 95 115 / 80%); }
 
-#status { bottom: max(24px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); text-align: center; text-shadow: 0 1px 4px rgb(0 0 0 / 80%); font-variant-numeric: tabular-nums; width: max-content; max-width: calc(100% - 560px); }
+#status { bottom: max(24px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); text-align: center; text-shadow: 0 1px 4px rgb(0 0 0 / 80%); font-variant-numeric: tabular-nums; width: max-content; max-width: calc(100% - 680px); }
 
 .slider { background: var(--panel); border: 1px solid var(--line); border-radius: 26px; pointer-events: auto; touch-action: none; --value: .5; }
 .slider::after { content: ''; position: absolute; width: 44px; height: 44px; border-radius: 50%; background: var(--ink); box-shadow: 0 2px 8px rgb(0 0 0 / 45%); }
@@ -47,7 +47,18 @@ button:active { background: rgb(60 95 115 / 80%); }
 #fire[data-state='ready']:active { background: #8c2614; }
 #gunnery { right: max(24px, env(safe-area-inset-right)); bottom: calc(max(28px, env(safe-area-inset-bottom)) + 128px); width: 138px; display: flex; flex-direction: column; gap: 8px; }
 #gunnery button { padding: 0 6px; }
-.unarmed #fire, .unarmed #gunnery { display: none; }
+.unarmed #fire, .unarmed #gunnery, .gunless #fire, .gunless #gunnery { display: none; }
+#arms { right: calc(max(24px, env(safe-area-inset-right)) + 148px); bottom: max(28px, env(safe-area-inset-bottom)); width: 148px; display: flex; flex-direction: column; gap: 8px; }
+.gunless #arms { right: max(24px, env(safe-area-inset-right)); }
+#arms button { padding: 4px 6px; min-height: 48px; width: 100%; touch-action: manipulation; }
+#arms b { display: block; font-weight: 650; white-space: pre; }
+#arms small { display: block; font-size: 12px; opacity: .8; }
+#arms .ready { background: #b3361f; border-color: #ffd0b8; }
+#arms .off b { opacity: .6; }
+#arms .on { background: var(--accent); color: #22160a; }
+#arms .alarm { background: #b3361f; border-color: #ffd0b8; animation: pulse .6s infinite alternate; }
+@keyframes pulse { to { background: #ff6a3c; } }
+.depths { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 #damage.calm { opacity: .6; }
 #damage.alarm { background: #b3361f; border-color: #ffd0b8; }
 body:not(.practice) .drill { display: none; }
@@ -144,13 +155,15 @@ select { font: inherit; color: var(--ink); background: #1d3341; border: 1px soli
 
 #menu-panel { top: calc(max(16px, env(safe-area-inset-top)) + 58px); right: max(20px, env(safe-area-inset-right)); display: flex; flex-direction: column; gap: 8px; width: 210px; }
 
+@media (max-width: 1000px) {
+  #status { left: max(20px, env(safe-area-inset-left)); transform: none; text-align: left; max-width: calc(100% - 370px); bottom: calc(max(24px, env(safe-area-inset-bottom)) + 250px); }
+  #port { bottom: calc(max(24px, env(safe-area-inset-bottom)) + 320px); }
+  #resume { bottom: calc(max(24px, env(safe-area-inset-bottom)) + 376px); }
+}
 @media (max-width: 760px) {
-  #port { bottom: calc(max(24px, env(safe-area-inset-bottom)) + 284px); }
   #toast { top: calc(max(16px, env(safe-area-inset-top)) + 118px); }
-  #resume { bottom: calc(max(24px, env(safe-area-inset-bottom)) + 340px); }
   .chart-body { flex-direction: column; }
   .chart-body canvas { width: min(100%, 52dvh); align-self: center; }
-  #status { max-width: calc(100% - 40px); bottom: calc(max(24px, env(safe-area-inset-bottom)) + 250px); }
 }
 
 /* Other people's ships */
@@ -161,3 +174,5 @@ select { font: inherit; color: var(--ink); background: #1d3341; border: 1px soli
 .ship-label { font-size: 13px; }
 .ship-label.hostile { color: #ff9f80; }
 .fine { display: flex; flex-direction: column; gap: 6px; }
+.hostile { color: #ff9f80; }
+#status.danger { color: #ff9f80; font-weight: 700; font-size: 17px; }

@@ -6,13 +6,14 @@ import { Captain } from './captain';
 import { Contacts } from './sensors';
 import { Piracy, type PiracyState } from './piracy';
 import { Traffic, type Foreign, type TrafficState } from './traffic';
+import { Ordnance, type MunitionKind, type OrdnanceState } from './ordnance';
 import { Fleet, type Duty, type FleetState } from './fleet';
 import { HARBOUR_RADIUS, Land, type Port } from './land';
 import { Navigator, type Point } from './navigation';
 import { Ship } from './ship';
 import type { Priority, ShellKind, DamageState } from './damage';
 import { Trade, type Result, type TradeState } from './trade';
-import { CARGO_SHIP, WARSHIP, insideShip, type ShipSpec } from './shipSpec';
+import { CARGO_SHIP, WARSHIP, armed, insideShip, type ShipSpec, type Stores } from './shipSpec';
 import { WaveField } from './waves';
 
 export const TICK = 1 / 60;
@@ -46,6 +47,12 @@ export type SimEvent =
   | { type: 'splash'; position: Vec3 }
   | { type: 'hit'; shipId: number; position: Vec3 }
   | { type: 'landfall'; position: Vec3 }
+  | { type: 'launched'; kind: MunitionKind; position: Vec3 }
+  | { type: 'decoy'; kind: 'chaff' | 'noise'; position: Vec3 }
+  | { type: 'burst'; position: Vec3 }
+  | { type: 'tracer'; position: Vec3; to: Vec3 }
+  | { type: 'incoming'; kind: MunitionKind; shipId: number }
+  | { type: 'explosion'; kind: MunitionKind; shipId: number; position: Vec3 }
   | { type: 'docked'; shipId: number; portId: number }
   | { type: 'aground'; shipId: number }
   | { type: 'delivered'; shipId: number; portId: number }
@@ -78,6 +85,9 @@ const HARMLESS_SPEED = 1.5;
 const UNDERWATER_RUN = 16;
 /** How long a wreck stays in the world. */
 const SINKING_SECONDS = 100;
+/** Submarines go no deeper than this, and keep this far off the bottom. */
+const MAX_DEPTH = 150;
+const BOTTOM_CLEARANCE = 15;
 
 export class World {
   /** Whole ticks since the start; time is derived from it so it never drifts. */
@@ -102,6 +112,7 @@ export class World {
   readonly piracy: Piracy | null;
   readonly contacts: Contacts | null;
   readonly captain = new Captain(this);
+  readonly ordnance = new Ordnance(this);
   /** Use simple physics for the watched ship too, for time running very fast. */
   coarse = false;
   private navigator: Navigator | null = null;
@@ -119,6 +130,7 @@ export class World {
   }
 
   get time(): number { return this.tick * TICK; }
+  takeId(): number { return this.nextId++; }
 
   private makeSea(state: number): WaveField {
     return new WaveField(SEA_STATES[state]!.wind, (60 * Math.PI) / 180, this.seed + state);
@@ -144,9 +156,9 @@ export class World {
   addShip(spec: ShipSpec, x: number, z: number, heading: number, id = this.nextId++): Ship {
     const ship = new Ship(id, spec, x, z, heading);
     this.ships.push(ship);
-    if (spec.guns) {
+    if (armed(spec)) {
       this.armament.set(ship.id, {
-        guns: spec.guns.map((g, i) => new Gun(g, `gun${i}`)), aim: null, trigger: false, shell: 'HE', height: 'waterline', spread: 0,
+        guns: (spec.guns ?? []).map((g, i) => new Gun(g, `gun${i}`)), aim: null, trigger: false, shell: 'HE', height: 'waterline', spread: 0,
         scatter: 0, error: { x: 0, z: 0 },
       });
     }
@@ -249,6 +261,7 @@ export class World {
   dockingProblem(shipId: number): string | null {
     const ship = this.ship(shipId);
     if (ship.lost) return 'Sinking';
+    if (ship.submerged) return 'Surface to dock';
     const port = this.land?.harbourAt(ship.position.x, ship.position.z);
     if (!port) return 'Not in a harbour';
     if (ship.spec.length > port.maxLength) return `${port.name} is too small for this ship`;
@@ -260,6 +273,8 @@ export class World {
     const ship = this.ship(shipId);
     const port = this.land!.harbourAt(ship.position.x, ship.position.z)!;
     ship.berth = this.freeBerth(port, ship.position);
+    ship.depthOrder = 0;
+    ship.pinging = false;
     ship.dockedAt = port.id;
     ship.waypoints = null;
     ship.destination = null;
@@ -317,6 +332,16 @@ export class World {
     if (arm && arm.height !== height) { arm.height = height; this.solve(this.ship(shipId), arm); }
   }
 
+  /** Order a submarine to a depth in metres; 0 is the surface. */
+  setDepth(shipId: number, depth: number): void {
+    const ship = this.ship(shipId);
+    if (ship.spec.submarine && !ship.lost) ship.depthOrder = ship.dockedAt === null ? clamp(depth, 0, MAX_DEPTH) : 0;
+  }
+  setPinging(shipId: number, on: boolean): void {
+    const ship = this.ship(shipId);
+    ship.pinging = on && ship.spec.sonar !== undefined && ship.dockedAt === null;
+  }
+
   /** Orders to the damage-control teams. Tapping the same compartment again clears it. */
   setPriority(shipId: number, priority: Priority): void { this.ship(shipId).damage.priority = priority; }
   setFocus(shipId: number, compartment: number | null): void {
@@ -370,6 +395,18 @@ export class World {
     });
   }
 
+  /** Fill up with missiles, torpedoes and decoys. */
+  rearm(shipId: number): Result {
+    return this.atPort(shipId, (trade, _port, ship) => {
+      const cost = this.ordnance.rearmCost(shipId);
+      if (cost === 0) return { ok: false, message: 'Nothing to load.' };
+      if (cost > trade.money) return { ok: false, message: 'You cannot afford that yet.' };
+      trade.money -= cost;
+      ship.stores = { ...ship.spec.stores! };
+      return { ok: true, message: `${ship.name} is fully armed.` };
+    });
+  }
+
   setSeaState(state: number): void { this.seaState = clamp(state, 0, SEA_STATES.length - 1); }
 
   report(event: SimEvent): void { this.events.push(event); }
@@ -398,24 +435,31 @@ export class World {
         this.steerToWaypoint(ship);
         if (!this.piracy?.steer(ship, dt)) this.fleet?.stepEscort(ship, dt);
       }
+      if (ship.spec.submarine) this.limitDepth(ship);
       ship.step(dt, detail ? this.waves : null, this.time);
       this.moor(ship, dt);
       this.keepOffLand(ship, dt);
       this.burnFuel(ship, dt);
-      this.stepDamage(ship);
+      this.stepDamage(ship, dt);
     }
     for (let i = 0; i < this.ships.length; i++) {
       for (let j = i + 1; j < this.ships.length; j++) this.collide(this.ships[i]!, this.ships[j]!);
     }
     for (const ship of this.ships) this.stepGun(ship);
     this.shells = this.shells.filter((shell) => this.stepShell(shell));
+    this.ordnance.step(TICK);
     this.stepTrade();
     this.clearWrecks();
     this.tick++;
   }
 
-  private stepDamage(ship: Ship): void {
-    if (!ship.stepDamage(TICK, this.waves, this.time, this.rng)) {
+  private limitDepth(ship: Ship): void {
+    const { x, z } = ship.position;
+    ship.depthLimit = this.land ? clamp(-this.land.height(x, z) - ship.spec.draft - BOTTOM_CLEARANCE, 0, MAX_DEPTH) : MAX_DEPTH;
+  }
+
+  private stepDamage(ship: Ship, dt: number): void {
+    if (!ship.stepDamage(dt, this.waves, this.time, this.rng)) {
       if (ship.damage.cargoBurnt > 0.01) {
         this.trade?.loseCargo(ship.id, ship.damage.cargoBurnt);
         ship.damage.cargoBurnt = 0;
@@ -458,7 +502,7 @@ export class World {
 
   private collide(a: Ship, b: Ship): void {
     // Wrecks go down; nothing rides up over them.
-    if (a.lost || b.lost) return;
+    if (a.lost || b.lost || Math.abs(a.depth - b.depth) > 10) return;
     const reach = 0.6 * (a.spec.length + b.spec.length);
     if ((a.position.x - b.position.x) ** 2 + (a.position.z - b.position.z) ** 2 > reach * reach) return;
     // The player should never lose a ship to two autopilots: between them a touch is only a nudge,
@@ -501,7 +545,7 @@ export class World {
   }
 
   private inDetail(ship: Ship): boolean {
-    if (ship.lost || ship.damage.active) return true;
+    if (ship.lost || ship.damage.leaking) return true;
     if (this.coarse) return false;
     if (this.focusId === null || ship.id === this.focusId) return true;
     const watched = this.ships.find((s) => s.id === this.focusId)?.position;
@@ -540,7 +584,7 @@ export class World {
         if (keel < ground) ship.velocity = vec(ship.velocity.x * 0.95, Math.max(0, ship.velocity.y), ship.velocity.z * 0.95);
         continue;
       }
-      if (ground < -ship.spec.draft - 0.3) continue;
+      if (ground < -ship.depth - ship.spec.draft - 0.3) continue;
       touching = true;
       const out = land.downhill(p.x, p.z);
       const inward = -(ship.velocity.x * out.x + ship.velocity.z * out.z);
@@ -742,6 +786,7 @@ export class World {
       && this.navigator?.clear(ship.position, points[ship.waypointIndex + 1]!)) ship.waypointIndex++;
     const port = this.land!.ports[ship.destination!]!;
     const left = distance(port.centre);
+    if (left < 1200) ship.depthOrder = 0;
     if (left < HARBOUR_RADIUS * 0.9) {
       if (this.dock(ship.id)) return;
       ship.throttleOrder = clamp(-0.3 * ship.speed, -0.4, 0);
@@ -766,6 +811,7 @@ export class World {
     let velocity = vec();
     if (aim.kind === 'ship') {
       const other = this.ship(aim.shipId);
+      if (other.submerged) { for (const gun of arm.guns) gun.solution = null; return; }
       const up = arm.height === 'waterline' ? 0.4 : other.spec.freeboard + 3;
       target = other.toWorld(vec(arm.spread * other.spec.length, up, 0));
       velocity = vec(other.velocity.x, 0, other.velocity.z);
@@ -811,6 +857,16 @@ export class World {
     if (shooter && !shooter.foreign && ship.foreign) this.piracy?.onHit(shooter, ship);
   }
 
+  /** A missile or torpedo has reached a ship. */
+  strikeWith(m: { kind: MunitionKind; ownerId: number }, ship: Ship, at: Vec3): void {
+    ship.hitsTaken++;
+    const point = ship.toDesign(at);
+    if (m.kind === 'torpedo') ship.damage.torpedoHit(point.x, this.rng); else ship.damage.missileHit(point, this.rng);
+    this.events.push({ type: 'explosion', kind: m.kind, shipId: ship.id, position: at });
+    const shooter = this.ships.find((s) => s.id === m.ownerId);
+    if (shooter && !shooter.foreign && ship.foreign) this.piracy?.onHit(shooter, ship, 4);
+  }
+
   /** Returns false once the shell has landed. */
   private stepShell(shell: Shell): boolean {
     const from = shell.position;
@@ -829,7 +885,7 @@ export class World {
       this.events.push({ type: 'landfall', position: next.position });
       return false;
     }
-    const near = this.ships.filter((s) => s.id !== shell.ownerId
+    const near = this.ships.filter((s) => s.id !== shell.ownerId && !s.submerged
       && Math.hypot(s.position.x - from.x, s.position.z - from.z) < s.spec.length);
     const crest = this.waves.crest;
     if (!near.length && next.position.y > crest) return true;
@@ -903,10 +959,10 @@ export function createTradingGame(seed = 1, traffic = false): World {
 
 // ---- Saving -----------------------------------------------------------------
 
-const SAVE_VERSION = 4;
+const SAVE_VERSION = 5;
 const SHIP_FIELDS = [
   'position', 'orientation', 'velocity', 'angularVelocity', 'throttleOrder', 'rudderOrder', 'throttle', 'rudder',
-  'hitsTaken', 'waypoints', 'waypointIndex', 'destination', 'dockedAt', 'tugTurn', 'aground', 'name', 'backing',
+  'hitsTaken', 'waypoints', 'waypointIndex', 'destination', 'dockedAt', 'tugTurn', 'aground', 'name',
 ] as const;
 
 /** Whole game as text. Shells in flight and gun targets are not kept. */
@@ -919,9 +975,11 @@ export function saveGame(world: World): string {
     fleet: world.fleet!.save(),
     traffic: world.traffic!.save(),
     piracy: world.piracy!.save(),
+    ordnance: world.ordnance.save(),
     ships: world.ships.filter((ship) => !ship.lost).map((ship) => ({
       id: ship.id, classId: world.classOf(ship).id, damage: ship.damage.save(), duty: ship.duty, berth: ship.berth,
       foreign: ship.foreign, course: ship.course,
+      backing: ship.backing, stores: ship.stores, depthOrder: ship.depthOrder, pinging: ship.pinging,
       ...Object.fromEntries(SHIP_FIELDS.map((f) => [f, ship[f]])),
     })),
   });
@@ -930,13 +988,14 @@ export function saveGame(world: World): string {
 /** Rebuilds a saved game. Throws if the text is not a save this version understands. */
 export function loadGame(text: string): World {
   const data = JSON.parse(text) as ReturnType<World['saveCore']> & {
-    version: number; trade: TradeState; fleet?: FleetState; traffic?: TrafficState; piracy?: PiracyState;
+    version: number; trade: TradeState; fleet?: FleetState; traffic?: TrafficState; piracy?: PiracyState; ordnance?: OrdnanceState;
     ships: ({ id: number; classId: string; damage?: DamageState; duty?: Duty | null; berth?: number | null;
-      foreign?: Foreign | null; course?: Ship['course'] } & Record<string, unknown>)[];
+      foreign?: Foreign | null; course?: Ship['course'];
+      backing?: number; stores?: Stores | null; depthOrder?: number; pinging?: boolean } & Record<string, unknown>)[];
   };
   // Version 1 had no damage, version 2 no routes or escorts, and version 3 no other
-  // people's ships; otherwise they are the same.
-  if (![1, 2, 3, SAVE_VERSION].includes(data?.version)) throw new Error('This save is from a different version of the game');
+  // people's ships, and version 4 no missiles or submarines; otherwise they are the same.
+  if (![1, 2, 3, 4, SAVE_VERSION].includes(data?.version)) throw new Error('This save is from a different version of the game');
   if (!Array.isArray(data.ships) || data.ships.length === 0 || !Number.isFinite(data.trade?.money)) {
     throw new Error('This save is damaged');
   }
@@ -949,7 +1008,10 @@ export function loadGame(text: string): World {
     }
     ship.duty = saved.duty ?? null;
     ship.berth = saved.berth ?? null;
-    ship.backing ??= 0;
+    ship.backing = saved.backing ?? 0;
+    if (saved.stores) ship.stores = saved.stores;
+    ship.depthOrder = saved.depthOrder ?? 0;
+    ship.pinging = saved.pinging ?? false;
     ship.foreign = saved.foreign ?? null;
     ship.course = saved.course ?? null;
     if (saved.damage) ship.damage.restore(saved.damage);
@@ -961,6 +1023,7 @@ export function loadGame(text: string): World {
   for (const { duty } of world.ships) {
     if (duty?.kind === 'route' && !world.fleet!.route(duty.routeId)?.stops[duty.stop]) throw new Error('This save is damaged');
   }
+  if (data.ordnance) world.ordnance.restore(data.ordnance);
   world.loadCore(data);
   if (data.traffic) world.traffic!.restore(data.traffic); else world.traffic!.populate();
   return world;

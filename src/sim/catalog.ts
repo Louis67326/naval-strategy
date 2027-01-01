@@ -1,5 +1,5 @@
 import type { GoodId } from './market';
-import { CARGO_SHIP, COASTER, CONTAINER_SHIP, FRIGATE, PATROL_SHIP, TANKER, WARSHIP, type ShipSpec } from './shipSpec';
+import { CARGO_SHIP, COASTER, CONTAINER_SHIP, FRIGATE, PATROL_SHIP, SUBMARINE, TANKER, WARSHIP, type ShipSpec } from './shipSpec';
 
 export interface ShipClass {
   id: string;
@@ -27,11 +27,13 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
   { id: 'container', spec: CONTAINER_SHIP, capacity: 40000, price: 2_500_000, buildTime: 480, fuel: 1100, refuses: ['oil'],
     summary: 'Fast, with a huge hold. Needs a deep port.' },
   { id: 'patrol', spec: PATROL_SHIP, capacity: 0, price: 300_000, buildTime: 240, fuel: 350, refuses: [],
-    summary: 'Small warship with a fast-firing 76 mm gun.' },
+    summary: 'Small warship with a fast-firing 76 mm gun and a few decoys.' },
   { id: 'frigate', spec: FRIGATE, capacity: 0, price: 1_800_000, buildTime: 420, fuel: 900, refuses: [],
-    summary: 'Warship with a 127 mm gun and a well-drilled crew.' },
+    summary: 'A gun, 4 missiles, 4 torpedoes, sonar, and its own missile defence.' },
   { id: 'destroyer', spec: WARSHIP, capacity: 0, price: 4_000_000, buildTime: 600, fuel: 1500, refuses: [],
-    summary: 'Two guns, strong bulkheads and the most repair teams.' },
+    summary: 'Two guns, 8 missiles, 6 torpedoes and the strongest missile defence.' },
+  { id: 'submarine', spec: SUBMARINE, capacity: 0, price: 3_000_000, buildTime: 540, fuel: 700, refuses: [],
+    summary: 'Hides under water and carries 10 torpedoes. Quiet when slow. No gun.' },
 ];
 
 export function shipClass(id: string): ShipClass {

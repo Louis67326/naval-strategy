@@ -38,6 +38,8 @@ export interface Surroundings {
   inPort: boolean;
   /** Foundering: hatches have given way. */
   lost: boolean;
+  /** Submarines keep their hatches shut. */
+  sealed?: boolean;
 }
 
 /** Share of a compartment that water can fill; the rest is machinery, cargo and structure. */
@@ -102,6 +104,7 @@ export class Damage {
       system('steering', 'Steering', -0.46 * spec.length),
       system('pumps', 'Pumps', spec.engineRoom + this.length),
       ...(spec.guns ?? []).map((g, i) => system(`gun${i}`, g.name, g.pivot.x)),
+      ...(spec.stores ? [system('sensors', 'Radar and sonar', 0.08 * spec.length), system('launchers', 'Launchers', spec.submarine ? 0.4 * spec.length : 0.22 * spec.length)] : []),
     ];
   }
 
@@ -113,6 +116,8 @@ export class Damage {
   get totalWater(): number { return this.water.reduce((a, b) => a + b, 0); }
   /** True while the ship needs any attention, so that undamaged ships cost nothing. */
   get active(): boolean { return this.holes.length > 0 || this.water.some((w) => w > 0) || this.fire.some((f) => f > 0) || this.systems.some((s) => s.health < FIELD_REPAIR); }
+  /** Water aboard or a way in for it, which changes how the ship floats. */
+  get leaking(): boolean { return this.holes.length > 0 || this.water.some((w) => w > 0); }
   get damaged(): boolean { return this.active || this.wreck.some((w) => w > 0) || this.systems.some((s) => s.health < 1); }
   /** How full a compartment is, 0..1. */
   filled(i: number): number { return (this.water[i * 2]! + this.water[i * 2 + 1]!) / (2 * this.capacity[i]!); }
@@ -171,6 +176,35 @@ export class Damage {
       if (rng.next() < 0.1) this.ignite(i, 0.2);
       this.harmSystems(i, 0.55 * power, 0.6, rng);
     }
+  }
+
+  /** A missile's warhead going off inside the side: fire, wreckage and a hole that reaches the waterline. */
+  missileHit(at: Vec3, rng: Rng): void {
+    const i = this.compartmentAt(at.x);
+    this.openHole(vec(at.x, clamp(at.y - 4, -1, this.spec.freeboard), at.z), 7);
+    this.wreck[i] = Math.min(1, this.wreck[i]! + 0.7);
+    this.ignite(i, 0.7);
+    this.harmSystems(i, 1, 0.9, rng);
+    for (const j of [i - 1, i + 1]) {
+      if (j < 0 || j >= this.count) continue;
+      this.openHole(vec(this.centreX(j), -0.3, at.z), 1.5);
+      this.wreck[j] = Math.min(1, this.wreck[j]! + 0.25);
+      if (rng.next() < 0.5) this.ignite(j, 0.3);
+      this.harmSystems(j, 0.4, 0.5, rng);
+    }
+  }
+
+  /** A torpedo going off under the keel: three compartments open to the sea, and a shock through the ship. */
+  torpedoHit(x: number, rng: Rng): void {
+    const i = this.compartmentAt(x);
+    const after = x < this.centreX(i) ? -1 : 1;
+    for (const [c, area] of [[i, 9], [i + after, 6], [i - after, 1.5]] as const) {
+      if (c < 0 || c >= this.count) continue;
+      for (const side of [-1, 1]) this.openHole(vec(this.centreX(c), -this.spec.draft * 0.9, side * this.halfWidth[c]! * 0.5), area / 2);
+      this.wreck[c] = Math.min(1, this.wreck[c]! + 0.08 * area);
+      this.harmSystems(c, area / 9, 0.9, rng);
+    }
+    for (const s of this.systems) if (rng.next() < 0.3) s.health = Math.max(0, s.health - 0.25);
   }
 
   private ignite(i: number, strength: number): void {
@@ -248,7 +282,7 @@ export class Damage {
       // Once the deck edge goes under, hatches and vents let the sea in.
       for (const side of [0, 1] as const) {
         const edge = around.heightOf(vec(this.centreX(i), this.spec.freeboard, side ? z : -z));
-        if (edge < 0) this.add(i, side, torricelli(HATCH_AREA * (around.lost ? 25 : 1), -edge) * dt);
+        if (edge < 0 && (around.lost || !around.sealed)) this.add(i, side, torricelli(HATCH_AREA * (around.lost ? 25 : 1), -edge) * dt);
       }
     }
 
@@ -350,7 +384,7 @@ export class Damage {
     })) as DamageState;
   }
   restore(s: DamageState): void {
-    if (s.water.length !== this.water.length || s.systems.length !== this.systems.length) throw new Error('This save is damaged');
+    if (s.water.length !== this.water.length || s.systems.length > this.systems.length) throw new Error('This save is damaged');
     const { systems, ...rest } = JSON.parse(JSON.stringify(s)) as DamageState;
     Object.assign(this, rest);
     systems.forEach((h, i) => { this.systems[i]!.health = h; });

@@ -1,10 +1,10 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, Group, Matrix4, Mesh, MeshStandardMaterial,
+  BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, Group, LatheGeometry, Matrix4, Mesh, MeshStandardMaterial, Vector2,
 } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../sim/math';
 import {
-  CARGO_SHIP, COASTER, CONTAINER_SHIP, FRIGATE, PATROL_SHIP, TANKER, WARSHIP, halfBreadth, type ShipSpec,
+  CARGO_SHIP, COASTER, CONTAINER_SHIP, FRIGATE, PATROL_SHIP, SUBMARINE, TANKER, WARSHIP, halfBreadth, type ShipSpec,
 } from '../sim/shipSpec';
 
 /** Collects coloured shapes and merges them so that a whole ship costs one draw call. */
@@ -191,6 +191,25 @@ function buildFrigate(spec: ShipSpec): ShipModel {
   return plain(b, [-14, d + 12, 0], spec);
 }
 
+function buildSubmarine(spec: ShipSpec): ShipModel {
+  const b = new Builder();
+  const black = 0x262b2f;
+  const r = spec.beam / 2;
+  const middle = spec.freeboard - r;
+  // A round body, blunt at the bow and drawn out to a point at the stern.
+  const profile = Array.from({ length: 33 }, (_, i) => {
+    const s = -1 + i / 16;
+    const wide = s > 0.6 ? Math.sqrt(Math.max(0, 1 - ((s - 0.6) / 0.4) ** 2)) : s < -0.3 ? 1 - ((-0.3 - s) / 0.7) ** 2 * 0.94 : 1;
+    return new Vector2(Math.max(0.02, r * wide), (s * spec.length) / 2);
+  });
+  b.add(new LatheGeometry(profile, 24), black, new Matrix4().makeRotationZ(-Math.PI / 2).setPosition(0, middle, 0));
+  b.box(7, spec.freeboard - 0.5, 0, 11, 6, 2.6, black, 0.88).box(9, spec.freeboard + 3.2, 0, 2.4, 0.4, 9, black)
+    .post(8, spec.freeboard + 5.4, 0, 3.4, 0.18, 0.12, GREY).post(6, spec.freeboard + 5.4, 0.3, 2.2, 0.25, 0.2, GREY)
+    .box(-31, middle - 4.5, 0, 4, 9, 0.6, black, 0.8).box(-31, middle - 0.3, 0, 4, 0.6, 11, black, 0.9)
+    .box(-4, spec.freeboard - 0.15, 0, 44, 0.25, 2, 0x1b1f22);
+  return plain(b, [6, spec.freeboard + 6, 0], spec);
+}
+
 function buildPatrolShip(spec: ShipSpec): ShipModel {
   const d = spec.freeboard;
   const b = new Builder();
@@ -306,7 +325,7 @@ function buildContainerShip(spec: ShipSpec): ShipModel {
 
 const BUILDERS = new Map<ShipSpec, (spec: ShipSpec) => ShipModel>([
   [WARSHIP, buildWarship], [CARGO_SHIP, buildFreighter], [COASTER, buildCoaster],
-  [TANKER, buildTanker], [FRIGATE, buildFrigate], [PATROL_SHIP, buildPatrolShip], [CONTAINER_SHIP, buildContainerShip],
+  [TANKER, buildTanker], [FRIGATE, buildFrigate], [PATROL_SHIP, buildPatrolShip], [SUBMARINE, buildSubmarine], [CONTAINER_SHIP, buildContainerShip],
 ]);
 
 export function buildShip(spec: ShipSpec): ShipModel {

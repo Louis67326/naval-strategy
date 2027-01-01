@@ -31,6 +31,13 @@ export interface ShipSpec {
   /** Solid blocks above deck, used for shell hits. */
   superstructure: { min: Vec3; max: Vec3 }[];
   guns?: GunSpec[];
+  /** Full load of other weapons and decoys. */
+  stores?: Readonly<Stores>;
+  /** Quality of the sonar: 1 is a good surface set. Ships without one hear nothing. */
+  sonar?: number;
+  /** Has a close-in gun that shoots at missiles by itself. */
+  closeIn?: boolean;
+  submarine?: boolean;
   /** Watertight compartments along the length. */
   compartments: number;
   repairTeams: number;
@@ -42,6 +49,22 @@ export interface ShipSpec {
   /** Position of the machinery along the length. */
   engineRoom: number;
 }
+
+/** Things a warship carries and uses up. */
+export interface Stores {
+  missiles: number;
+  /** Small missiles that shoot down missiles. */
+  interceptors: number;
+  torpedoes: number;
+  /** Clouds of foil that draw missiles away. */
+  chaff: number;
+  /** Noisy floats that draw torpedoes away. */
+  noisemakers: number;
+}
+export type StoreKind = keyof Stores;
+
+/** Any ship built to fight, with or without a gun. */
+export const armed = (spec: ShipSpec): boolean => spec.guns !== undefined || spec.stores !== undefined;
 
 export interface GunSpec {
   name: string;
@@ -97,6 +120,7 @@ export const WARSHIP: ShipSpec = {
     { min: vec(-45, 6.5, -6), max: vec(-14, 14, 6) },
   ],
   guns: [gun127(50, 9.3), gun76(-40, 15.5, Math.PI)],
+  stores: { missiles: 8, interceptors: 16, torpedoes: 6, chaff: 8, noisemakers: 6 }, sonar: 1.1, closeIn: true,
   compartments: 12, repairTeams: 5, pumps: 5, crossFlood: 60, flammability: 1, engineRoom: -15,
 };
 
@@ -163,6 +187,7 @@ export const PATROL_SHIP: ShipSpec = {
   turnGain: 0.8, turnLag: 0.8,
   superstructure: [{ min: vec(-18, 4.7, -5), max: vec(14, 15, 5) }],
   guns: [gun76(24, 7.2)],
+  stores: { missiles: 0, interceptors: 0, torpedoes: 0, chaff: 4, noisemakers: 3 }, sonar: 0.5,
   compartments: 7, repairTeams: 3, pumps: 1.8, crossFlood: 50, flammability: 1, engineRoom: -12,
 };
 
@@ -178,7 +203,20 @@ export const FRIGATE: ShipSpec = {
     { min: vec(-36, 5.8, -6), max: vec(-8, 12, 6) },
   ],
   guns: [gun127(42, 8.6)],
+  stores: { missiles: 4, interceptors: 8, torpedoes: 4, chaff: 6, noisemakers: 5 }, sonar: 1, closeIn: true,
   compartments: 10, repairTeams: 4, pumps: 3.5, crossFlood: 60, flammability: 1, engineRoom: -14,
+};
+
+export const SUBMARINE: ShipSpec = {
+  name: 'Submarine',
+  length: 72, beam: 8, draft: 6, freeboard: 1.8, kg: 3.2,
+  bowStart: 0.55, sternBreadth: 0.35,
+  maxSpeed: 20 * KNOT, acceleration: 0.2, engineLag: 5,
+  maxRudder: 35 * DEG, rudderRate: 8 * DEG,
+  turnGain: 0.75, turnLag: 0.9,
+  superstructure: [{ min: vec(2, 1.8, -1.5), max: vec(13, 7.5, 1.5) }],
+  stores: { missiles: 0, interceptors: 0, torpedoes: 10, chaff: 0, noisemakers: 6 }, sonar: 1.4, submarine: true,
+  compartments: 8, repairTeams: 3, pumps: 2, crossFlood: 60, flammability: 0.8, engineRoom: -20,
 };
 
 /** Half-breadth of the hull at the waterline, at x metres from amidships. */

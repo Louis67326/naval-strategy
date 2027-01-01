@@ -3,12 +3,14 @@ import {
   Points, Quaternion, Scene, ShaderMaterial, SphereGeometry, Vector3,
 } from 'three';
 import type { Shell } from '../sim/gunnery';
+import type { Munition } from '../sim/ordnance';
 import type { Vec3 } from '../sim/math';
 import type { SimEvent } from '../sim/world';
 import { FOG_DENSITY, HAZE } from './glsl';
 
 const MAX_PARTICLES = 900;
 const MAX_SHELLS = 16;
+const MAX_MUNITIONS = 32;
 
 interface Particle {
   x: number; y: number; z: number;
@@ -28,6 +30,8 @@ export class Effects {
   private readonly geometry = new BufferGeometry();
   private readonly uniforms = { uScale: { value: 1 }, uFog: { value: HAZE } };
   private readonly shells: InstancedMesh;
+  private readonly munitions: InstancedMesh;
+  private trail = 0;
 
   constructor(scene: Scene) {
     this.geometry.setAttribute('position', new BufferAttribute(this.position, 3).setUsage(DynamicDrawUsage));
@@ -67,7 +71,9 @@ export class Effects {
     this.shells = new InstancedMesh(
       new SphereGeometry(1, 8, 6), new MeshBasicMaterial({ color: new Color(6, 3, 1) }), MAX_SHELLS);
     this.shells.frustumCulled = false;
-    scene.add(points, this.shells);
+    this.munitions = new InstancedMesh(new SphereGeometry(1, 8, 6), new MeshBasicMaterial({ color: new Color(0.75, 0.78, 0.8) }), MAX_MUNITIONS);
+    this.munitions.frustumCulled = false;
+    scene.add(points, this.shells, this.munitions);
   }
 
   private emit(p: Partial<Particle> & { x: number; y: number; z: number }): void {
@@ -102,6 +108,36 @@ export class Effects {
           size: 3.5, grow: 2.2, life: 1.4 + up * 1.7, r: 0.82, g: 0.9, b: 0.95, alpha: 0.6, gravity: 11,
         });
       }
+    } else if (event.type === 'launched') {
+      if (event.kind === 'torpedo') {
+        for (let i = 0; i < 14; i++) this.emit({ x: x + rand(3), y: 0, z: z + rand(3), vy: 3 + Math.random() * 6, vx: rand(3), vz: rand(3), size: 3, grow: 2, life: 1, r: 0.82, g: 0.9, b: 0.95, alpha: 0.5, gravity: 9 });
+        return;
+      }
+      for (let i = 0; i < 20; i++) {
+        this.emit({ x: x + rand(2), y: y - 2, z: z + rand(2), vx: rand(7), vy: rand(2), vz: rand(7), size: 4, grow: 5, life: 1.5 + Math.random() * 2, r: 0.75, g: 0.74, b: 0.72, alpha: 0.5, slow: 1 });
+      }
+    } else if (event.type === 'tracer') {
+      const to = event.to;
+      for (let i = 0; i < 9; i++) {
+        const f = Math.random();
+        this.emit({ x: x + (to.x - x) * f + rand(2), y: y + (to.y - y) * f + rand(2), z: z + (to.z - z) * f + rand(2), size: 1.3, life: 0.09, r: 6, g: 3.6, b: 1 });
+      }
+    } else if (event.type === 'decoy') {
+      if (event.kind === 'noise') {
+        for (let i = 0; i < 12; i++) this.emit({ x: x + rand(4), y: 0.5, z: z + rand(4), size: 3, grow: 0.6, life: 6 + Math.random() * 6, r: 0.82, g: 0.9, b: 0.95, alpha: 0.5 });
+        return;
+      }
+      for (let i = 0; i < 40; i++) {
+        this.emit({ x: x + rand(14), y: y + rand(9), z: z + rand(14), vx: rand(5), vy: rand(3), vz: rand(5), size: 1.5 + Math.random() * 3, grow: 0.5, life: 8 + Math.random() * 14, r: 1.1, g: 1.1, b: 1.05, alpha: 0.45, slow: 0.7, gravity: 0.15 });
+      }
+    } else if (event.type === 'explosion' && event.kind === 'torpedo') {
+      for (let i = 0; i < 90; i++) {
+        const up = Math.random();
+        this.emit({ x: x + rand(8), y: 0, z: z + rand(8), vx: rand(9), vy: 12 + up * 42, vz: rand(9), size: 7, grow: 6, life: 2.4 + up * 2.6, r: 0.8, g: 0.87, b: 0.92, alpha: 0.65, gravity: 13 });
+      }
+    } else if (event.type === 'explosion') {
+      for (let i = 0; i < 34; i++) this.emit({ x, y, z, vx: rand(26), vy: rand(18) + 8, vz: rand(26), size: 10, grow: 20, life: 0.3 + Math.random() * 0.5, r: 6, g: 2.3, b: 0.5, slow: 2 });
+      for (let i = 0; i < 60; i++) this.emit({ x, y, z, vx: rand(13), vy: 4 + Math.random() * 17, vz: rand(13), size: 9, grow: 6, life: 3 + Math.random() * 6, r: 0.05, g: 0.047, b: 0.045, alpha: 0.65, slow: 0.9 });
     } else if (event.type === 'landfall') {
       for (let i = 0; i < 24; i++) {
         this.emit({
@@ -147,7 +183,7 @@ export class Effects {
   }
 
   /** `viewportScale` converts metres at 1 m distance to pixels. */
-  update(dt: number, shells: readonly Shell[], alpha: number, viewportScale: number): void {
+  update(dt: number, shells: readonly Shell[], munitions: readonly Munition[], alpha: number, viewportScale: number): void {
     this.uniforms.uScale.value = viewportScale;
     this.particles = this.particles.filter((p) => (p.age += dt) < p.life);
     this.particles.forEach((p, i) => {
@@ -175,5 +211,31 @@ export class Effects {
       this.shells.setMatrixAt(i, m.compose(at, q, new Vector3(7, 0.45, 0.45)));
     }
     this.shells.instanceMatrix.needsUpdate = true;
+
+    this.trail += dt * 24;
+    const puffs = Math.min(3, Math.floor(this.trail));
+    this.trail %= 1;
+    this.munitions.count = Math.min(MAX_MUNITIONS, munitions.length);
+    for (let i = 0; i < this.munitions.count; i++) {
+      const s = munitions[i]!;
+      const at = new Vector3().lerpVectors(s.prevPosition as Vector3, s.position as Vector3, alpha);
+      q.setFromUnitVectors(ahead, new Vector3(s.velocity.x, s.velocity.y, s.velocity.z).normalize());
+      const size = s.kind === 'missile' ? 1 : s.kind === 'torpedo' ? 0.9 : 0.55;
+      this.munitions.setMatrixAt(i, m.compose(at, q, new Vector3(4.5 * size, 0.7 * size, 0.7 * size)));
+      for (let n = 0; n < puffs; n++) {
+        const back = (n + Math.random()) / 24;
+        const x = at.x - s.velocity.x * back;
+        const z = at.z - s.velocity.z * back;
+        if (s.kind === 'torpedo') {
+          // A line of bubbles is all there is to see from above.
+          if (s.position.y > -25) this.emit({ x, y: 0.4, z, vx: (Math.random() - 0.5), vz: (Math.random() - 0.5), size: 1.6, grow: 0.5, life: 5, r: 0.8, g: 0.9, b: 0.95, alpha: 0.45 });
+        } else {
+          const y = at.y - s.velocity.y * back;
+          this.emit({ x, y, z, size: 1.8 * size, life: 0.12, r: 5, g: 2.8, b: 1 });
+          this.emit({ x, y, z, size: 1.6, grow: 2, life: 1.6, r: 0.8, g: 0.8, b: 0.8, alpha: 0.22 });
+        }
+      }
+    }
+    this.munitions.instanceMatrix.needsUpdate = true;
   }
 }

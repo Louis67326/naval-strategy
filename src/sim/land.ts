@@ -50,7 +50,7 @@ export interface Port extends PortDefinition {
 export const HARBOUR_RADIUS = 400;
 const HARBOUR_OFFSET = 500;
 const SEABED_SLOPE = 0.12;
-const DEEPEST = -70;
+const DEEPEST = -200;
 
 const smoothstep = (a: number, b: number, v: number): number => {
   const t = clamp((v - a) / (b - a), 0, 1);
