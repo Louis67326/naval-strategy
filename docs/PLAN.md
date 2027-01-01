@@ -4,7 +4,7 @@ A modern naval strategy game for iPad Safari. You start with a cargo ship, buy g
 one port, sell them for more at another, and use the profit to build a bigger merchant
 fleet and the warships that protect it.
 
-**Status:** milestones 1 to 3 are built. Everything else here is a design, and its numbers are
+**Status:** milestones 1 to 4 are built. Everything else here is a design, and its numbers are
 starting values to tune by playing.
 
 ## 1. Principles
@@ -180,7 +180,9 @@ advance, so the game cannot be lost for good.
 ## 6. Cargo routes
 
 Built in milestone 2: pick a port on the chart and the ship finds its own way round the land,
-steers there and docks. Time can run at 5x or 15x. Still to come:
+steers there and docks.
+
+Built in milestone 4, on the fleet map:
 
 - A route is a list of stops, each with orders: buy up to N tonnes below price X, sell
   above price Y, wait until full.
@@ -188,6 +190,14 @@ steers there and docks. Time can run at 5x or 15x. Still to come:
 - Paths avoid land and follow sea lanes; the player can draw a safer, longer detour.
 - Escorts can be assigned to a ship or route and hold formation.
 - A route list shows profit per hour, and flags routes that lose money or lose ships.
+- "Whatever pays best" is the normal order: it buys a little at a time of the goods that earn most
+  at the next stop, allowing for cargo other ships are already taking there. Limits are set as a
+  share of the normal price, so they suit any goods.
+- Ships on routes repair themselves in port, leave harbour one at a time and give way to each
+  other. Two ships both on autopilot never damage each other.
+- Steering a ship by hand interrupts its route or escort; one button sends it back.
+- Time can be paused or run at 5x, 15x or 30x. Ships nobody is watching are worked out ten times a
+  second with simple physics.
 
 ## 7. Enemy AI
 
@@ -214,7 +224,7 @@ and accuracy, never hidden information.
 | Choose target or aim point | Tap ship or sea |
 | Speed / rudder | Sliders under the left thumb |
 | Fire | Hold button under the right thumb |
-| Fleet map (later) | Zoom out; tap ship, then tap destination |
+| Fleet map | Fleet map button; tap a ship, then a port. Routes are made by tapping ports in order |
 
 Buttons are at least 44 pt and clear of the iPad's rounded corners and home bar. The
 strategic map can be paused or sped up.
@@ -238,7 +248,7 @@ Tests run on every push. Only a passing build is published.
 | **1. At sea** (built) | Waves, buoyancy, steering, one warship, one cargo ship, working gun, touch controls, publishing | You can sail both ships and hit the cargo ship with the gun |
 | **2. Trade** (built) | Map with land, 8 ports, autopilot, time speed-up, docking, goods, prices, buying and selling, buying ships, saving | You can go from the starter ship to a second ship by trading |
 | **3. Damage** (built) | Compartments, flooding, fire, repair, sinking, more guns | Ships sink believably and can be saved |
-| **4. Fleet** | Strategic map, several ships, automatic routes, escorts, time controls | A 10-ship fleet runs itself |
+| **4. Fleet** (built) | Strategic map, several ships, automatic routes, escorts, time controls | A 10-ship fleet runs itself |
 | **5. Enemies** | Pirates, raiders, radar and contacts, AI layers | Unescorted rich routes get attacked; escorts pay off |
 | **6. Full combat** | Missiles, torpedoes, sonar, submarines, countermeasures | Every weapon has a counter that works |
 | **7. Finish** | Sound, tutorial, balance, weather, offline play | A new player trades in the first five minutes without help |

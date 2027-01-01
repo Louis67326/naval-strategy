@@ -15,7 +15,9 @@ import { Hud, PortLabels } from './ui/hud';
 import { PortPanel } from './ui/portPanel';
 import { clearSave, downloadSave, pickSaveFile, readSave, writeSave } from './ui/storage';
 
-const WARPS = [1, 5, 15];
+const WARPS = [1, 5, 15, 30];
+/** From this speed up, simple physics will do: waves go by too fast to see. */
+const COARSE_WARP = 30;
 const SAVE_EVERY_MS = 15_000;
 /** Simulation may use this much of a frame; beyond it, sped-up time runs slower instead. */
 const STEP_BUDGET_MS = 8;
@@ -50,6 +52,7 @@ function start(): void {
   let controlled: Ship = world.ships.find((s) => s.id === world.focusId) ?? world.ships[0]!;
   if (world.trade) world.focusId = controlled.id;
   let warp = 1;
+  let paused = false;
   let saving = world.trade !== null;
   document.body.classList.toggle('practice', practice);
 
@@ -62,16 +65,21 @@ function start(): void {
     return order.find((s) => !s.lost) ?? null;
   };
 
-  const chart = world.land ? new Chart(world, (port) => {
-    const result = world.setCourse(controlled.id, port.id);
-    if (result.ok) { chart!.hide(); portPanel!.hide(); }
-    notify(result.message);
+  const chart = world.land ? new Chart(world, {
+    sail: (ship) => sail(ship),
+    changed: () => { save(); },
+    // With the ship you are steering on its way, back to the view from the bridge.
+    sent: (ship, message) => { if (ship === controlled) { chart!.hide(); notify(message); } },
+    ordered: (ship) => { if (ship === controlled) controls.sync(controlled.throttleOrder, 0); },
   }) : null;
   const portPanel = world.trade ? new PortPanel(world, () => { save(); }, () => openChart()) : null;
   const notify = (message: string): void => {
-    if (portPanel?.open) portPanel.say(message); else hud.toast(message);
+    if (portPanel?.open) portPanel.say(message); else if (chart?.open) chart.say(message); else hud.toast(message);
   };
   const openChart = (): void => { portPanel?.hide(); damagePanel.hide(); chart?.show(controlled); };
+
+  /** Working a route or escorting by itself. */
+  const onDuty = (ship: Ship): boolean => ship.duty !== null && !ship.duty.paused;
 
   const sail = (ship: Ship): void => {
     world.setTrigger(controlled.id, false);
@@ -80,7 +88,7 @@ function start(): void {
     } else if (practice) {
       // The freighter goes back to its route; the destroyer holds course and speed.
       if (!world.weapons(controlled.id)) world.setWaypoints(controlled.id, FREIGHTER_LOOP, 0.6);
-    } else if (controlled.destination === null) {
+    } else if (controlled.destination === null && !onDuty(controlled)) {
       world.setHelm(controlled.id, 0, 0); // never leave a ship running unattended
     }
     if (view.scoped) view.toggleScope();
@@ -91,7 +99,7 @@ function start(): void {
     portPanel?.hide();
     chart?.hide();
     damagePanel.hide();
-    if (ship.dockedAt !== null) portPanel?.show(ship);
+    if (ship.dockedAt !== null && !onDuty(ship)) portPanel?.show(ship);
   };
 
   const controls = new Controls(byId<HTMLCanvasElement>('scene'), {
@@ -103,7 +111,8 @@ function start(): void {
       if (aim) world.setAim(controlled.id, aim);
     },
     helm: (throttle, rudder) => {
-      if (controlled.destination !== null) notify('You have the helm. Course cancelled.');
+      if (onDuty(controlled)) notify(`You have the helm. The ${controlled.duty!.kind === 'route' ? 'route' : 'escort'} is interrupted.`);
+      else if (controlled.destination !== null) notify('You have the helm. Course cancelled.');
       world.setHelm(controlled.id, throttle, rudder);
       if (throttle !== 0) portPanel?.hide();
     },
@@ -135,7 +144,9 @@ function start(): void {
     world.drill(controlled.id);
     damagePanel.show(controlled);
   });
-  tap('warp', () => { warp = WARPS[(WARPS.indexOf(warp) + 1) % WARPS.length]!; });
+  tap('pause', () => { paused = !paused; });
+  tap('resume', () => { world.fleet!.resume(controlled.id); portPanel?.hide(); save(); });
+  tap('warp', () => { paused = false; warp = WARPS[(WARPS.indexOf(warp) + 1) % WARPS.length]!; });
   tap('port', () => {
     if (controlled.dockedAt === null && !world.dock(controlled.id)) return;
     chart?.hide();
@@ -172,7 +183,11 @@ function start(): void {
   };
 
   const report = (event: SimEvent): void => {
-    if (event.type === 'docked') {
+    if (event.type === 'docked' && onDuty(world.ship(event.shipId))) {
+      if (event.shipId === controlled.id) controls.sync(0, 0);
+    } else if (event.type === 'sold') {
+      if (event.shipId === controlled.id) notify(event.message);
+    } else if (event.type === 'docked') {
       const port = world.land!.ports[event.portId]!;
       const ship = world.ship(event.shipId);
       warp = 1;
@@ -215,7 +230,7 @@ function start(): void {
   window.addEventListener('resize', () => view.resize());
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
   window.addEventListener('pagehide', save);
-  if (controlled.dockedAt !== null) portPanel?.show(controlled);
+  if (controlled.dockedAt !== null && !onDuty(controlled)) portPanel?.show(controlled);
   if (notice) notify(notice);
 
   let last = performance.now();
@@ -227,7 +242,8 @@ function start(): void {
     last = now;
     const dt = Math.min(ms / 1000, 0.1); // after a pause, carry on rather than catch up
     controls.update(dt);
-    pending += dt * warp;
+    world.coarse = warp >= COARSE_WARP;
+    if (!paused) pending += dt * warp;
     const began = performance.now();
     while (pending >= TICK) {
       world.step();
@@ -236,7 +252,7 @@ function start(): void {
     }
     const events = world.drainEvents();
     events.forEach(report);
-    if (controlled.destination !== null) controls.sync(controlled.throttleOrder, 0);
+    if (controlled.destination !== null || onDuty(controlled)) controls.sync(controlled.throttleOrder, 0);
 
     const aim = world.aim(controlled.id);
     view.render(controlled, aim, pending / TICK, ms, events);
@@ -244,7 +260,7 @@ function start(): void {
     hud.reticle(at && view.project(at));
     labels.update(controlled, (x, y, z) => view.project(new Vector3(x, y, z)));
     const refreshed = hud.update(dt, {
-      world, ship: controlled, next: nextShip(), scoped: view.scoped, warp,
+      world, ship: controlled, next: nextShip(), scoped: view.scoped, warp, paused,
       aimRange: at && Math.hypot(at.x - controlled.position.x, at.z - controlled.position.z),
     });
     if (refreshed) { damagePanel.refresh(); chart?.refresh(); portPanel?.refresh(); }

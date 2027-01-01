@@ -56,7 +56,10 @@ export class PortPanel {
 
   /** Prices drift while the panel is open. Redraws only when a shown figure has changed. */
   refresh(): void {
-    if (this.open && !this.touching && this.snapshot() !== this.drawn) this.draw();
+    if (!this.open || this.touching) return;
+    if (this.snapshot() !== this.drawn) this.draw();
+    // Other ships spend and earn all the time, so money alone must not rebuild the panel.
+    else this.panel.querySelector('.money')!.textContent = moneyText(this.world.trade!.money);
   }
 
   /** Everything on the panel that can change by itself. */
@@ -66,8 +69,9 @@ export class PortPanel {
     if (port === null) return '';
     const minute = (t: number): number => Math.round(t / 60);
     return JSON.stringify([
-      Math.round(trade.money), trade.orders.map((o) => minute(o.readyAt - this.world.time)),
-      this.ship!.damage.damaged, this.tab === 'repair' && this.world.repairCost(this.ship!.id),
+      SHIP_CLASSES.map((c) => c.price <= trade.money), Math.round((50 * this.limit()) / (this.world.classOf(this.ship!).capacity || 1)),
+      trade.orders.map((o) => minute(o.readyAt - this.world.time)),
+      this.ship!.damage.damaged, this.tab === 'repair' && [this.world.repairCost(this.ship!.id), this.world.repairCost(this.ship!.id) <= trade.money],
       this.tab === 'market' && trade.markets[port]!.stock.map((_, i) => perTonne(trade.markets[port]!.quote(i).buy)),
       this.tab === 'market' && trade.reports.map((r) => minute(this.world.time - r.time)),
     ]);
