@@ -1,0 +1,228 @@
+import { SHIP_CLASSES } from '../sim/catalog';
+import { GOODS } from '../sim/market';
+import { KNOT } from '../sim/math';
+import type { Ship } from '../sim/ship';
+import { moneyText } from '../sim/trade';
+import type { World } from '../sim/world';
+import { byId, make } from './dom';
+
+const perTonne = (p: number): string => `$${p < 100 ? p.toFixed(1) : Math.round(p).toLocaleString('en-US')}`;
+const tonnes = (t: number): string => `${Math.floor(t).toLocaleString('en-US')} t`;
+const age = (seconds: number): string =>
+  seconds < 90 ? 'now' : seconds < 5400 ? `${Math.round(seconds / 60)} min ago` : `${(seconds / 3600).toFixed(1)} h ago`;
+
+/** Market and shipyard of the port where the ship is tied up. */
+export class PortPanel {
+  private readonly panel = byId('port-panel');
+  private tab: 'market' | 'yard' = 'market';
+  private good = 0;
+  private side: 'buy' | 'sell' = 'buy';
+  private amount = 0;
+  private ship: Ship | null = null;
+  private touching = false;
+  private drawn = '';
+  /** Outcome of the last deal, shown beside the tabs. */
+  private result = '';
+
+  constructor(
+    private readonly world: World,
+    private readonly onDeal: () => void,
+    private readonly onLeave: () => void,
+  ) {
+    // Replacing a button under a finger would lose the tap.
+    this.panel.addEventListener('pointerdown', () => { this.touching = true; });
+    for (const type of ['pointerup', 'pointercancel']) {
+      window.addEventListener(type, () => setTimeout(() => { this.touching = false; }, 300));
+    }
+  }
+
+  get open(): boolean { return !this.panel.hidden; }
+
+  show(ship: Ship): void {
+    this.ship = ship;
+    this.result = '';
+    this.tab = 'market';
+    // Most useful first: if there is cargo aboard, offer to sell it.
+    const lot = this.world.trade!.hold(ship.id)[0];
+    this.side = lot ? 'sell' : 'buy';
+    if (lot) this.good = lot.good;
+    this.amount = this.limit();
+    this.panel.hidden = false;
+    this.draw();
+  }
+  /** Show a notice here, since the panel covers the usual place. */
+  say(message: string): void { this.result = message; this.draw(); }
+  hide(): void { this.panel.hidden = true; this.ship = null; }
+
+  /** Prices drift while the panel is open. Redraws only when a shown figure has changed. */
+  refresh(): void {
+    if (this.open && !this.touching && this.snapshot() !== this.drawn) this.draw();
+  }
+
+  /** Everything on the panel that can change by itself. */
+  private snapshot(): string {
+    const trade = this.world.trade!;
+    const port = this.ship?.dockedAt ?? null;
+    if (port === null) return '';
+    const minute = (t: number): number => Math.round(t / 60);
+    return JSON.stringify([
+      Math.round(trade.money), trade.orders.map((o) => minute(o.readyAt - this.world.time)),
+      this.tab === 'market' && trade.markets[port]!.stock.map((_, i) => perTonne(trade.markets[port]!.quote(i).buy)),
+      this.tab === 'market' && trade.reports.map((r) => minute(this.world.time - r.time)),
+    ]);
+  }
+
+  private limit(): number {
+    const trade = this.world.trade!;
+    const ship = this.ship!;
+    return this.side === 'sell' ? trade.carrying(ship.id, this.good)
+      : trade.maxBuy(ship.id, this.world.classOf(ship), ship.dockedAt!, this.good);
+  }
+
+  private choose(good: number, side = this.side): void {
+    this.good = good;
+    this.side = side;
+    this.amount = this.limit();
+    this.draw();
+  }
+
+  private draw(): void {
+    const ship = this.ship;
+    if (!ship || ship.dockedAt === null) { this.hide(); return; }
+    this.drawn = this.snapshot();
+    const trade = this.world.trade!;
+    const port = trade.port(ship.dockedAt);
+    const scroll = this.panel.querySelector('.scroll')?.scrollTop ?? 0;
+    const type = this.world.classOf(ship);
+
+    const tabs = make('div', { class: 'tabs' });
+    const tab = (id: 'market' | 'yard', text: string): void => {
+      tabs.append(make('button', { class: this.tab === id ? 'on' : '', text, on: () => { this.tab = id; this.draw(); } }));
+    };
+    tab('market', 'Market');
+    if (port.shipyard) tab('yard', 'Shipyard');
+    tabs.append(make('p', { class: 'result', text: this.result }));
+
+    this.panel.replaceChildren(
+      make('header', {},
+        make('h2', { text: port.name }),
+        make('div', { class: 'money', text: moneyText(trade.money) }),
+        make('button', { text: 'Close', on: () => this.hide() })),
+      make('p', { class: 'sub', text: type.capacity
+        ? `${ship.name}: ${tonnes(trade.loaded(ship.id))} of ${tonnes(type.capacity)} loaded`
+        : `${ship.name} carries no cargo` }),
+      tabs,
+      ...(this.tab === 'market' ? this.market(ship, port.id) : [this.yard(ship, port.id)]),
+    );
+    const list = this.panel.querySelector('.scroll');
+    if (list) list.scrollTop = scroll;
+  }
+
+  private market(ship: Ship, portId: number): HTMLElement[] {
+    const trade = this.world.trade!;
+    const type = this.world.classOf(ship);
+    const list = make('div', { class: 'scroll goods' });
+    list.append(make('div', { class: 'row head' },
+      make('span', { text: 'Goods' }), make('span', { text: 'Buy' }), make('span', { text: 'Sell' }),
+      make('span', { text: 'Aboard' }), make('span', { text: 'Best sale elsewhere' })));
+    GOODS.forEach((g, i) => {
+      const q = trade.markets[portId]!.quote(i);
+      const aboard = trade.carrying(ship.id, i);
+      const refused = type.refuses.includes(g.id);
+      // Best price the player has seen at a port this ship can use.
+      let best = { sell: 0, port: -1 };
+      trade.reports.forEach((r, p) => {
+        if (p !== portId && trade.port(p).maxLength >= ship.spec.length && r.quotes[i]!.sell > best.sell) {
+          best = { sell: r.quotes[i]!.sell, port: p };
+        }
+      });
+      const gain = best.sell - q.buy;
+      const row = make('button', { class: `row${i === this.good ? ' on' : ''}${refused && !aboard ? ' off' : ''}`,
+        on: () => this.choose(i, trade.carrying(ship.id, i) ? 'sell' : 'buy') },
+      make('span', { text: g.name }), make('span', { text: perTonne(q.buy) }), make('span', { text: perTonne(q.sell) }),
+      make('span', { text: aboard ? tonnes(aboard) : '–' }),
+      make('span', { class: gain > 0 ? 'good' : '' },
+        make('b', { text: `${perTonne(best.sell)} ${trade.port(best.port).name}` }),
+        make('small', { text: `seen ${age(this.world.time - trade.reports[best.port]!.time)}` })));
+      list.append(row);
+    });
+
+    const g = GOODS[this.good]!;
+    const limit = this.limit();
+    this.amount = Math.min(this.amount, limit);
+    const market = trade.markets[portId]!;
+    const buying = this.side === 'buy';
+    const go = make('button', { class: 'primary' });
+    const note = make('div', { class: 'note' });
+    const describe = (): void => {
+      const n = this.amount;
+      const total = buying ? market.costOf(this.good, n) : market.valueOf(this.good, n);
+      go.disabled = n <= 0;
+      go.textContent = n > 0 ? `${buying ? 'Buy' : 'Sell'} ${tonnes(n)} for ${moneyText(total)}` : buying ? 'Buy' : 'Sell';
+      if (n <= 0) {
+        note.textContent = !buying ? `No ${g.name.toLowerCase()} aboard`
+          : type.refuses.includes(g.id) ? `This ship cannot carry ${g.name.toLowerCase()}`
+            : type.capacity - trade.loaded(ship.id) <= 0 ? 'The hold is full' : 'Not enough money';
+      } else if (buying) {
+        note.textContent = `Average ${perTonne(total / n)} per tonne. Buying more raises the price.`;
+      } else {
+        const lot = trade.hold(ship.id).find((l) => l.good === this.good)!;
+        const profit = Math.round(total - (lot.paid * n) / lot.tonnes);
+        note.textContent = `You paid ${perTonne(lot.paid / lot.tonnes)} per tonne. ${profit >= 0 ? 'Profit' : 'Loss'} ${moneyText(Math.abs(profit))}.`;
+      }
+    };
+    const slider = make('input');
+    slider.type = 'range';
+    slider.min = '0';
+    slider.max = String(limit);
+    slider.step = '1';
+    slider.value = String(this.amount);
+    slider.disabled = limit === 0;
+    slider.setAttribute('aria-label', 'Tonnes');
+    slider.addEventListener('input', () => { this.amount = Number(slider.value); describe(); });
+    go.addEventListener('click', () => {
+      const result = buying ? this.world.buyGoods(ship.id, this.good, this.amount)
+        : this.world.sellGoods(ship.id, this.good, this.amount);
+      this.result = result.message;
+      this.onDeal();
+      if (result.ok && !buying) {
+        // Move on to the next lot to sell, or to buying.
+        const next = trade.hold(ship.id)[0];
+        this.choose(next ? next.good : this.good, next ? 'sell' : 'buy');
+      } else { this.amount = result.ok ? 0 : this.amount; this.draw(); }
+    });
+    describe();
+    const sides = make('div', { class: 'tabs' },
+      make('button', { class: buying ? 'on' : '', text: 'Buy', on: () => this.choose(this.good, 'buy') }),
+      make('button', { class: buying ? '' : 'on', text: 'Sell', on: () => this.choose(this.good, 'sell') }));
+    return [list, make('div', { class: 'deal' },
+      make('div', { class: 'line' }, make('strong', { text: g.name }), sides),
+      slider, note,
+      make('div', { class: 'line' }, go, make('button', { text: 'Choose destination', on: () => { this.hide(); this.onLeave(); } })))];
+  }
+
+  private yard(ship: Ship, portId: number): HTMLElement {
+    const trade = this.world.trade!;
+    const list = make('div', { class: 'scroll yard' });
+    for (const o of trade.orders) {
+      const left = Math.max(0, o.readyAt - this.world.time);
+      const name = SHIP_CLASSES.find((c) => c.id === o.classId)!.spec.name;
+      list.append(make('p', { class: 'building', text: `${name} building at ${trade.port(o.portId).name}: ${Math.ceil(left / 60)} min left` }));
+    }
+    for (const c of SHIP_CLASSES) {
+      const short = c.price - trade.money;
+      const facts = [c.capacity ? tonnes(c.capacity) : 'No cargo', `${Math.round(c.spec.maxSpeed / KNOT)} kn`,
+        `${c.spec.length} m`, `fuel ${moneyText(c.fuel)}/km`, `${Math.ceil(c.buildTime / 60)} min to build`].join('  ·  ');
+      list.append(make('div', { class: 'ship' },
+        make('div', {}, make('strong', { text: c.spec.name }), make('p', { text: c.summary }), make('small', { text: facts })),
+        make('button', { class: 'primary', disabled: short > 0 || c.spec.length > trade.port(portId).maxLength,
+          text: short > 0 ? `${moneyText(c.price)}` : `Buy for ${moneyText(c.price)}`,
+          on: () => {
+            this.result = this.world.orderShip(ship.id, c.id).message;
+            this.onDeal();
+            this.draw();
+          } })));
+    }
+    return list;
+  }
+}

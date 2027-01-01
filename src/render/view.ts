@@ -4,13 +4,14 @@ import {
 } from 'three';
 import { clamp, scale, sub, add, vec, wrapAngle, type Vec3 } from '../sim/math';
 import type { Ship } from '../sim/ship';
-import { TICK, type Aim, type World } from '../sim/world';
+import { TICK, type Aim, type SimEvent, type World } from '../sim/world';
 import { Effects } from './effects';
 import { FoamMap } from './foam';
 import { FOG_DENSITY, HAZE, SUN_DIRECTION } from './glsl';
 import { Ocean } from './ocean';
 import { ResolutionGovernor } from './resolution';
-import { buildCargoShip, buildWarship, type ShipModel } from './shipModel';
+import { LandView } from './landView';
+import { buildShip, type ShipModel } from './shipModel';
 import { Sky } from './sky';
 
 interface ShipView { ship: Ship; group: Group; model: ShipModel; smoke: number }
@@ -34,7 +35,8 @@ export class View {
   private readonly foam: FoamMap;
   private readonly effects: Effects;
   private readonly sun = new DirectionalLight(0xffe2bd, 3.1);
-  private readonly ships: ShipView[];
+  private readonly ships: ShipView[] = [];
+  private readonly land: LandView | null;
   private readonly governor: ResolutionGovernor;
   private readonly focus = new Vector3();
   private bearing = 0;
@@ -54,7 +56,7 @@ export class View {
     this.scene.add(new HemisphereLight(0xb9d4ef, 0x2b4452, 2.5), this.sun, this.sun.target);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(1024, 1024);
-    Object.assign(this.sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 10, far: 700 });
+    Object.assign(this.sun.shadow.camera, { left: -140, right: 140, top: 140, bottom: -140, near: 10, far: 800 });
     this.sun.shadow.bias = -0.0008;
     this.sun.shadow.normalBias = 0.4;
 
@@ -64,16 +66,24 @@ export class View {
     this.effects = new Effects(this.scene);
     this.scene.add(this.ocean.mesh, this.sky.mesh);
 
-    this.ships = world.ships.map((ship) => {
-      const model = ship.spec.gun ? buildWarship(ship.spec) : buildCargoShip(ship.spec);
+    this.land = world.land ? new LandView(this.scene, world.land) : null;
+    this.resize();
+  }
+
+  /** Ships can join the fleet at any time. */
+  private viewOf(ship: Ship): ShipView {
+    let view = this.ships.find((v) => v.ship === ship);
+    if (!view) {
+      const model = buildShip(ship.spec);
       const group = new Group();
       const c = ship.centreOfGravity;
       model.root.position.set(-c.x, -c.y, -c.z);
       group.add(model.root);
       this.scene.add(group);
-      return { ship, group, model, smoke: 0 };
-    });
-    this.resize();
+      view = { ship, group, model, smoke: 0 };
+      this.ships.push(view);
+    }
+    return view;
   }
 
   resize(): void {
@@ -86,21 +96,22 @@ export class View {
   }
 
   /** `alpha` is how far we are between the last two simulation ticks. */
-  render(followed: Ship, aim: Aim | null, alpha: number, frameMs: number): void {
+  render(followed: Ship, aim: Aim | null, alpha: number, frameMs: number, events: SimEvent[]): void {
     if (this.governor.frame(frameMs)) this.resize();
     const dt = Math.min(frameMs / 1000, 0.1);
     const time = this.world.time - TICK * (1 - alpha);
 
-    for (const event of this.world.drainEvents()) {
+    for (const event of events) {
       this.effects.handle(event);
       if (event.type === 'splash') this.foam.addSplash(event.position.x, event.position.z, time);
     }
-    for (const view of this.ships) this.poseShip(view, alpha, dt);
+    for (const ship of this.world.ships) this.poseShip(this.viewOf(ship), alpha, dt);
     this.placeCamera(followed, aim, alpha, time, dt);
 
     this.foam.record(time);
     this.foam.render(this.renderer, this.scoped ? this.focus : this.groupOf(followed).position, time);
     this.ocean.update(this.world.waves, time, this.camera.position, this.foam.centre);
+    this.land?.update(this.world.waves, time, this.groupOf(followed).position);
     this.sky.update(time);
     const lit = this.scoped && aim?.kind === 'ship' ? this.world.ship(aim.shipId) : followed;
     this.sun.target.position.copy(this.groupOf(lit).position);
@@ -112,7 +123,7 @@ export class View {
     this.renderer.render(this.scene, this.camera);
   }
 
-  private groupOf(ship: Ship): Group { return this.ships.find((v) => v.ship === ship)!.group; }
+  private groupOf(ship: Ship): Group { return this.viewOf(ship).group; }
 
   private poseShip(view: ShipView, alpha: number, dt: number): void {
     const { ship, group, model } = view;
@@ -128,7 +139,8 @@ export class View {
       const since = gun.spec.reload - gun.cooldown;
       model.barrel.position.x = gun.cooldown > 0 ? -1.3 * Math.exp(-since * 4) : 0;
     }
-    view.smoke += dt * (3 + 9 * Math.abs(ship.throttle));
+    if (group.position.distanceTo(this.camera.position) > 2500) return;
+    view.smoke += dt * (ship.dockedAt === null ? 3 + 9 * Math.abs(ship.throttle) : 1);
     while (view.smoke > 1) {
       view.smoke--;
       const [x, y, z] = model.funnel;
@@ -138,7 +150,11 @@ export class View {
 
   private placeCamera(ship: Ship, aim: Aim | null, alpha: number, time: number, dt: number): void {
     const at = this.groupOf(ship).position;
-    if (this.followed !== ship) { this.followed = ship; this.bearing = ship.heading; }
+    if (this.followed !== ship) {
+      this.followed = ship;
+      this.bearing = ship.heading;
+      this.distance = 1.75 * ship.spec.length;
+    }
     this.bearing += wrapAngle(ship.heading - this.bearing) * (1 - Math.exp(-dt * 1.5));
 
     const target = this.scoped ? this.aimPoint(aim, alpha, time) : null;
@@ -171,7 +187,8 @@ export class View {
     this.camera.position.set(
       at.x - Math.sin(bearing) * flat, 9 + Math.sin(this.pitch) * this.distance, at.z + Math.cos(bearing) * flat);
     const surface = this.world.waves.sample(this.camera.position.x, this.camera.position.z, time).height;
-    this.camera.position.y = Math.max(this.camera.position.y, surface + 4);
+    const ground = this.world.land?.height(this.camera.position.x, this.camera.position.z) ?? -Infinity;
+    this.camera.position.y = Math.max(this.camera.position.y, surface + 4, ground + 12);
     this.camera.lookAt(this.focus);
   }
 

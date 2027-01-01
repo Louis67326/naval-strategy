@@ -39,6 +39,14 @@ export class Ship {
   /** When set, the ship steers itself round these points. */
   waypoints: { x: number; z: number }[] | null = null;
   waypointIndex = 0;
+  /** Port the waypoints lead to. Null means they form an endless loop. */
+  destination: number | null = null;
+  /** Port this ship is tied up at. */
+  dockedAt: number | null = null;
+  /** Turn rate from harbour tugs, rad/s clockwise. */
+  tugTurn = 0;
+  aground = false;
+  name: string;
 
   readonly mass: number;
   /** Centre of gravity in design space. */
@@ -49,6 +57,7 @@ export class Ship {
   private readonly rollDamping: number;
 
   constructor(readonly id: number, readonly spec: ShipSpec, x: number, z: number, heading: number) {
+    this.name = spec.name;
     const dx = spec.length / STATIONS;
     let area = 0;
     let moment = 0;
@@ -115,7 +124,11 @@ export class Ship {
     return add(this.velocity, cross(this.angularVelocity, sub(worldPoint, this.position)));
   }
 
-  step(dt: number, waves: WaveField, time: number): void {
+  /**
+   * Advance one tick. Without `waves` the ship glides level, skipping the costly buoyancy
+   * sums; used for ships too far away to be seen. Course and speed are worked out the same way.
+   */
+  step(dt: number, waves: WaveField | null, time: number): void {
     this.prevPosition = this.position;
     this.prevOrientation = this.orientation;
     const { spec, mass } = this;
@@ -127,9 +140,9 @@ export class Ship {
     let lift = 0;
     let torque = vec();
     const depth = spec.draft + spec.freeboard;
-    for (const c of this.columns) {
+    for (const c of waves ? this.columns : []) {
       const bottom = rotate(this.orientation, vec(c.x, -spec.kg, c.z));
-      const water = waves.sample(this.position.x + bottom.x, this.position.z + bottom.z, time);
+      const water = waves!.sample(this.position.x + bottom.x, this.position.z + bottom.z, time);
       const wet = clamp(water.height - (this.position.y + bottom.y), 0, depth);
       if (wet === 0) continue;
       const buoyancy = SEA_DENSITY * GRAVITY * c.area * wet;
@@ -151,9 +164,10 @@ export class Ship {
     const abeam = vec(-ahead.z, 0, ahead.x);
     const u = dot(this.velocity, ahead);
     const v = dot(this.velocity, abeam);
-    const surge = spec.acceleration
+    const mooring = this.dockedAt === null ? 0 : 0.5; // lines hold the ship still
+    const surge = -mooring * u + spec.acceleration
       * (this.throttle * Math.abs(this.throttle) - (u * Math.abs(u)) / spec.maxSpeed ** 2);
-    const sway = (-v * SIDE_GRIP * (Math.abs(u) + 2 * Math.abs(v) + 0.5)) / spec.length;
+    const sway = -mooring * v + (-v * SIDE_GRIP * (Math.abs(u) + 2 * Math.abs(v) + 0.5)) / spec.length;
     // Side force acts on the underwater hull, below the centre of gravity: heels the ship.
     const sideArm = vec(0, spec.draft / 2 - spec.kg, 0);
     torque = add(torque, cross(sideArm, vec(abeam.x * sway * mass, 0, abeam.z * sway * mass)));
@@ -161,8 +175,20 @@ export class Ship {
     // Steering (first-order Nomoto). Propeller wash gives a little control at low speed.
     const flow = u + 1.5 * Math.max(0, this.throttle);
     const turnRate = -this.angularVelocity.y; // clockwise positive
-    const wanted = (spec.turnGain * this.rudder * flow) / spec.length;
+    const wanted = (spec.turnGain * this.rudder * flow) / spec.length + this.tugTurn;
     const lag = (spec.turnLag * spec.length) / (Math.abs(flow) + 1.5);
+
+    if (!waves) {
+      this.velocity = vec(
+        this.velocity.x + (ahead.x * surge + abeam.x * sway) * dt, 0,
+        this.velocity.z + (ahead.z * surge + abeam.z * sway) * dt);
+      const rate = turnRate + ((wanted - turnRate) / lag) * dt;
+      this.angularVelocity = vec(0, -rate, 0);
+      this.position = vec(
+        this.position.x + this.velocity.x * dt, this.centreOfGravity.y, this.position.z + this.velocity.z * dt);
+      this.orientation = quatFromHeading(this.heading + rate * dt);
+      return;
+    }
 
     const local = unrotate(this.orientation, torque);
     const spin = unrotate(this.orientation, this.angularVelocity);

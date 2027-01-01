@@ -1,0 +1,102 @@
+import { clamp } from './math';
+
+export type GoodId = 'grain' | 'coal' | 'oil' | 'steel' | 'vehicles' | 'machinery' | 'electronics';
+
+export interface Good {
+  id: GoodId;
+  name: string;
+  /** Price per tonne when stock is normal. */
+  base: number;
+  /** Tonnes a port normally holds. */
+  normalStock: number;
+}
+
+/** Order matters: markets are stored as lists in this order. */
+export const GOODS: readonly Good[] = [
+  { id: 'grain', name: 'Grain', base: 40, normalStock: 16000 },
+  { id: 'coal', name: 'Coal', base: 55, normalStock: 16000 },
+  { id: 'oil', name: 'Crude oil', base: 90, normalStock: 30000 },
+  { id: 'steel', name: 'Steel', base: 140, normalStock: 7000 },
+  { id: 'vehicles', name: 'Vehicles', base: 420, normalStock: 2600 },
+  { id: 'machinery', name: 'Machinery', base: 600, normalStock: 1500 },
+  { id: 'electronics', name: 'Electronics', base: 1500, normalStock: 600 },
+];
+export const goodIndex = (id: GoodId): number => GOODS.findIndex((g) => g.id === id);
+
+/** What each port makes and needs, in the order of PORT_DEFINITIONS. */
+export const PORT_TRADE: readonly { makes: GoodId[]; needs: GoodId[] }[] = [
+  { makes: ['machinery', 'vehicles'], needs: ['grain', 'steel', 'oil'] },
+  { makes: ['coal', 'steel'], needs: ['grain', 'electronics'] },
+  { makes: ['grain'], needs: ['coal', 'machinery'] },
+  { makes: ['oil'], needs: ['vehicles', 'grain', 'machinery'] },
+  { makes: ['electronics'], needs: ['grain', 'coal'] },
+  { makes: ['electronics', 'machinery'], needs: ['coal', 'steel', 'oil'] },
+  { makes: ['grain'], needs: ['electronics', 'vehicles'] },
+  { makes: ['grain', 'coal'], needs: ['steel', 'oil', 'machinery'] },
+];
+
+const SURPLUS = 1.6;
+const SHORTAGE = 0.6;
+/** Price follows (normal / stock) ^ 0.5, held between these multiples of the base price. */
+const LOWEST = 0.4;
+const HIGHEST = 2.5;
+/** Half the gap between buying and selling price. */
+const HALF_SPREAD = 0.02;
+/** Seconds for a disturbed stock to recover most of the way. */
+const RECOVERY = 900;
+
+export interface Quote { buy: number; sell: number }
+
+/** One port's stocks. Prices come only from stock, so buying and selling move them. */
+export class Market {
+  readonly stock: number[];
+  private readonly settled: number[];
+
+  constructor(portId: number, stock?: number[]) {
+    const trade = PORT_TRADE[portId]!;
+    this.settled = GOODS.map((g, i) => {
+      const role = trade.makes.includes(g.id) ? SURPLUS : trade.needs.includes(g.id) ? SHORTAGE : 1;
+      const local = 1 + 0.08 * Math.sin(portId * 2.4 + i * 1.7); // small fixed differences between ports
+      return g.normalStock * role * local;
+    });
+    this.stock = stock ? [...stock] : [...this.settled];
+  }
+
+  /** Price per tonne before the buy/sell gap. */
+  private level(good: number, stock: number): number {
+    const g = GOODS[good]!;
+    return g.base * (stock <= 0 ? HIGHEST : clamp(Math.sqrt(g.normalStock / stock), LOWEST, HIGHEST));
+  }
+
+  quote(good: number): Quote {
+    const p = this.level(good, this.stock[good]!);
+    return { buy: p * (1 + HALF_SPREAD), sell: p * (1 - HALF_SPREAD) };
+  }
+
+  /** Value of moving stock between two levels, charging each tonne its own price. */
+  private area(good: number, from: number, to: number): number {
+    const { base, normalStock: n } = GOODS[good]!;
+    const scarce = n / HIGHEST ** 2; // below this the price is at its ceiling
+    const plenty = n / LOWEST ** 2; // above this it is at its floor
+    const total = (s: number): number => base * (
+      HIGHEST * Math.min(s, scarce)
+      + 2 * Math.sqrt(n) * (Math.sqrt(clamp(s, scarce, plenty)) - Math.sqrt(scarce))
+      + LOWEST * Math.max(0, s - plenty));
+    return total(to) - total(from);
+  }
+
+  costOf(good: number, tonnes: number): number {
+    const s = this.stock[good]!;
+    return Math.ceil(this.area(good, s - tonnes, s) * (1 + HALF_SPREAD));
+  }
+  valueOf(good: number, tonnes: number): number {
+    const s = this.stock[good]!;
+    return Math.floor(this.area(good, s, s + tonnes) * (1 - HALF_SPREAD));
+  }
+
+  /** Local production and consumption pull stock back to its usual level. */
+  recover(seconds: number): void {
+    const f = 1 - Math.exp(-seconds / RECOVERY);
+    for (let i = 0; i < this.stock.length; i++) this.stock[i]! += (this.settled[i]! - this.stock[i]!) * f;
+  }
+}

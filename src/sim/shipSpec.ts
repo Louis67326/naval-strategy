@@ -85,6 +85,43 @@ export const CARGO_SHIP: ShipSpec = {
   ],
 };
 
+export const COASTER: ShipSpec = {
+  name: 'Coaster',
+  length: 90, beam: 15, draft: 5.5, freeboard: 3.5, kg: 4.6,
+  bowStart: 0.5, sternBreadth: 0.85,
+  maxSpeed: 13 * KNOT, acceleration: 0.14, engineLag: 6,
+  maxRudder: 35 * DEG, rudderRate: 7 * DEG,
+  turnGain: 0.7, turnLag: 1.1,
+  superstructure: [
+    { min: vec(-41, 3.5, -6), max: vec(-28, 16, 6) },
+    { min: vec(-25, 3.5, -5), max: vec(30, 6, 5) },
+  ],
+};
+
+export const TANKER: ShipSpec = {
+  name: 'Tanker',
+  length: 210, beam: 34, draft: 11, freeboard: 5, kg: 11,
+  bowStart: 0.68, sternBreadth: 0.85,
+  maxSpeed: 15 * KNOT, acceleration: 0.09, engineLag: 12,
+  maxRudder: 35 * DEG, rudderRate: 4 * DEG,
+  turnGain: 0.65, turnLag: 1.5,
+  superstructure: [{ min: vec(-97, 5, -14), max: vec(-76, 27, 14) }],
+};
+
+export const CONTAINER_SHIP: ShipSpec = {
+  name: 'Container ship',
+  length: 260, beam: 36, draft: 12, freeboard: 8, kg: 11.4,
+  bowStart: 0.5, sternBreadth: 0.9,
+  maxSpeed: 22 * KNOT, acceleration: 0.13, engineLag: 12,
+  maxRudder: 35 * DEG, rudderRate: 4 * DEG,
+  turnGain: 0.65, turnLag: 1.3,
+  superstructure: [
+    { min: vec(-86, 8, -16), max: vec(-70, 42, 16) },
+    { min: vec(-118, 8, -16), max: vec(-88, 25, 16) },
+    { min: vec(-66, 8, -16), max: vec(92, 25, 16) },
+  ],
+};
+
 /** Half-breadth of the hull at the waterline, at x metres from amidships. */
 export function halfBreadth(spec: ShipSpec, x: number): number {
   const s = clamp(x / (spec.length / 2), -1, 1);

@@ -3,10 +3,12 @@ import {
 } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../sim/math';
-import { halfBreadth, type ShipSpec } from '../sim/shipSpec';
+import {
+  CARGO_SHIP, COASTER, CONTAINER_SHIP, TANKER, WARSHIP, halfBreadth, type ShipSpec,
+} from '../sim/shipSpec';
 
 /** Collects coloured shapes and merges them so that a whole ship costs one draw call. */
-class Builder {
+export class Builder {
   private readonly parts: BufferGeometry[] = [];
 
   add(geometry: BufferGeometry, color: number, matrix?: Matrix4): this {
@@ -126,8 +128,10 @@ const GREY = 0x7d8890;
 const LIGHT = 0x97a1a8;
 const DARK = 0x3a4147;
 const GLASS = 0x10202c;
+const WHITE = 0xd9dcd8;
+const CONTAINERS = [0xa63d2f, 0x2f6f9f, 0xc98a2b, 0x3f7d57, 0xb9bdbb, 0x7b4a8c, 0x2c4a63];
 
-export function buildWarship(spec: ShipSpec): ShipModel {
+function buildWarship(spec: ShipSpec): ShipModel {
   const gun = spec.gun!;
   const d = spec.freeboard;
   const b = new Builder();
@@ -168,20 +172,18 @@ export function buildWarship(spec: ShipSpec): ShipModel {
   return { root, turret, barrel, funnel: [-4, d + 11, 0] };
 }
 
-export function buildCargoShip(spec: ShipSpec): ShipModel {
+function buildFreighter(spec: ShipSpec): ShipModel {
   const d = spec.freeboard;
   const b = new Builder();
   const rng = new Rng(4);
-  const white = 0xd9dcd8;
   b.add(hull(spec, 0x1f4e6b, 0x7a3b2e, 0.12, 2), 0);
   // Accommodation block aft
-  b.box(-71, d, 0, 18, 15, 24, white, 0.97).box(-69, d + 15, 0, 12, 3.5, 27, white).box(-68.8, d + 16, 0, 12, 1.5, 27.3, GLASS);
+  b.box(-71, d, 0, 18, 15, 24, WHITE, 0.97).box(-69, d + 15, 0, 12, 3.5, 27, WHITE).box(-68.8, d + 16, 0, 12, 1.5, 27.3, GLASS);
   for (let i = 0; i < 4; i++) b.box(-62.1, d + 2 + i * 3.2, 0, 0.3, 1, 20, GLASS);
   b.box(-80, d, 0, 8, 17, 8, 0x1f4e6b, 0.85).box(-80, d + 14, 0, 7.6, 1.6, 7.6, 0xe0a030, 0.95)
-    .post(-68, d + 18.5, 0, 8, 0.5, 0.2, white).box(-68, d + 24, 0, 0.5, 0.5, 6, DARK);
+    .post(-68, d + 18.5, 0, 8, 0.5, 0.2, WHITE).box(-68, d + 24, 0, 0.5, 0.5, 6, DARK);
   for (const z of [-13, 13]) b.box(-71, d + 7, z, 8, 2, 2, 0xe06a1f, 0.8);
   // Containers
-  const palette = [0xa63d2f, 0x2f6f9f, 0xc98a2b, 0x3f7d57, 0xb9bdbb, 0x7b4a8c, 0x2c4a63];
   for (let bay = 0; bay < 9; bay++) {
     const x = -49.5 + bay * 13.3;
     const across = halfBreadth(spec, x + 6) > 13 ? 9 : 7;
@@ -189,13 +191,97 @@ export function buildCargoShip(spec: ShipSpec): ShipModel {
       const tiers = 2 + Math.floor(rng.next() * 2.4);
       for (let t = 0; t < tiers; t++) {
         b.box(x, d + 0.9 + t * 2.65, (row - (across - 1) / 2) * 2.62, 12.2, 2.55, 2.45,
-          palette[Math.floor(rng.next() * palette.length)]!);
+          CONTAINERS[Math.floor(rng.next() * CONTAINERS.length)]!);
       }
     }
   }
   for (const x of [-42.8, -2.9, 37]) for (const z of [-12.4, 12.4]) b.post(x, d, z, 9, 0.4, 0.4, 0xe0a030);
-  b.box(74, d + 1, 0, 6, 2, 8, white, 0.9).post(78, d + 1, 0, 10, 0.4, 0.2, white);
+  b.box(74, d + 1, 0, 6, 2, 8, WHITE, 0.9).post(78, d + 1, 0, 10, 0.4, 0.2, WHITE);
   const root = new Group();
   root.add(b.build());
   return { root, turret: null, barrel: null, funnel: [-80, d + 17.5, 0] };
+}
+
+/** Crew block with a glazed bridge, funnel behind it. Returns the funnel top. */
+function bridge(
+  b: Builder, d: number, x: number, length: number, height: number, width: number, hullColor: number,
+): [number, number, number] {
+  b.box(x, d, 0, length, height, width, WHITE, 0.97)
+    .box(x + 1, d + height, 0, length * 0.7, 3.4, width * 1.12, WHITE)
+    .box(x + 1.2, d + height + 1, 0, length * 0.7, 1.4, width * 1.13, GLASS);
+  for (let y = 2; y < height - 1.5; y += 3.2) b.box(x + length / 2, d + y, 0, 0.3, 1, width * 0.82, GLASS);
+  b.post(x + 1, d + height + 3.4, 0, 7, 0.4, 0.15, WHITE).box(x + 1, d + height + 8, 0, 0.4, 0.4, width * 0.25, DARK);
+  const fx = x - length / 2 - 2.5;
+  const fh = height * 1.1;
+  b.box(fx, d, 0, 5, fh, width * 0.3, hullColor, 0.85).box(fx, d + fh - 2.5, 0, 4.7, 1.4, width * 0.28, 0xe0a030, 0.95);
+  return [fx, d + fh + 1, 0];
+}
+
+const plain = (b: Builder, funnel: [number, number, number]): ShipModel => {
+  const root = new Group();
+  root.add(b.build());
+  return { root, turret: null, barrel: null, funnel };
+};
+
+function buildCoaster(spec: ShipSpec): ShipModel {
+  const d = spec.freeboard;
+  const b = new Builder();
+  const green = 0x2f5d46;
+  b.add(hull(spec, green, 0x6e4a35, 0.15, 1.6), 0);
+  const funnel = bridge(b, d, -33, 8, 8.5, 11.5, green);
+  for (let i = 0; i < 3; i++) b.box(-14 + i * 18, d, 0, 15.5, 1.8, 10, 0x8a8f86, 0.96).box(-14 + i * 18, d + 1.8, 0, 15, 0.5, 9.4, 0x5f665e);
+  for (const x of [-4.8, 13.2]) b.post(x, d, 4, 9, 0.5, 0.35, 0xe0a030).barrel(x, d + 9, 4, 11, 0.3, 0xe0a030);
+  b.post(39, d + 1, 0, 6, 0.25, 0.12, WHITE).box(36, d + 0.8, 0, 3, 1.4, 4, WHITE, 0.9);
+  return plain(b, funnel);
+}
+
+function buildTanker(spec: ShipSpec): ShipModel {
+  const d = spec.freeboard;
+  const b = new Builder();
+  const side = 0x3b2f38;
+  b.add(hull(spec, side, 0x7d3d31, 0.08, 2), 0);
+  const funnel = bridge(b, d, -87, 15, 17, 27, side);
+  // Pipes along the deck, manifolds amidships, tank hatches
+  for (const z of [-2.4, -0.8, 0.8, 2.4]) b.barrel(-74, d + 1.6, z, 150, 0.45, 0xa9b0ae);
+  for (let x = -70; x < 76; x += 14) b.box(x, d, 0, 1, 1.5, 7, 0x6a7270);
+  for (const x of [-4, 0, 4]) b.box(x, d + 1.3, 0, 0.9, 0.9, 30, 0xa9b0ae);
+  for (let x = -62; x < 70; x += 18) for (const z of [-9, 9]) b.post(x, d, z, 1.3, 1.5, 1.5, 0xb9683f);
+  for (const z of [-8, 8]) b.post(0, d, z, 11, 0.6, 0.4, 0xe0a030).barrel(0, d + 11, z, 9, 0.35, 0xe0a030);
+  b.post(92, d + 1.5, 0, 9, 0.4, 0.2, WHITE);
+  return plain(b, funnel);
+}
+
+function buildContainerShip(spec: ShipSpec): ShipModel {
+  const d = spec.freeboard;
+  const b = new Builder();
+  const rng = new Rng(9);
+  const side = 0x27333b;
+  b.add(hull(spec, side, 0x69402f, 0.25, 3), 0);
+  const funnel = bridge(b, d, -78, 12, 29, 30, side);
+  const stack = (x: number, highest: number): void => {
+    const across = Math.min(13, 2 * Math.floor((halfBreadth(spec, x + 6) - 1.3) / 2.62) + 1);
+    // Whole tiers as one block each row keep the triangle count down.
+    for (let row = 0; row < across; row++) {
+      const tiers = highest - Math.floor(rng.next() * 2);
+      for (let t = 0; t < tiers; t++) {
+        b.box(x, d + 0.9 + t * 2.65, (row - (across - 1) / 2) * 2.62, 12.2, 2.55, 2.45,
+          CONTAINERS[Math.floor(rng.next() * CONTAINERS.length)]!);
+      }
+    }
+  };
+  for (let i = 0; i < 2; i++) stack(-112 + i * 13.4, 5);
+  for (let i = 0; i < 12; i++) stack(-60 + i * 13.4, i > 9 ? 4 : 6);
+  b.post(118, d + 2.5, 0, 12, 0.5, 0.2, WHITE);
+  return plain(b, funnel);
+}
+
+const BUILDERS = new Map<ShipSpec, (spec: ShipSpec) => ShipModel>([
+  [WARSHIP, buildWarship], [CARGO_SHIP, buildFreighter], [COASTER, buildCoaster],
+  [TANKER, buildTanker], [CONTAINER_SHIP, buildContainerShip],
+]);
+
+export function buildShip(spec: ShipSpec): ShipModel {
+  const build = BUILDERS.get(spec);
+  if (!build) throw new Error(`No model for ${spec.name}`);
+  return build(spec);
 }

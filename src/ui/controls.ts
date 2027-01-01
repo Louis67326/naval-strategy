@@ -1,10 +1,5 @@
 import { clamp } from '../sim/math';
-
-const element = <T extends HTMLElement>(id: string): T => {
-  const found = document.getElementById(id);
-  if (!found) throw new Error(`Missing #${id}`);
-  return found as T;
-};
+import { byId } from './dom';
 
 /** Slider that follows one finger. Value runs 0..1 along its long axis. */
 class Slider {
@@ -60,30 +55,32 @@ export class Controls {
   private readonly keys = new Set<string>();
 
   constructor(canvas: HTMLCanvasElement, private readonly on: ControlHandlers) {
-    this.throttleSlider = new Slider(element('throttle'), true, (v) => {
+    this.throttleSlider = new Slider(byId('throttle'), true, (v) => {
       let t = v * (1 + ASTERN) - ASTERN;
       if (Math.abs(t) < 0.06) t = 0;
       this.setHelm(t, this.rudder);
     });
-    this.rudderSlider = new Slider(element('rudder'), false,
+    this.rudderSlider = new Slider(byId('rudder'), false,
       (v) => this.setHelm(this.throttle, v * 2 - 1), () => this.setHelm(this.throttle, 0));
 
     this.bindView(canvas);
-    const fire = element('fire');
+    const fire = byId('fire');
     fire.addEventListener('pointerdown', (e) => { fire.setPointerCapture(e.pointerId); on.trigger(true); });
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
       fire.addEventListener(type, () => on.trigger(false));
     }
-    element('scope').addEventListener('click', () => on.scope());
-    element('switch').addEventListener('click', () => on.switchShip());
-    element('sea').addEventListener('click', () => on.nextSea());
+    byId('scope').addEventListener('click', () => on.scope());
+    byId('switch').addEventListener('click', () => on.switchShip());
+    byId('sea').addEventListener('click', () => on.nextSea());
     this.bindKeys();
 
     // Safari: no page zoom, text selection or long-press menu during play.
     for (const type of ['gesturestart', 'gesturechange', 'contextmenu', 'dblclick', 'selectstart']) {
       document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
     }
-    document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+    document.addEventListener('touchmove', (e) => {
+      if (!(e.target as Element).closest?.('.panel')) e.preventDefault(); // panels scroll
+    }, { passive: false });
     window.addEventListener('blur', () => { this.keys.clear(); on.trigger(false); });
   }
 
