@@ -95,7 +95,7 @@ export class Support {
 
   /** Everything a support ship could do now, the most useful first. */
   options(ship: Ship): { targetId: number; text: string }[] {
-    const km = (p: Point): string => `${(gap(p, ship.position) / 1000).toFixed(1)} km`;
+    const km = (p: Point): string => { const d = Math.round(gap(p, ship.position) / 1000); return d ? `${d} km away` : 'close by'; };
     if (ship.spec.work === 'salvage') {
       return [...this.wrecks].sort((a, b) => gap(a, ship.position) - gap(b, ship.position))
         .map((w) => ({ targetId: w.id, text: `${w.name}: ${w.cargo.map((l) => `${l.tonnes.toLocaleString('en-US')} t ${GOODS[l.good]!.name.toLowerCase()}`).join(', ')}, ${km(w)}` }));

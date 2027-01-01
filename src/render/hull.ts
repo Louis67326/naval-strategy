@@ -1,7 +1,7 @@
 import { Color, Vector3 } from 'three';
 import { halfBreadth, type ShipSpec } from '../sim/shipSpec';
 import type { Builder, Point } from './builder';
-import { DECK, HULL } from './material';
+import { DECK, HULL, SIDE } from './material';
 
 export interface HullStyle {
   side: number;
@@ -72,11 +72,11 @@ export class Hull {
       const e = 0.004;
       const along = this.skin(Math.min(1, s + e), y, sign).sub(this.skin(Math.max(-1, s - e), y, sign));
       const up = this.skin(s, Math.min(spec.freeboard, y + 0.05), sign).sub(this.skin(s, Math.max(-spec.draft, y - 0.05), sign));
-      const n = along.cross(up).multiplyScalar(-sign);
+      const n = along.cross(up).multiplyScalar(sign);
       return (n.lengthSq() > 1e-12 ? n : new Vector3(1, 0, 0)).normalize();
     };
-    b.of(HULL, () => {
-      for (const [low, high, rows, paint] of bands) {
+    for (const [low, high, rows, paint] of bands) {
+      b.of(paint === style.side ? SIDE : HULL, () => {
         const c = new Color(paint);
         for (const sign of [1, -1]) {
           const grid = Array.from({ length: rows + 1 }, (_, r) => Array.from({ length: stations + 1 }, (_, i) => {
@@ -94,8 +94,8 @@ export class Hull {
           const [y0, y1] = [low + ((high - low) * r) / rows, low + ((high - low) * (r + 1)) / rows];
           b.face([this.skin(-1, y0, -1), this.skin(-1, y0, 1), this.skin(-1, y1, 1), this.skin(-1, y1, -1)], inside, paint);
         }
-      }
-    });
+      });
+    }
     const flat = (y: number, color: number, up: number): void => {
       const c = new Color(color);
       const n = new Vector3(0, up, 0);
@@ -114,7 +114,7 @@ export class Hull {
     const n = b.fine ? 28 : 8;
     const c = new Color(this.style.side);
     const high = 1.25;
-    b.of(HULL, () => {
+    b.of(SIDE, () => {
       for (const sign of [1, -1]) for (let i = 0; i < n; i++) {
         const [s, t] = [from + ((1 - from) * i) / n, from + ((1 - from) * (i + 1)) / n];
         const [p, q] = [this.edge(s), this.edge(t)];

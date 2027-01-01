@@ -50,8 +50,8 @@ export const SEA_STATES = [
 export type Aim = { kind: 'ship'; shipId: number } | { kind: 'point'; x: number; z: number };
 
 export type SimEvent =
-  | { type: 'fired'; shipId: number; position: Vec3; direction: Vec3 }
-  | { type: 'splash'; position: Vec3 }
+  | { type: 'fired'; shipId: number; position: Vec3; direction: Vec3; calibre: number }
+  | { type: 'splash'; position: Vec3; calibre?: number }
   | { type: 'hit'; shipId: number; position: Vec3 }
   | { type: 'landfall'; position: Vec3 }
   | { type: 'launched'; kind: MunitionKind; position: Vec3 }
@@ -924,7 +924,7 @@ export class World {
       if (!ship.foreign && !this.estate?.freeMunitions) this.trade?.payRunning(gun.spec.shellCost * shells.length);
       const v = shell.velocity;
       this.events.push({
-        type: 'fired', shipId: ship.id, position: shell.position,
+        type: 'fired', shipId: ship.id, position: shell.position, calibre: shell.calibre,
         direction: scale(v, 1 / Math.hypot(v.x, v.y, v.z)),
       });
     }
@@ -995,7 +995,7 @@ export class World {
               if (ship) { this.strike(shell, ship, q); return false; }
             }
           }
-          this.events.push({ type: 'splash', position: vec(p.x, water, p.z) });
+          this.events.push({ type: 'splash', position: vec(p.x, water, p.z), calibre: shell.calibre });
           const shooter = this.ships.find((s) => s.id === shell.ownerId);
           if (shooter && !shooter.foreign) this.piracy?.onSplash(shooter, p.x, p.z);
           return false;

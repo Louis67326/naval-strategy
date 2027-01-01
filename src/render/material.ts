@@ -1,4 +1,4 @@
-import { DoubleSide, MeshStandardMaterial, ShaderChunk, Vector2, Vector4, type Material } from 'three';
+import { Color, DoubleSide, MeshStandardMaterial, ShaderChunk, Vector2, Vector4, type Material } from 'three';
 import { AIR, COMMON_GLSL } from './glsl';
 import { groundTexture } from './noise';
 
@@ -65,6 +65,9 @@ export const METAL = 6;
 export const CONTAINER = 7;
 /** Rubber, rope and plastic. */
 export const SOFT = 8;
+/** Plates and paint in the colour the owner has chosen. */
+export const SIDE = 9;
+export const LIVERY = 10;
 
 /** Marks that one ship can show. */
 export const MAX_SCARS = 14;
@@ -78,10 +81,12 @@ export interface Wear {
   uSections: { value: Vector2 };
   /** 0 is fresh from the yard, 1 is years at sea. */
   uAge: { value: number };
+  /** The owner's colour, in the parts made of SIDE and LIVERY. */
+  uPaint: { value: Color };
 }
 export const newWear = (age = 0.35): Wear => ({
   uScars: { value: Array.from({ length: MAX_SCARS }, () => new Vector4()) }, uScarCount: { value: 0 },
-  uSoot: { value: new Float32Array(MAX_SECTIONS) }, uSections: { value: new Vector2(0, 1) }, uAge: { value: age },
+  uSoot: { value: new Float32Array(MAX_SECTIONS) }, uSections: { value: new Vector2(0, 1) }, uAge: { value: age }, uPaint: { value: new Color(0x7d8890) },
 });
 
 /** Ships and buildings. Each part reflects sun and sky according to what it is made of. */
@@ -101,6 +106,7 @@ export const modelMaterial = (wear: Wear = newWear()): MeshStandardMaterial => o
       uniform float uSoot[${MAX_SECTIONS}];
       uniform vec2 uSections;
       uniform float uAge;
+      uniform vec3 uPaint;
       float litPane = 0.0, partRough = 0.55, partMetal = 0.0;
       vec2 partSlope = vec2(0.0);
       bool isKind(float k) { return abs(vKind - k) < 0.5; }
@@ -118,6 +124,7 @@ export const modelMaterial = (wear: Wear = newWear()): MeshStandardMaterial => o
       vec4 fine = texture2D(uGround, flatAt / 3.1);
       vec4 broad = texture2D(uGround, flatAt / 19.0 + 0.37);
       float rust = 0.0;
+      if (vKind > 8.5) diffuseColor.rgb = uPaint;
       if (isKind(1.0)) {
         if (!lying) {
           vec2 wall = flatAt / vec2(3.4, 3.1);
@@ -135,7 +142,7 @@ export const modelMaterial = (wear: Wear = newWear()): MeshStandardMaterial => o
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.35), bar);
         partRough = mix(0.08, 0.5, bar);
         litPane = (0.25 + 0.75 * step(0.5, hash12(floor(vSpot.xz / 3.0) + 7.0))) * (1.0 - bar);
-      } else if (isKind(4.0)) {
+      } else if (isKind(4.0) || isKind(9.0)) {
         float lines = max(seam(flatAt.x / 9.0, 0.0035), seam((flatAt.y + 0.15) / 2.4, 0.012));
         diffuseColor.rgb *= 1.0 - 0.22 * lines;
         partSlope = (broad.rg - 0.5) * 0.05 * close;
@@ -164,7 +171,7 @@ export const modelMaterial = (wear: Wear = newWear()): MeshStandardMaterial => o
         partRough = 0.5;
       } else if (isKind(8.0)) {
         partRough = 0.7;
-      } else if (vKind < 0.5) {
+      } else if (vKind < 0.5 || isKind(10.0)) {
         partSlope = (broad.rg - 0.5) * 0.03 * close;
         rust = uAge * 0.6 * smoothstep(0.68, 0.84, fine.b * 0.45 + broad.b * 0.65);
         diffuseColor.rgb *= 0.95 + 0.1 * broad.b;

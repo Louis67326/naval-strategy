@@ -177,6 +177,22 @@ export class LandView {
       block(-5, 0, 82, 4, 48, 0x3f6f9a);
       for (const dx of [-30, 40]) for (const dz of [-48, 48]) block(dx, dz, 3, 52, 3, 0x2f6fb0);
       for (const dx of [-30, 40]) b.box(x + dx, y + 48, z, 4, 5, 104, 0x2f6fb0);
+    } else if (kind === 'fishery') {
+      // Cold stores, a smokehouse and nets hung out to dry
+      for (let i = 0; i < 3; i++) { block(-22 + i * 22, -20, 20, 12, 44, 0xdfe7e8); block(-22 + i * 22, -20, 21, 2.5, 45, 0x3f7f96, 0.85); }
+      block(-10, 28, 46, 9, 20, 0xb5533c, 0.85);
+      stack(20, 28, 24, 0x8a5a48);
+      for (let i = 0; i < 4; i++) { block(34, 8 + i * 12, 1, 9, 1, 0x6a5040); block(44, 8 + i * 12, 1, 9, 1, 0x6a5040); block(39, 8 + i * 12, 10, 5, 0.6, 0x4f7a66); }
+    } else if (kind === 'gasterminal') {
+      // Three round tanks, one tall one, and a flame that burns off what is left over
+      for (const [dx, dz] of [[-22, -32], [14, -32], [-22, 6]] as const) {
+        b.ball(x + dx, y + 15, z + dz, 14, 14, 14, 0xe6e3d6);
+        for (let k = 0; k < 6; k++) { const a = (k / 6) * 2 * Math.PI; b.post(x + dx + 11 * Math.cos(a), y - 2, z + dz + 11 * Math.sin(a), 17, 0.9, 0.9, 0x9aa19e); }
+      }
+      b.post(x + 20, y - 2, z + 14, 24, 15, 15, 0xd9d5c8);
+      b.post(x + 20, y + 22, z + 14, 4, 15, 4, 0xc9c5b8);
+      block(-18, 42, 34, 9, 14, 0x8fa0a8);
+      b.post(x + 42, y - 2, z + 44, 58, 1.6, 0.9, 0xb3361f).lamp(x + 42, y + 58, z + 44, 2.4, 0xff9a3c);
     } else {
       const wall = { steelworks: 0x6d5a50, carworks: 0xa9b2b5, machineworks: 0x8b7a5c, electronics: 0xdfe5e6 }[kind];
       block(0, 0, 54, kind === 'electronics' ? 20 : 15, 88, wall);

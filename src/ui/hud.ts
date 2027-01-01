@@ -5,7 +5,7 @@ import type { Ship } from '../sim/ship';
 import { moneyText } from '../sim/trade';
 import { SEA_STATES, type World } from '../sim/world';
 import { WEATHER } from '../sim/weather';
-import { activity } from './activity';
+import { DUTY, activity } from './activity';
 import { threatText } from './armsPanel';
 import { byId } from './dom';
 
@@ -88,7 +88,7 @@ export class Hud {
     byId('pause').classList.toggle('on', state.paused);
     const handed = ship.duty?.paused === true && !ship.lost;
     byId('resume').hidden = !handed;
-    if (handed) this.text('resume', { route: 'Back to its route', escort: 'Back to escort', raid: 'Back to the chase' }[ship.duty!.kind]);
+    if (handed) this.text('resume', DUTY[ship.duty!.kind].back);
 
     const gun = world.weapons(ship.id);
     document.body.classList.toggle('unarmed', !gun);
@@ -108,9 +108,10 @@ export class Hud {
     if (!trade) this.text('cargo', dive);
     if (trade) {
       this.text('money', moneyText(trade.money));
-      const capacity = world.classOf(ship).capacity;
+      const type = world.classOf(ship);
+      const { capacity } = type;
       this.text('cargo', capacity
-        ? `Hold ${Math.min(100, Math.round((100 * trade.filled(ship.id)) / capacity))}% full, ${trade.loaded(ship.id).toLocaleString('en-US')} t` : dive || 'No cargo space');
+        ? `Hold ${Math.min(100, Math.round((100 * trade.filled(ship.id, type)) / capacity))}% full, ${trade.loaded(ship.id).toLocaleString('en-US')} t` : dive || 'No cargo space');
       status = activity(world, ship);
     } else if (!gun) status = ship.waypoints ? 'On its own route. Move a slider to take over.' : 'You have the helm';
     this.portButton(world, ship);

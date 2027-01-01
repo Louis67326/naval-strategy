@@ -3,11 +3,12 @@ import { newStop, MAX_STOPS, type Load, type Protected, type Route, type Stop } 
 import type { Port } from '../sim/land';
 import { GOODS } from '../sim/market';
 import type { Point } from '../sim/navigation';
+import { trades } from '../sim/catalog';
 import { armed } from '../sim/shipSpec';
 import type { Ship } from '../sim/ship';
 import { moneyText, type Result } from '../sim/trade';
 import type { World } from '../sim/world';
-import { activity } from './activity';
+import { DUTY, activity } from './activity';
 import { describeShip } from './raidPanel';
 import { byId, make } from './dom';
 
@@ -277,6 +278,29 @@ export class Chart {
       g.fillText(label, x + (left ? -13 : 13), y + 5);
     }
     if (this.tab === 'property') this.drawProperty(g, at, size);
+    for (const w of this.world.support!.wrecks) {
+      const [x, y] = at(w);
+      g.beginPath();
+      g.moveTo(x - 6, y - 6); g.lineTo(x + 6, y + 6); g.moveTo(x + 6, y - 6); g.lineTo(x - 6, y + 6);
+      for (const [colour, width] of [['#0b1c28', 6], ['#ffd28a', 3]] as const) { g.strokeStyle = colour; g.lineWidth = width; g.stroke(); }
+      if (ship?.spec.work !== 'salvage') continue;
+      g.textAlign = 'center';
+      g.lineWidth = 3;
+      g.strokeStyle = '#0b1c28';
+      g.strokeText(w.name, x, y + 22);
+      g.fillStyle = '#ffd28a';
+      g.fillText(w.name, x, y + 22);
+    }
+    // Helicopters, and how far they see.
+    for (const h of this.world.air.aloft) {
+      const [x, y] = at(h.position);
+      g.beginPath();
+      g.arc(x, y, 3.5, 0, 7);
+      g.moveTo(x - 8, y - 8); g.lineTo(x + 8, y + 8); g.moveTo(x + 8, y - 8); g.lineTo(x - 8, y + 8);
+      g.strokeStyle = '#9fc3ff';
+      g.lineWidth = 2;
+      g.stroke();
+    }
     // Where a ship that is only heard, not seen, may be.
     for (const c of this.world.contacts!.list.values()) {
       if (c.error < 100) continue;
@@ -464,9 +488,10 @@ export class Chart {
   private summary(s: Ship): string {
     const parts = [activity(this.world, s)];
     if (s.damage.active && !s.lost) parts.push('Damaged');
-    if (s.duty?.paused) parts.push({ route: 'Route interrupted', escort: 'Escort interrupted', raid: 'Chase interrupted' }[s.duty.kind]);
-    const capacity = this.world.classOf(s).capacity;
-    if (capacity) parts.push(`${Math.min(100, Math.round((100 * this.world.trade!.filled(s.id)) / capacity))}% full`);
+    if (s.duty?.paused) parts.push(DUTY[s.duty.kind].interrupted);
+    const type = this.world.classOf(s);
+    const { capacity } = type;
+    if (capacity) parts.push(`${Math.min(100, Math.round((100 * this.world.trade!.filled(s.id, type)) / capacity))}% full`);
     return parts.join('  ·  ');
   }
 
@@ -475,14 +500,24 @@ export class Chart {
     const { duty } = ship;
     const out: HTMLElement[] = [make('button', { class: 'primary', text: `Sail ${ship.name} yourself`, on: () => this.actions.sail(ship) })];
     if (duty?.paused) {
-      out.push(make('button', { text: { route: 'Go back to the route', escort: 'Go back to escorting', raid: 'Go on with the chase' }[duty.kind],
+      out.push(make('button', { text: DUTY[duty.kind].resume,
         on: () => { fleet.resume(ship.id); this.act(null, ship); } }));
     }
     if (duty?.kind === 'raid') {
       out.push(make('button', { text: 'Call off the chase',
         on: () => { fleet.release(ship); this.act({ ok: true, message: `${ship.name} has given up the chase.` }, ship); } }));
     }
-    if (this.world.classOf(ship).capacity) {
+    if (ship.spec.work) {
+      const support = this.world.support!;
+      const options = support.options(ship);
+      const at = duty?.kind === 'service' ? options.findIndex((o) => o.targetId === duty.targetId) + 1 : 0;
+      const [label, none] = { tow: ['Tow to harbour', 'Nobody'], salvage: ['Empty a wreck', 'None'], supply: ['Stay with and supply', 'Nobody'] }[ship.spec.work] as [string, string];
+      out.push(choose(label, [none, ...options.map((o) => o.text)], at, (i) => {
+        if (i === 0) { fleet.release(ship); this.act({ ok: true, message: `${ship.name} waits for orders.` }, ship); }
+        else this.act(support.assign(ship.id, options[i - 1]!.targetId), ship);
+      }));
+      if (!options.length) out.push(make('p', {}, make('small', { text: ship.spec.work === 'salvage' ? 'No wrecks are known now. They appear on this map when found.' : 'None of your ships at sea can use it now.' })));
+    } else if (trades(this.world.classOf(ship))) {
       const at = duty?.kind === 'route' ? fleet.routes.findIndex((r) => r.id === duty.routeId) + 1 : 0;
       out.push(choose('Route', ['None', ...fleet.routes.map((r) => r.name)], at, (i) => {
         if (i === 0) { fleet.release(ship); this.act({ ok: true, message: `${ship.name} has left its route.` }, ship); }

@@ -70,18 +70,19 @@ export class Effects {
     const { x, y, z } = event.position;
     if (event.type === 'fired') {
       const d = event.direction;
-      this.flash(event.position, 500, 0.12);
-      for (let i = 0; i < 7; i++) p.emit({ ...FLAME, x: x + d.x * i, y: y + d.y * i, z: z + d.z * i, size: 6.5 - i * 0.6, life: 0.13, r: 7, g: 3.6, b: 1.1 });
-      this.particles.burst(14, () => {
+      const k = event.calibre > 200 ? 2.6 : event.calibre > 100 ? 1 : 0.7;
+      this.flash(event.position, 500 * k, 0.12 * k);
+      for (let i = 0; i < 7; i++) p.emit({ ...FLAME, x: x + d.x * i * k, y: y + d.y * i * k, z: z + d.z * i * k, size: (6.5 - i * 0.6) * k, life: 0.13 * k, r: 7, g: 3.6, b: 1.1 });
+      this.particles.burst(14 * k, () => {
         const s = 40 + Math.random() * 90;
-        p.emit({ x, y, z, vx: d.x * s + rand(9), vy: d.y * s + rand(9), vz: d.z * s + rand(9), life: 0.25 + Math.random() * 0.3, size: 0.14, r: 9, g: 5, b: 1.5, slow: 2, kind: SPARK });
+        p.emit({ x, y, z, vx: d.x * s + rand(9), vy: d.y * s + rand(9), vz: d.z * s + rand(9), life: 0.25 + Math.random() * 0.3, size: 0.14 * k, r: 9, g: 5, b: 1.5, slow: 2, kind: SPARK });
       });
-      p.burst(30, () => {
-        const s = 4 + Math.random() * 44;
-        p.emit({ x, y, z, vx: d.x * s + rand(3), vy: d.y * s + rand(3), vz: d.z * s + rand(3), size: 2.6, grow: 3.4, life: 2 + Math.random() * 3.5, r: 0.55, g: 0.53, b: 0.5, alpha: 0.34, slow: 2.3, windage: 1 });
+      p.burst(30 * k, () => {
+        const s = (4 + Math.random() * 44) * k;
+        p.emit({ x, y, z, vx: d.x * s + rand(3 * k), vy: d.y * s + rand(3 * k), vz: d.z * s + rand(3 * k), size: 2.6 * k, grow: 3.4 * k, life: 2 + Math.random() * 3.5 * k, r: 0.55, g: 0.53, b: 0.5, alpha: 0.34, slow: 2.3, windage: 1 });
       });
     } else if (event.type === 'splash') {
-      this.column(x, y, z, 1);
+      this.column(x, y, z, (event.calibre ?? 0) > 200 ? 2.2 : 1);
     } else if (event.type === 'launched') {
       if (event.kind === 'torpedo') {
         p.burst(24, () => p.emit({ ...WATER, x: x + rand(3), y: 0, z: z + rand(3), vy: 3 + Math.random() * 6, vx: rand(3), vz: rand(3), size: 2, grow: 2, life: 1.2, alpha: 0.6, gravity: 9 }));

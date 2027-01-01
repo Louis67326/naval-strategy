@@ -20,6 +20,9 @@ import { Ocean } from './ocean';
 import { Governor } from './resolution';
 import { LandView } from './landView';
 import { Scars } from './scars';
+import { Portraits } from './portraits';
+import { PAINTS } from './paints';
+import { HelpersView } from './helpersView';
 import { MODELLED, buildShip, shapesOf, type ShipModel } from './shipModel';
 import { Sky } from './sky';
 import { WIND, WeatherView } from './weatherView';
@@ -54,6 +57,8 @@ export class View {
   private readonly ships: ShipView[] = [];
   readonly weather: WeatherView;
   private readonly land: LandView | null;
+  private readonly helpers: HelpersView;
+  readonly portraits: Portraits;
   private readonly mirror = new Mirror();
   private readonly picture: Picture;
   private readonly lamps: Lamps;
@@ -97,6 +102,8 @@ export class View {
     this.picture = new Picture(this.renderer);
 
     this.land = world.land ? new LandView(this.scene, world) : null;
+    this.portraits = new Portraits(this.renderer);
+    this.helpers = new HelpersView(this.scene, world);
     this.governor = this.newGovernor(setting);
     this.effectsNow = this.governor.current.effects;
     this.resize();
@@ -135,7 +142,7 @@ export class View {
   private viewOf(ship: Ship): ShipView {
     let view = this.ships.find((v) => v.ship === ship);
     if (!view) {
-      const model = buildShip(ship.spec);
+      const model = buildShip(ship.model);
       const group = new Group();
       const c = ship.centreOfGravity;
       model.root.position.set(-c.x, -c.y, -c.z);
@@ -178,6 +185,7 @@ export class View {
     }
     for (const ship of this.world.ships) this.poseShip(this.viewOf(ship), alpha, dt);
     this.placeCamera(followed, aim, alpha, time, dt);
+    this.helpers.update((s) => this.groupOf(s), alpha, dt, this.camera.position, time);
     // The sight stands among the masts of the ship, which would block the view.
     if (this.scoped) this.groupOf(followed).visible = false;
 
@@ -278,6 +286,7 @@ export class View {
       const since = gun.spec.reload - gun.cooldown;
       barrel.position.x = gun.cooldown > 0 ? -1.3 * (gun.spec.calibre / 127) * Math.exp(-since * 4) : 0;
     });
+    model.wear.uPaint.value.set(ship.paint === null ? model.colour : PAINTS[ship.paint]?.colour ?? model.colour);
     this.showDamage(view, dt);
     this.showThroughWater(view);
     // The gun sight brings things nearer.
