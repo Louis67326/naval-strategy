@@ -44,6 +44,8 @@ const APART = 16;
 const HEADINGS = 24;
 /** Above 1 the search finds a way sooner, though not always the shortest. */
 const GREED = 1.8;
+/** Clear water to others below which a ship under way stops. */
+const CLOSE = 12;
 /** Nobody waits longer than this, in seconds, whatever lies in the way. */
 const PATIENCE = 900;
 const MAKE_WAY = 150;
@@ -80,6 +82,9 @@ function hullAt(pose: Pose, length: number, beam: number): Hull {
   const [o, a] = [Math.cos(pose.turn) * (length / 2 - r), Math.sin(pose.turn) * (length / 2 - r)];
   return { ao: pose.out - o, aa: pose.along - a, bo: pose.out + o, ba: pose.along + a, r };
 }
+
+/** Clear water to keep from each of these: the usual, or from one that is closer already, no less than now. */
+const roomTo = (now: Hull, others: readonly Hull[]): number[] => others.map((h) => Math.min(CLOSE, segmentDistance(now, h) - now.r - h.r - 0.5));
 
 /** Distance from a place on the water to the nearest pier, breakwater or quay. */
 function obstacle(out: number, along: number): number {
@@ -377,8 +382,7 @@ export class Pilots {
     // Two that a pilot moves have ways that do not meet, unless one of them has waited too long to care.
     for (const s of this.world.ships) if (s !== ship && s.pilot?.legs && !s.lost && s.pilot.port === port.id) others.push(this.hullOf(port, s));
     if (!others.length) return false;
-    // Keep this much clear water, or from one that is closer already, no less than now.
-    const room = others.map((h) => Math.min(12, segmentDistance(now, h) - now.r - h.r - 0.5));
+    const room = roomTo(now, others);
     for (let s = 5; s <= reach; s += 10) {
       const p = this.at(ship, pilot, port, Math.min(total, pilot.gone + s));
       const hull = hullAt(this.local(port, p.x, p.z, p.h), ship.spec.length, ship.spec.beam);
@@ -400,14 +404,17 @@ export class Pilots {
     }
     const now = this.hullOf(port, ship);
     const late = pilot.waited > PATIENCE;
-    const others = late ? [] : this.lying(ship, port, 60).filter((h) => !touching(now, h, 1));
+    const all = this.lying(ship, port, 60);
+    const others = late ? [] : all.filter((h) => !touching(now, h, 1));
+    // So close that it only has to get away from them. Any that lie across it are left out, or it would never move.
+    const tight = late ? [] : all.filter((h) => touching(now, h, 1) && !touching(now, h, -3));
     const here = this.local(port, ship.position.x, ship.position.z, ship.heading);
-    const key = JSON.stringify([pilot.out, pilot.waited > MAKE_WAY, ship.berth, ship.position.x, ship.position.z, others.map((h) => [Math.round(h.ao), Math.round(h.aa), Math.round(h.bo), Math.round(h.ba)])]);
+    const key = JSON.stringify([pilot.out, pilot.waited > MAKE_WAY, ship.berth, ship.position.x, ship.position.z, [...others, ...tight].map((h) => [Math.round(h.ao), Math.round(h.aa), Math.round(h.bo), Math.round(h.ba)])]);
     let plan = this.plans.get(ship.id);
     if (plan?.key !== key) {
       // A ship that has waited long in front of the piers, where others want to pass, goes out again and comes back.
       const makeWay = !pilot.out && pilot.waited > MAKE_WAY && here.out > 400 && here.out < this.exit(port);
-      const way = pilot.out || makeWay ? this.wayOut(port, here, length, beam, others, this.bound(ship, port)) : this.wayIn(port, here, ship.berth!, length, beam, others);
+      const way = pilot.out || makeWay ? this.wayOut(port, here, length, beam, others, tight, this.bound(ship, port)) : this.wayIn(port, here, ship.berth!, length, beam, others);
       plan = { key, legs: way?.legs ?? null, start: way?.start ?? null };
       this.plans.set(ship.id, plan);
     }
@@ -444,7 +451,7 @@ export class Pilots {
     return Math.atan2(at.along, at.out - this.exit(port));
   }
 
-  private wayOut(port: Port, here: Pose, length: number, beam: number, others: Hull[], bound: number): { legs: Leg[]; start: Pose } | null {
+  private wayOut(port: Port, here: Pose, length: number, beam: number, others: Hull[], tight: Hull[], bound: number): { legs: Leg[]; start: Pose } | null {
     const exit = this.exit(port);
     const before: Leg[] = [];
     let start = here;
@@ -456,8 +463,8 @@ export class Pilots {
       if (others.some((h) => touching({ ...hullAt(here, length, beam), bo: mouth + length / 2 }, h, 2))) return null;
     }
     // Let go only in open water: a ship on its own needs room ahead to get under way.
-    const open = (p: Pose): boolean => { const hull = hullAt({ ...p, out: p.out + 60 * Math.cos(p.turn), along: p.along + 60 * Math.sin(p.turn) }, length + 120, beam); return !others.some((h) => touching(hull, h, 45)); };
-    const legs = this.search(port, start, length, beam, others, (p) => p.out >= exit && Math.abs(wrapAngle(p.turn - bound)) < 0.6 && open(p),
+    const open = (p: Pose): boolean => { const hull = hullAt({ ...p, out: p.out + 60 * Math.cos(p.turn), along: p.along + 60 * Math.sin(p.turn) }, length + 120, beam); return ![...others, ...tight].some((h) => touching(hull, h, 45)); };
+    const legs = this.search(port, start, length, beam, others, tight, (p) => p.out >= exit && Math.abs(wrapAngle(p.turn - bound)) < 0.6 && open(p),
       (p) => Math.max(0, exit - p.out) + 0.6 * pilotRadius(length) * Math.max(0, Math.abs(wrapAngle(p.turn - bound)) - 0.6));
     return legs && { legs: [...before, ...legs], start: { ...here, turn: before.length ? 0 : here.turn } };
   }
@@ -472,7 +479,7 @@ export class Pilots {
     const lined = Math.abs(here.along - berth.along) < 4 && Math.abs(here.turn) < 0.12 && here.out > berth.out - 1 && here.out < mouth.out + 300;
     const room = [hullAt({ ...mouth, out: berth.out }, length, beam), hullAt(mouth, length, beam)];
     if (room.some((r) => others.some((h) => touching(r, h, 2)))) return null;
-    const legs = lined ? [] : this.search(port, mouth, length, beam, others,
+    const legs = lined ? [] : this.search(port, mouth, length, beam, others, [],
       (p) => Math.hypot(p.out - here.out, p.along - here.along) < near && Math.abs(wrapAngle(p.turn - here.turn)) < 0.2,
       (p) => Math.hypot(p.out - here.out, p.along - here.along) + 0.25 * radius * Math.abs(wrapAngle(p.turn - here.turn)));
     if (!legs) return null;
@@ -483,15 +490,25 @@ export class Pilots {
   }
 
   /** The best way through open water in arcs and straight lines, ahead and astern, or null if there is none. */
-  private search(port: Port, start: Pose, length: number, beam: number, others: Hull[], done: (p: Pose) => boolean, left: (p: Pose) => number): Leg[] | null {
+  private search(port: Port, start: Pose, length: number, beam: number, others: Hull[], tight: Hull[], done: (p: Pose) => boolean, left: (p: Pose) => number): Leg[] | null {
     const radius = pilotRadius(length);
     const step = (radius * 2 * Math.PI) / HEADINGS;
     const cell = 0.72 * step;
     const reach = length / 2 - beam / 2;
     const circles = Math.max(2, Math.ceil(length / (1.3 * beam)));
-    const crowd = others.filter((h) => Math.min(h.ao, h.bo) < 2000);
+    const wide = others.filter((h) => Math.min(h.ao, h.bo) < 2000);
+    const crowd = [...wide, ...tight];
+    const rooms = roomTo(hullAt(start, length, beam), crowd);
+    /** Between two places it may swing closer to somebody than at either. */
+    const brushes = (from: Pose, [bend, way, metres]: Leg): boolean => {
+      for (let m = 6; m < metres; m += 10) {
+        const hull = hullAt(follow(from, [bend, way, m], radius), length, beam);
+        if (crowd.some((h, i) => touching(hull, h, rooms[i]!))) return true;
+      }
+      return false;
+    };
     const blocked = (p: Pose): number => {
-      if (crowd.length) { const hull = hullAt(p, length, beam); if (crowd.some((h) => touching(hull, h, APART))) return Infinity; }
+      if (wide.length) { const hull = hullAt(p, length, beam); if (wide.some((h) => touching(hull, h, APART))) return Infinity; }
       let bad = 0;
       const [c, s] = [Math.cos(p.turn), Math.sin(p.turn)];
       if (p.out - length / 2 < PIER_END + ROOM + beam) for (let i = 0; i <= circles; i++) {
@@ -549,7 +566,7 @@ export class Pilots {
         const before = seen.get(key);
         if (before !== undefined && nodes[before]!.closed) continue;
         const bad = blocked(p);
-        if (bad === Infinity) continue;
+        if (bad === Infinity || crowd.length && brushes(node.p, leg)) continue;
         // Brushing a pier is a last resort, for ships that were stopped there by hand.
         const cost = node.cost + step * (1 + (way < 0 ? 0.25 : 0) + (bend ? 0.08 : 0) + (bad > 0 ? 8 + bad : 0)) + (node.leg && node.leg[1] !== way ? 90 : 0);
         if (before !== undefined && nodes[before]!.cost <= cost) continue;
