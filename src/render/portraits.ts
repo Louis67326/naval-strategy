@@ -27,6 +27,7 @@ export class Portraits {
     const shapes = shapesOf(spec);
     const model = new Group();
     model.add(new Mesh(shapes.simple, this.material));
+    if (shapes.deck) model.add(new Mesh(shapes.deck.whole, this.material));
     const { radar } = designOf(spec);
     if (shapes.radar && radar) { const m = new Mesh(shapes.radar, this.material); m.position.set(...radar); model.add(m); }
     (spec.guns ?? []).forEach((gun, i) => {

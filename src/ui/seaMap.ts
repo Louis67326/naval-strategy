@@ -286,10 +286,25 @@ export class SeaMap {
       }
       if (ship?.spec.work === 'salvage') words(w.name, x, y + 22, '#ffd28a', `600 13px ${FONT}`);
     }
+    // Where a fishing or survey ship can work.
+    const spots = ship?.spec.work === 'fish' ? world.support!.jobs.grounds.map((p) => ({ ...p, share: p.fish })) : ship?.spec.work === 'survey' ? world.support!.jobs.areas.map((p) => ({ ...p, share: 1 })) : [];
+    for (const p of spots) {
+      const [x, y] = at(p);
+      g.beginPath();
+      g.arc(x, y, 11, 0, 7);
+      g.fillStyle = `rgba(159, 195, 255, ${0.12 + 0.3 * p.share})`;
+      g.fill();
+      g.setLineDash([4, 4]);
+      g.strokeStyle = '#9fc3ff';
+      g.lineWidth = 2;
+      g.stroke();
+      g.setLineDash([]);
+      words(p.name, x, y - 17, '#9fc3ff', `600 12px ${FONT}`);
+    }
     // Ships of others that are waiting for the player's help.
     const wards = world.politics!.contracts.flatMap((c) => (c.kind === 'escort' && c.taken ? [c.shipId] : []));
     for (const s of world.ships) {
-      if (!s.foreign || s.lost || !wards.includes(s.id) && (s.foreign.broken === undefined || ship?.spec.work !== 'tow')) continue;
+      if (!s.foreign || s.lost || !wards.includes(s.id) && (s.foreign.broken === undefined || !['tow', 'mend', 'carry'].includes(ship?.spec.work ?? ''))) continue;
       const [x, y] = at(s.position);
       g.beginPath();
       g.arc(x, y, 12, 0, 7);

@@ -638,7 +638,7 @@ export class Politics {
     const ship = ships[Math.floor(world.rng.next() * ships.length)];
     if (!ship) return;
     ship.foreign!.broken = world.time + BREAKDOWN;
-    this.note(`The engine of ${ship.name} has failed. ${ship.foreign!.company} will pay ${moneyText(this.rescueFee(ship))} to have it towed into port.`, { tell: world.mine.some((s) => s.spec.work === 'tow') || this.first('tow') });
+    this.note(`The engine of ${ship.name} has failed. ${ship.foreign!.company} will pay ${moneyText(this.rescueFee(ship))} to have it towed into port.`, { tell: world.mine.some((s) => ['tow', 'mend', 'carry'].includes(s.spec.work ?? '')) || this.first('tow') });
   }
   rescueFee(ship: Ship): number { return round(15_000 + 0.03 * this.world.classOf(ship).price, 1000); }
   /** A tug of the player's has brought someone else's ship in. */

@@ -4,8 +4,8 @@ A modern naval strategy game for iPad Safari, built with TypeScript, Three.js an
 
 Play: https://louis67326.github.io/naval-strategy/
 
-The full design and milestones are in [docs/PLAN.md](docs/PLAN.md). Milestones 1 to 15 are
-built; 16 and 17 are planned: many more ships and new sound.
+The full design and milestones are in [docs/PLAN.md](docs/PLAN.md). Milestones 1 to 16 are
+built; 17 is planned: new sound.
 
 You start with a coaster and $60,000. Buy goods where they are cheap, sail them to a port that
 pays more, and spend the profit on bigger ships, factories, harbours and islands. Prices move as you trade. To try the
@@ -25,7 +25,9 @@ torpedo at your ship, and Damage drill holes it.
 | Change ship | Tap the ship's name, top left | C |
 | Buy a new ship | Map, Buy a new ship. Works at any time, also at sea | |
 | Compare two ships | In the shipyard or under Buy a new ship: Compare on one, then on the other | |
-| Name, colour, upgrades, sell a ship | Your ship, in harbour; upgrades and selling need a shipyard | |
+| Carry passengers | With a ferry, cruise ship or liner: choose where to go, they come aboard by themselves and pay on arrival | |
+| Fish, survey, fight fires, mend, dredge, carry a ship | Map, tap the ship, choose its job | |
+| Name, colour, pattern, upgrades, sell a ship | Your ship, in harbour; upgrades and selling need a shipyard | |
 | Automatic routes | Map, Routes, New route, tap harbours in order | |
 | What happened | Messages, bottom; tap one to go there | |
 | Aim | Tap a ship or the sea | Click |

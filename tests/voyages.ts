@@ -16,7 +16,7 @@ export const voyageSuite = (classId: string): void => {
       ship.dockedAt = a.id;
       expect(world.setCourse(ship.id, b.id).ok).toBe(true);
       let ticks = 0;
-      while (ship.dockedAt !== b.id && ticks++ < 60 * 60 * 60) world.step();
+      while (ship.dockedAt !== b.id && ticks++ < 60 * Math.max(3600, 27000 / spec.maxSpeed)) world.step();
       expect(ship.dockedAt, `${a.name} to ${b.name}`).toBe(b.id);
       const grounded = world.drainEvents().some((e) => e.type === 'aground');
       expect(grounded, `${a.name} to ${b.name} touched the ground`).toBe(false);

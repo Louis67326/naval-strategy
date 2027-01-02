@@ -97,6 +97,8 @@ export interface Wear {
   uAge: { value: number };
   /** The owner's colour, in the parts made of SIDE and LIVERY. */
   uPaint: { value: Color };
+  /** Pattern over the hull colour (a place in LIVERIES), half the length of the ship and its freeboard. */
+  uLivery: { value: Vector3 };
   /** Lettering: the upper half is the name, the lower half the company or number. */
   uSign: { value: Texture };
   /** Half the length, freeboard and half the beam of the ship, and 1 for merchants, 2 for warships, 0 for no lettering. */
@@ -111,7 +113,7 @@ plain.needsUpdate = true;
 export const NO_SIGN: Texture = plain;
 export const newWear = (age = 0.35): Wear => ({
   uScars: { value: Array.from({ length: MAX_SCARS }, () => new Vector4()) }, uScarCount: { value: 0 },
-  uSoot: { value: new Float32Array(MAX_SECTIONS) }, uSections: { value: new Vector2(0, 1) }, uAge: { value: age }, uPaint: { value: new Color(0x7d8890) },
+  uSoot: { value: new Float32Array(MAX_SECTIONS) }, uSections: { value: new Vector2(0, 1) }, uAge: { value: age }, uPaint: { value: new Color(0x7d8890) }, uLivery: { value: new Vector3(0, 1, 1) },
   uSign: { value: NO_SIGN }, uSignAt: { value: new Vector4() }, uFire: { value: 0 }, uBreak: { value: new Vector3(0, 0, 1e4) },
 });
 
@@ -154,7 +156,7 @@ export const modelMaterial = (wear: Wear = newWear()): MeshStandardMaterial => o
       uniform float uSoot[${MAX_SECTIONS}];
       uniform vec2 uSections;
       uniform float uAge;
-      uniform vec3 uPaint, uBreak;
+      uniform vec3 uPaint, uBreak, uLivery;
       uniform sampler2D uSign;
       uniform vec4 uSignAt;
       uniform float uFire;
@@ -211,6 +213,28 @@ export const modelMaterial = (wear: Wear = newWear()): MeshStandardMaterial => o
       vec4 broad = texture2D(uGround, flatAt / 19.0 + 0.37);
       float rust = 0.0;
       if (isKind(9.0) || isKind(10.0)) diffuseColor.rgb = uPaint;
+      if (isKind(9.0) && !lying && uLivery.x > 0.5) {
+        // The owner's pattern. It keeps clear of the lettering or lies evenly under it.
+        vec2 at = vec2(vSpot.x / uLivery.y, vSpot.y / uLivery.z);
+        float soft = fwidth(vSpot.x) + 0.02;
+        vec3 white = vec3(0.78, 0.79, 0.77);
+        float pale = step(0.45, dot(uPaint, vec3(0.3, 0.59, 0.11)));
+        vec3 other = mix(white, vec3(0.05, 0.08, 0.14), pale);
+        float line = fwidth(at.y) + 0.005;
+        if (uLivery.x < 1.5) diffuseColor.rgb = mix(diffuseColor.rgb, other, smoothstep(0.0, line, at.y - 0.73) * smoothstep(0.0, line, 0.95 - at.y));
+        else if (uLivery.x < 2.5 || uLivery.x > 4.5) {
+          // Stripes that lean forward, behind the name on the bow or along the stern
+          bool bow = uLivery.x < 2.5;
+          float lean = vSpot.x - vSpot.y * 0.8;
+          float step_ = uLivery.y * 0.05;
+          float from = uLivery.y * (bow ? 0.44 : -0.86);
+          float n = (lean - from) / step_;
+          float wide = bow ? 0.62 : 0.5;
+          float edge = soft / step_;
+          if (n > 0.0 && n < (bow ? 3.0 : 7.0)) diffuseColor.rgb = mix(diffuseColor.rgb, other, smoothstep(0.0, edge, fract(n)) * smoothstep(0.0, edge, wide - fract(n)));
+        } else if (uLivery.x < 3.5) diffuseColor.rgb = mix(diffuseColor.rgb, uPaint * 0.28, smoothstep(0.0, line, 0.5 - at.y));
+        else diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.46, 0.03), smoothstep(0.0, line, at.y - 0.8) * smoothstep(0.0, line, 0.9 - at.y));
+      }
       if (isKind(1.0)) {
         if (!lying) {
           vec2 wall = flatAt / vec2(3.4, 3.1);

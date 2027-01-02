@@ -1,4 +1,4 @@
-import { bulkIn, shipClass, type ShipClass } from './catalog';
+import { SHIP_CLASSES, bulkIn, shipClass, type ShipClass } from './catalog';
 import { PLANTS, PLANT_KINDS, type PlantKind } from './estate';
 import { GOODS } from './market';
 import { clamp } from './math';
@@ -42,14 +42,14 @@ interface Manner {
   invests: boolean;
 }
 export const MANNERS: Readonly<Record<Character, Manner>> = {
-  careful: { text: 'Careful. Keeps money in hand and guards its ships.', policy: 'payout', likes: ['feeder', 'freighter', 'bulk', 'tanker', 'container'], fleet: 3, plants: 2, harbours: 1, caution: 700_000, guards: 0.9, daring: 0.9, invests: false },
-  builder: { text: 'Puts its profit into factories and harbours.', policy: 'property', likes: ['freighter', 'bulk', 'tanker', 'supertanker'], fleet: 3, plants: 6, harbours: 2, caution: 400_000, guards: 0.4, daring: 1, invests: false },
-  bold: { text: 'Takes risks. Large ships, large cargoes and little in reserve.', policy: 'ships', likes: ['freighter', 'gas', 'container', 'supertanker', 'giant'], fleet: 3, plants: 1, harbours: 0, caution: 100_000, guards: 0.3, daring: 1.5, invests: true },
-  rival: { text: 'Fights on price. Always sails where prices are best.', policy: 'ships', likes: ['coaster', 'feeder', 'reefer', 'carcarrier', 'container'], fleet: 4, plants: 2, harbours: 1, caution: 300_000, guards: 0.5, daring: 1, invests: true },
+  careful: { text: 'Careful. Keeps money in hand and guards its ships.', policy: 'payout', likes: ['sailer', 'feeder', 'freighter', 'shortsea', 'bulk', 'ferry', 'tanker', 'container', 'cruise'], fleet: 3, plants: 2, harbours: 1, caution: 700_000, guards: 0.9, daring: 0.9, invests: false },
+  builder: { text: 'Puts its profit into factories and harbours.', policy: 'property', likes: ['freighter', 'timber', 'bulk', 'heavylift', 'chemical', 'fueltanker', 'ore', 'supertanker'], fleet: 3, plants: 6, harbours: 2, caution: 400_000, guards: 0.4, daring: 1, invests: false },
+  bold: { text: 'Takes risks. Large ships, large cargoes and little in reserve.', policy: 'ships', likes: ['freighter', 'chemical', 'gas', 'container', 'giantgas', 'giant', 'nuclear', 'liner'], fleet: 3, plants: 1, harbours: 0, caution: 100_000, guards: 0.3, daring: 1.5, invests: true },
+  rival: { text: 'Fights on price. Always sails where prices are best.', policy: 'ships', likes: ['coaster', 'feeder', 'courier', 'shortsea', 'livestock', 'reefer', 'fastferry', 'carcarrier', 'container'], fleet: 4, plants: 2, harbours: 1, caution: 300_000, guards: 0.5, daring: 1, invests: true },
 };
 
 /** Every kind of ship a company may be told to order. */
-export const TYPES_FOR_COMPANIES: readonly string[] = ['coaster', 'feeder', 'freighter', 'reefer', 'bulk', 'tanker', 'carcarrier', 'gas', 'container', 'supertanker', 'giant'];
+export const TYPES_FOR_COMPANIES: readonly string[] = SHIP_CLASSES.filter((c) => c.capacity > 0 && c.group === 'cargo' || c.cabins).map((c) => c.id);
 
 export const SHARES = 1000;
 /** What a holding brings. */
@@ -100,6 +100,8 @@ const FOUNDERS: [string, Character, number][] = [['Northern Line', 'careful', 0]
 const NEWCOMERS = ['Gannet Lines', 'Crown & Anchor', 'Farrow Brothers', 'Meridian Freight', 'Tern Shipping', 'Harbour Star', 'Oakhaven Line', 'Silverfin', 'Westering Company', 'Longshore Trading'];
 /** Hull colours a new company may choose from. */
 const COLOURS = [0, 1, 2, 3, 4, 5, 6, 10];
+/** The pattern on the ships of a company with this colour. */
+export const liveryOf = (paint: number): number => (paint * 5 + 2) % 6;
 const NUMBER = 4;
 const CAPITAL = 3_000_000;
 /** Wages and upkeep for an hour, as a share of the price. */
@@ -126,7 +128,7 @@ const PARCEL = 50;
 const AUCTION_TIME = 900;
 const REFOUND_AFTER = 900;
 /** What sails with the most valuable ships. Others make do with a patrol ship. */
-const GUARDS: Record<string, string> = { giant: 'frigate', container: 'frigate', supertanker: 'corvette', gas: 'corvette' };
+const GUARDS: Record<string, string> = { giant: 'frigate', container: 'frigate', supertanker: 'corvette', gas: 'corvette', giantgas: 'frigate', nuclear: 'frigate', cruise: 'frigate', liner: 'frigate', ore: 'corvette' };
 const WORTH_GUARDING = 900_000;
 
 const ok = (message: string): Result => ({ ok: true, message });
@@ -422,6 +424,7 @@ export class Companies {
     for (const c of this.list) {
       for (const s of this.merchants(c)) {
         s.paint = c.paint;
+        s.livery = liveryOf(c.paint);
         for (const l of s.foreign!.cargo) if (!l.paid) l.paid = Math.round(0.8 * l.tonnes * GOODS[l.good]!.base);
       }
       c.earned = this.afloat(c);
@@ -497,7 +500,7 @@ export class Companies {
     const buyer = buyers.sort((a, b) => b.money - a.money)[0];
     if (!buyer) { if (l.what === 'ship') this.world.ship(l.shipId).foreign!.leaving = true; return; }
     this.enter(buyer, l.what === 'ship' ? 'ships' : 'building', -l.price);
-    if (l.what === 'ship') { const s = this.world.ship(l.shipId); s.foreign!.company = buyer.name; s.paint = buyer.paint; }
+    if (l.what === 'ship') { const s = this.world.ship(l.shipId); s.foreign!.company = buyer.name; s.paint = buyer.paint; s.livery = liveryOf(buyer.paint); }
     else if (l.what === 'plant') this.world.estate!.plants.find((p) => p.id === l.plantId)!.owner = buyer.name;
     else this.world.estate!.giveHarbour(l.portId, buyer.name);
   }
@@ -689,8 +692,16 @@ export class Companies {
     if (this.list.length < NUMBER && this.refoundAt.length && this.refoundAt[0]! <= time) { this.refoundAt.shift(); this.refound(); }
   }
 
+  /** Seconds from one port to another, more or less. */
+  passage(type: ShipClass, from: number, to: number): number {
+    const { ports } = this.world.land!;
+    const [a, b] = [ports[from]!.centre, ports[to]!.centre];
+    return (1.2 * Math.hypot(a.x - b.x, a.z - b.z)) / (0.9 * type.spec.maxSpeed) + 40;
+  }
+
   /** Roughly what a shipload from one port earns at another, for each tonne of room. */
   prospect(type: ShipClass, from: number, to: number): number {
+    if (type.cabins) return this.world.passengers!.expected(type, from, to, this.passage(type, from, to)) / type.cabins;
     const { markets } = this.world.trade!;
     let best = 0;
     GOODS.forEach((g, i) => {

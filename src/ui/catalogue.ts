@@ -32,8 +32,8 @@ export class Catalogue {
   }
 
   offer(c: ShipClass, ...action: HTMLElement[]): HTMLElement {
-    const facts = [...(c.capacity ? [`${c.capacity.toLocaleString('en-US')} t`] : []), `${Math.round(c.spec.maxSpeed / KNOT)} knots`,
-      `${c.spec.length} m`, `fuel ${moneyText(c.fuel)}/km`, `${Math.ceil(c.buildTime / 60)} min to build`].join('  ·  ');
+    const facts = [...(c.capacity ? [`${c.capacity.toLocaleString('en-US')} t`] : []), ...(c.cabins ? [`${c.cabins.toLocaleString('en-US')} passengers`] : []), `${Math.round(c.spec.maxSpeed / KNOT)} knots`,
+      `${c.spec.length} m`, c.fuel ? `fuel ${moneyText(c.fuel)}/km` : 'no fuel', `${Math.ceil(c.buildTime / 60)} min to build`].join('  ·  ');
     const bars = make('div', { class: 'bars' }, ...MEASURES[c.group].map(([name, of]) => {
       const bar = make('i');
       bar.style.setProperty('--share', String(of(c) / most(c.group, of)));

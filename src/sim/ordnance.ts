@@ -460,7 +460,7 @@ export class Ordnance {
       if (!this.hostile(m, ship) || ship.submerged || flat(ship.position, m.position) > ship.spec.length) continue;
       for (let i = 1; i <= 4; i++) {
         const p = add(m.prevPosition, scale(add(m.position, scale(m.prevPosition, -1)), i / 4));
-        if (insideShip(ship.spec, ship.toDesign(p))) return { ship, at: p };
+        if (insideShip(ship.spec, ship.toDesign(p), this.world.laden(ship))) return { ship, at: p };
       }
     }
     return null;

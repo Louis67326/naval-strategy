@@ -88,7 +88,7 @@ export class LandView {
   private lay(port: Port): void {
     const old = this.towns[port.id];
     const kinds: PlantKind[] = this.world.estate!.plantsAt(port.id).map((p) => p.kind);
-    const plants = kinds.join();
+    const plants = `${kinds.join()} ${port.maxLength}`;
     if (old?.plants === plants) return;
     if (old) { this.scene.remove(old.simple); old.simple.geometry.dispose(); }
     if (this.near?.town === old) this.forget();

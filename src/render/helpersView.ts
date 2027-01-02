@@ -170,7 +170,10 @@ export class HelpersView {
         const g = groupOf(s);
         return new Vector3(x - c.x, y - c.y, z - c.z).applyQuaternion(g.quaternion).add(g.position);
       };
-      if (ship.tow) tie(place(other, -10, other.spec.freeboard + 1.3, 0), place(ship, ship.spec.length * 0.47, ship.spec.freeboard + 0.8, 0), 0.035, 0.16);
+      if (!ship.tow && other.spec.work !== 'supply') {
+        // Two lines between a helper and the ship it works on
+        for (const x of [-0.12, 0.14]) { const from = place(other, x * other.spec.length, other.spec.freeboard + 2, 0); const to = place(ship, x * ship.spec.length, ship.spec.freeboard + 1, 0); if (from.distanceTo(to) < 330) tie(from, to, 0.04, 0.14); }
+      } else if (ship.tow) tie(place(other, -10, other.spec.freeboard + 1.3, 0), place(ship, ship.spec.length * 0.47, ship.spec.freeboard + 0.8, 0), 0.035, 0.16);
       else {
         const right = { x: -other.forward.z, z: other.forward.x };
         const side = (ship.position.x - other.position.x) * right.x + (ship.position.z - other.position.z) * right.z > 0 ? 1 : -1;

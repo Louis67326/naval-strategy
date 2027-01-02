@@ -716,26 +716,56 @@ a harbour, and every harbour stays open to you. A ship hit by your mine counts a
 buy submarine hunters, air defence destroyers and minehunters once it has paid for its older kinds, and it clears your
 mines only if it owns a minehunter. Ammunition is free for you if you own a munitions works.
 
-## 15. Many more ships (planned, milestone 16)
+## 15. Many more ships (built in milestone 16)
 
-About 24 more, which brings the game from 36 kinds to about 60. Each still has a job at
-which nothing else is better, and the test that compares every pair stays.
+24 more, which brings the game from 36 kinds to 60. Each has a job at which nothing else is better:
+`tests/ships.test.ts` names that job and compares every ship with every other.
 
-| Group | New ships |
-|---|---|
-| Small and cheap | Harbour barge, sailing freighter (no fuel), fast courier |
-| Cargo | Timber carrier, chemical tanker, fuel tanker, cement carrier, short-sea container ship, ore carrier, giant gas carrier, nuclear freighter (very fast, no fuel) |
-| Special cargo | Heavy-lift ship, half-submersible ship that carries other ships, livestock carrier |
-| Passengers | Ferry, fast ferry, cruise ship, ocean liner |
-| Fishing | Trawler and factory trawler: they catch their own cargo |
-| Support | Fireboat, survey ship (finds wrecks), repair ship, dredger (lets larger ships into a small harbour you own) |
+| Ship | Price ($) | Carries | Best at |
+|---|---|---|---|
+| Harbour barge | 80,000 | 1,200 t | The lowest price of all |
+| Sailing freighter | 280,000 | 2,000 t | Never burns fuel |
+| Cement carrier | 300,000 | 10,000 t of cement | Cement, unloaded in seconds, in every port |
+| Timber carrier | 500,000 | 18,000 t of timber or steel | Timber for its price |
+| Fast courier | 500,000 | 1,200 t of electronics, food or machinery | 36 knots, the fastest cargo |
+| Livestock carrier | 650,000 | 6,000 t of animals | The only ship for them |
+| Short-sea container ship | 800,000 | 15,000 t | The most containers, fastest, below a million |
+| Heavy-lift ship | 900,000 | 14,000 t of machines, vehicles or steel | Machinery for its price |
+| Chemical tanker | 1,000,000 | 16,000 t | The only ship for chemicals; takes fuel too |
+| Fuel tanker | 1,100,000 | 34,000 t of refined fuel | Fuel for its price |
+| Ore carrier | 3,000,000 | 100,000 t of coal or steel | A mountain of cargo at a modest price |
+| Giant gas carrier | 5,500,000 | 50,000 t of gas | The most gas |
+| Nuclear freighter | 9,000,000 | 30,000 t | Containers at 31 knots, without fuel |
+| Ferry | 500,000 | 1,000 people | Passengers for its price |
+| Fast ferry | 900,000 | 450 people | Passengers at 38 knots |
+| Cruise ship | 6,000,000 | 4,000 people | The most passengers |
+| Ocean liner | 9,000,000 | 2,600 people | The dearest tickets |
+| Trawler | 180,000 | 300 t of its own catch | The cheapest way to fish |
+| Factory trawler | 2,000,000 | 2,400 t, frozen | The catch never goes off |
+| Fireboat | 350,000 | | Puts out fires aboard other ships at sea |
+| Survey ship | 700,000 | | Charts the sea floor for a fee, and finds rich wrecks |
+| Dredger | 1,200,000 | | Deepens a small harbour you own, so that larger ships fit |
+| Repair ship | 1,500,000 | | Mends ships at sea, at half a harbour's price |
+| Half-submersible ship | 3,000,000 | Another ship | Lifts a ship in trouble out of the water and carries it home |
 
-- **New business with them:** timber, chemicals and refined fuel as goods, with factories that make them, and
-  passengers who pay for speed and comfort. All of it is paid in money.
-- Every harbour can still fill every ship that fits it completely, including with the new goods.
-- Companies use the new ships too.
-- Models are made when first needed instead of all at the start, so the game does not start more slowly.
-- Liveries and more upgrades, so that two ships of a kind can differ.
+- **Goods:** timber, chemicals, refined fuel, cement and livestock, with sawmills, chemical works, refineries,
+  cement works and ranches that make them and can be bought or built like any other. Each harbour shows them on its
+  quay. Every harbour still fills every ship that fits it, with every good.
+- **Passengers** come aboard when a course is set and pay on arrival: for the distance, for speed and for comfort.
+  There are always enough to fill any ship, but those who pay best go first. So fares on one passage fall when many have just
+  travelled, and rise again within a quarter of an hour or so. That is what keeps them from being endless money.
+- **Fishing** ships go out to grounds marked on the map, sell their catch and go out again by themselves. Grounds that are
+  fished hard give less until the fish come back.
+- **Containers on deck** match the cargo, on old ships and new: 10% of a full load shows 10% of the containers the
+  deck can hold. They are loaded from the bottom up and spread along the ship, come aboard over a few seconds, and shells pass
+  through where there are none. The same counts for other companies' ships, so what a victim carries can be seen from afar.
+- **Companies** buy the new ships too, including those for passengers, each in its own pattern.
+- **Patterns** over the hull colour (white band, bow stripes, dark below, yellow line, slanted bars), and three more upgrades:
+  thrifty engine, larger crew and finer cabins.
+- **Models** are made when a kind of ship first comes near, the nearest first, one at a time. That takes about 30 ms once.
+  Until then its simple shape stands in. The game starts sooner than before, in spite of 60 kinds.
+- **Autopilot:** when the harbour pilot leaves, the ship checks that the way on is clear of land and finds a new one
+  if it is not. Small ships could be let go far along the coast and then cut a corner.
 
 ## 16. New sound (planned, milestone 17)
 
@@ -777,7 +807,7 @@ It comes last, so that each new weapon and ship gets its sound once.
 | Busy harbours | Twelve ships in and out of one harbour, and two hours of traffic, with no hull touching another; no ship turns on the spot; no two ships share a name |
 | Piracy, level of danger | Only the escorts of the ship attacked react; one victim adds at most one wanted level, a robbery less than half |
 | New weapons | Each has a counter that works; mines never harm anyone but by the player's doing; the navy uses only what it paid for; no attack on an innocent player |
-| Many more ships (planned) | The same tests as for the ships of milestone 10, for all of them; passengers and new goods are no endless money |
+| Many more ships | The same tests as for the ships of milestone 10, for all of them: afloat, turning, sinking, and every way between harbours. Containers on deck match the cargo to within half a container; fares fall when many travel; fish run short when too many are caught; each job at sea is done from start to end and survives saving |
 | Sound (planned) | Every weapon and hit has its sound; no more voices at once than an iPad can play, also in sped-up time |
 | Harbours | Every harbour completely fills every ship that fits it, with every good, ten times in a row; filling up with local goods raises the price by 30% at most |
 
@@ -802,7 +832,7 @@ Tests run on every push. Only a passing build is published.
 | **13. Graphics, second round** (built; speed on a real iPad still to be confirmed) | Funnel smoke put right first, then a button to buy new ships from anywhere. After that finer ships, islands, buildings and harbours | Smoke looks right at every time speed, a new ship can be bought in three taps with all your ships at sea, a harbour and an island look good from close by, and Automatic still holds 60 fps on your iPad |
 | **14. Cleaner interface** (built) | One look everywhere, calmer view at sea, full-screen fleet map, better shipyard and trading, message list | Common tasks take three taps at most, in both orientations, and a new player still earns a profit within five minutes |
 | **15. New weapons** (built) | 12 new weapons and 12 warships that use them | Every weapon is best at something, and every one has a counter that works |
-| **16. Many more ships** | About 24 cargo, passenger, fishing and support ships, new goods, passengers, liveries | Every one of about 60 ships is the best choice for some job |
+| **16. Many more ships** (built) | 24 cargo, passenger, fishing and support ships, new goods, passengers, liveries | Every one of the 60 ships is the best choice for some job |
 | **17. New sound** | All sounds made anew, combat above all; direction, distance and echo; separate volumes | With your eyes closed you can tell what was fired, how far away, and from which side |
 
 Trade comes second because it is the heart of the game and everything else is paid for by it.

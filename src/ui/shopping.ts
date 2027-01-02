@@ -25,7 +25,9 @@ const missiles = (c: ShipClass): number => { const s = c.spec.stores; return s ?
 const torpedoes = (c: ShipClass): number => { const s = c.spec.stores; return s ? s.torpedoes + 2 * s.heavy + 0.3 * s.charges : 0; };
 /** What is worth comparing between ships of one group. */
 export const MEASURES: Record<Group, [string, (c: ShipClass) => number][]> = {
-  cargo: [['Hold', (c) => c.capacity], ['Speed', (c) => c.spec.maxSpeed], ['Tonnes for the price', (c) => c.capacity / c.price], ['Tonnes for the fuel', (c) => c.capacity / c.fuel]],
+  cargo: [['Hold', (c) => c.capacity], ['Speed', (c) => c.spec.maxSpeed], ['Tonnes for the price', (c) => c.capacity / c.price], ['Tonnes for the fuel', (c) => Math.min(c.capacity / c.fuel, 60)]],
+  people: [['Passengers', (c) => c.cabins!], ['Speed', (c) => c.spec.maxSpeed], ['Comfort', (c) => c.comfort!], ['Passengers for the price', (c) => c.cabins! / c.price]],
+  fishing: [['Hold', (c) => c.capacity], ['Speed', (c) => c.spec.maxSpeed], ['Tonnes for the price', (c) => c.capacity / c.price]],
   support: [['Speed', (c) => c.spec.maxSpeed], ['Toughness', toughness]],
   war: [
     ['Speed', (c) => c.spec.maxSpeed], ['Toughness', toughness], ['Guns', gunnery],
@@ -48,8 +50,8 @@ export const priceOf = (world: World, c: ShipClass, portId?: number): number =>
 export function findShips(world: World, wish: Wish, portId?: number): ShipClass[] {
   const limit = wish.price === 'money' ? world.trade!.money : wish.price ?? Infinity;
   const order: Record<Sort, (c: ShipClass) => number> = {
-    price: (c) => c.price, size: (c) => -(c.group === 'cargo' ? c.capacity : c.spec.length), speed: (c) => -c.spec.maxSpeed,
-    value: (c) => -(c.group === 'cargo' ? c.capacity / c.price : merit(c) / Math.sqrt(c.price)),
+    price: (c) => c.price, size: (c) => -(c.capacity || c.cabins || c.spec.length), speed: (c) => -c.spec.maxSpeed,
+    value: (c) => -(c.group === 'cargo' || c.group === 'fishing' ? c.capacity / c.price : merit(c) / Math.sqrt(c.price)),
   };
   return SHIP_CLASSES.filter((c) => c.group === wish.group && fits(c.spec, world, wish.harbour) && priceOf(world, c, portId) <= limit)
     .sort((a, b) => order[wish.sort](a) - order[wish.sort](b));
@@ -70,12 +72,14 @@ export function compare(world: World, a: ShipClass, b: ShipClass): Row[] {
   const harbours = world.land!.ports;
   add('Price', (c) => c.price, moneyText, false);
   add('Hold', (c) => c.capacity, t);
+  add('Passengers', (c) => c.cabins ?? 0, count);
+  add('Comfort', (c) => c.comfort ?? 0, (n) => (n ? `${Math.round(100 * n)}%` : 'None'));
   add('Speed', (c) => c.spec.maxSpeed, (n) => `${Math.round(n / KNOT)} knots`);
   add('Length', (c) => c.spec.length, (n) => `${n} m`, null);
   add('Harbours it fits', (c) => harbours.filter((p) => p.maxLength >= c.spec.length).length, (n) => `${n} of ${harbours.length}`);
-  add('Fuel for a kilometre', (c) => c.fuel, moneyText, false);
+  add('Fuel for a kilometre', (c) => c.fuel, (n) => (n ? moneyText(n) : 'Needs none'), false);
   add('Time to build', (c) => c.buildTime, (n) => `${Math.ceil(n / 60)} min`, false);
-  if (a.capacity && b.capacity) add('Kinds of goods', (c) => GOODS.length - c.refuses.length, (n, c) => (c.group !== 'cargo' ? 'Only what it raises' : `${n} of ${GOODS.length}`));
+  if (a.capacity && b.capacity) add('Kinds of goods', (c) => GOODS.length - c.refuses.length, (n, c) => (c.group !== 'cargo' ? c.group === 'fishing' ? 'Only its catch' : 'Only what it raises' : `${n} of ${GOODS.length}`));
   const top = Math.max(toughness(a), toughness(b));
   add('Toughness', toughness, (n) => `${Math.round((100 * n) / top)}%`);
   add('Guns', gunnery, (_, c) => { const g = c.spec.guns; return g?.length ? `${g.reduce((s, x) => s + x.barrels, 0)} × ${Math.max(...g.map((x) => x.calibre))} mm` : 'None'; });

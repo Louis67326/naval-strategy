@@ -6,7 +6,7 @@ import { Catalogue, type Pictures } from './catalogue';
 import { choose, make, segments, watchTouch } from './dom';
 import { PRICES, SORTS, compare, findShips, priceOf, type Wish } from './shopping';
 
-const GROUPS: readonly (readonly [Group, string])[] = [['cargo', 'Cargo'], ['support', 'Support'], ['war', 'Warships']];
+const GROUPS: readonly (readonly [Group, string])[] = [['cargo', 'Cargo'], ['people', 'Passengers'], ['fishing', 'Fishing'], ['support', 'Support'], ['war', 'Warships']];
 
 /** Buying a new ship: first which ship, with two side by side if wanted, then which yard builds it. In a harbour its own yard builds it. */
 export class ShipShop {

@@ -1,3 +1,5 @@
+import { trades } from '../sim/catalog';
+import { armed } from '../sim/shipSpec';
 import { MAX_STOPS, newStop, type Load, type Route, type Stop } from '../sim/fleet';
 import { GOODS } from '../sim/market';
 import type { Point } from '../sim/navigation';
@@ -65,7 +67,7 @@ export class RouteCards implements View {
     const fleet = world.fleet!;
     const ships = fleet.shipsOn(route.id);
     const escorts = fleet.escortsOf({ kind: 'route', id: route.id });
-    const free = (wanted: boolean, already: Ship[]): Ship[] => world.mine.filter((s) => !s.lost && (world.classOf(s).capacity > 0) === wanted && !already.includes(s));
+    const free = (wanted: boolean, already: Ship[]): Ship[] => world.mine.filter((s) => !s.lost && (wanted ? trades(world.classOf(s)) : armed(s.spec)) && !already.includes(s));
     const add = (label: string, list: Ship[], order: (s: Ship) => Result): HTMLElement =>
       choose(label, [list.length ? 'Choose a ship' : 'No others', ...list.map((s) => s.name + (s.duty ? ' (busy)' : ''))], 0, (i) => {
         if (i > 0) desk.act(order(list[i - 1]!), list[i - 1]!); else desk.redraw();
@@ -75,7 +77,7 @@ export class RouteCards implements View {
       make('h3', { text: route.name }), make('p', {}, make('small', { class: tone, text })),
       make('p', {}, make('small', { text: 'Ships' }), make('b', { text: [...ships, ...escorts].map((s) => s.name).join(', ') || 'None' })),
       ...(route.shipsLost ? [make('p', { class: 'bad', text: `${some(route.shipsLost, 'ship')} lost on this route` })] : []),
-      add('Add a cargo ship', free(true, ships), (s) => fleet.assignRoute(s.id, route.id)),
+      add('Add a ship', free(true, ships), (s) => fleet.assignRoute(s.id, route.id)),
       add('Add an escort', free(false, escorts), (s) => fleet.assignEscort(s.id, { kind: 'route', id: route.id })),
       make('div', { class: 'pair' },
         make('button', { text: 'Change', on: () => this.edit(route) }),

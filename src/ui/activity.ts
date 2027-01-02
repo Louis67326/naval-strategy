@@ -13,6 +13,7 @@ export const DUTY: Record<Duty['kind'], { name: string; interrupted: string; bac
 /** What a ship is doing, in a few words. Empty if there is nothing worth saying. */
 export function activity(world: World, ship: Ship): string {
   if (ship.lost) return 'Sinking';
+  if (ship.carried) return `On the deck of ${world.ships.find((s) => s.id === ship.carried!.by)?.name ?? 'another ship'}`;
   if (ship.aground && !ship.tow) return 'Aground. Go astern to get off, or send a tug.';
   const ports = world.land!.ports;
   const { duty } = ship;
@@ -27,9 +28,17 @@ export function activity(world: World, ship: Ship): string {
   }
   if (duty?.kind === 'service' && !duty.paused) {
     const wreck = world.support!.wrecks.find((w) => w.id === duty.targetId);
-    const name = wreck ? `the wreck of the ${wreck.name}` : world.ships.find((s) => s.id === duty.targetId)?.name ?? 'its task';
+    const { work } = ship.spec;
+    const place = world.support!.jobs.nameOf(duty.targetId);
+    if (work === 'fish') {
+      if (ship.dockedAt !== null) return `Selling its catch at ${ports[ship.dockedAt]!.name}`;
+      if (ship.destination !== null) return `Taking its catch to ${ports[ship.destination]!.name}`;
+      return duty.busy ? `Fishing at ${place}` : `On its way to ${place}`;
+    }
+    if (place && duty.busy) return work === 'dredge' ? `Deepening ${place}` : `Charting ${place}`;
+    const name = wreck ? `the wreck of the ${wreck.name}` : world.ships.find((s) => s.id === duty.targetId)?.name ?? place ?? 'its task';
     if (!duty.busy) return `On its way to ${name}`;
-    return wreck ? `Raising cargo from ${name}` : ship.spec.work === 'tow' ? `Towing ${name}` : `Supplying ${name}`;
+    return wreck ? `Raising cargo from ${name}` : ({ tow: 'Towing', supply: 'Supplying', fight: 'Keeping fire and water off', mend: 'Repairing', carry: 'Carrying' } as Record<string, string>)[work!] + ` ${name}`;
   }
   if (ship.dockedAt !== null) {
     const { name } = ports[ship.dockedAt]!;

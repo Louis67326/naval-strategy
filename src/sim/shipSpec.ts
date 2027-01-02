@@ -29,7 +29,7 @@ export interface ShipSpec {
   turnGain: number;
   turnLag: number;
   /** Solid blocks above deck, used for shell hits. */
-  superstructure: { min: Vec3; max: Vec3 }[];
+  superstructure: { min: Vec3; max: Vec3; /** Containers on deck: as high as the ship is full. */ stow?: true }[];
   guns?: GunSpec[];
   /** Full load of other weapons and decoys. */
   stores?: Readonly<Stores>;
@@ -61,7 +61,7 @@ export interface ShipSpec {
   /** Hears mines in time, and can lift them. */
   mineSonar?: boolean;
   /** What a ship built to help others does. */
-  work?: 'tow' | 'salvage' | 'supply';
+  work?: 'tow' | 'salvage' | 'supply' | 'fish' | 'carry' | 'fight' | 'survey' | 'mend' | 'dredge';
   /** Watertight compartments along the length. */
   compartments: number;
   repairTeams: number;
@@ -196,7 +196,7 @@ export const CARGO_SHIP: ShipSpec = {
   turnGain: 0.65, turnLag: 1.3,
   superstructure: [
     { min: vec(-80, 6, -12), max: vec(-62, 27, 12) },
-    { min: vec(-56, 6, -12), max: vec(62, 15, 12) },
+    { min: vec(-56, 6, -12), max: vec(62, 15, 12), stow: true },
   ],
   compartments: 7, repairTeams: 2, pumps: 3, crossFlood: 15, flammability: 1.2, engineRoom: -65,
 };
@@ -235,8 +235,8 @@ export const CONTAINER_SHIP: ShipSpec = {
   turnGain: 0.65, turnLag: 1.3,
   superstructure: [
     { min: vec(-86, 8, -16), max: vec(-70, 42, 16) },
-    { min: vec(-118, 8, -16), max: vec(-88, 25, 16) },
-    { min: vec(-66, 8, -16), max: vec(92, 25, 16) },
+    { min: vec(-118, 8, -16), max: vec(-88, 25, 16), stow: true },
+    { min: vec(-66, 8, -16), max: vec(92, 25, 16), stow: true },
   ],
   compartments: 9, repairTeams: 3, pumps: 6, crossFlood: 15, flammability: 1.2, engineRoom: -75,
 };
@@ -293,7 +293,7 @@ export const FEEDER: ShipSpec = {
   turnGain: 0.7, turnLag: 1.1,
   superstructure: [
     { min: vec(-54, 4.5, -8), max: vec(-41, 21, 8) },
-    { min: vec(-38, 4.5, -8), max: vec(40, 12, 8) },
+    { min: vec(-38, 4.5, -8), max: vec(40, 12, 8), stow: true },
   ],
   compartments: 9, repairTeams: 2, pumps: 2, crossFlood: 15, flammability: 1.1, engineRoom: -45,
 };
@@ -375,9 +375,9 @@ export const GIANT: ShipSpec = {
   superstructure: [
     { min: vec(58, 13, -24), max: vec(74, 58, 24) },
     { min: vec(-122, 13, -23), max: vec(-106, 46, 23) },
-    { min: vec(-172, 13, -23), max: vec(-124, 34, 23) },
-    { min: vec(-103, 13, -24), max: vec(55, 36, 24) },
-    { min: vec(77, 13, -20), max: vec(140, 30, 20) },
+    { min: vec(-172, 13, -23), max: vec(-124, 34, 23), stow: true },
+    { min: vec(-103, 13, -24), max: vec(55, 36, 24), stow: true },
+    { min: vec(77, 13, -20), max: vec(140, 30, 20), stow: true },
   ],
   compartments: 12, repairTeams: 4, pumps: 10, crossFlood: 15, flammability: 1.2, engineRoom: -112,
 };
@@ -524,10 +524,10 @@ export function halfBreadth(spec: ShipSpec, x: number): number {
   return (spec.beam / 2) * f;
 }
 
-/** Whether a design-space point lies inside the ship's solid shape. */
-export function insideShip(spec: ShipSpec, p: Vec3): boolean {
+/** Whether a design-space point lies inside the ship's solid shape. `laden` is the share of its hold that is full. */
+export function insideShip(spec: ShipSpec, p: Vec3, laden = 1): boolean {
   if (Math.abs(p.x) <= spec.length / 2 && p.y >= -spec.draft && p.y <= spec.freeboard
     && Math.abs(p.z) <= halfBreadth(spec, p.x)) return true;
-  return spec.superstructure.some(({ min, max }) =>
-    p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y && p.z >= min.z && p.z <= max.z);
+  return spec.superstructure.some(({ min, max, stow }) =>
+    p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= (stow ? min.y + (max.y - min.y) * laden : max.y) && p.z >= min.z && p.z <= max.z);
 }

@@ -5,7 +5,7 @@ import type { Ship } from './ship';
 import { moneyText, type Result } from './trade';
 import type { World } from './world';
 
-export type PlantKind = 'farm' | 'mine' | 'oilfield' | 'steelworks' | 'carworks' | 'machineworks' | 'electronics' | 'munitions' | 'shipyard' | 'fishery' | 'gasterminal';
+export type PlantKind = 'farm' | 'mine' | 'oilfield' | 'steelworks' | 'carworks' | 'machineworks' | 'electronics' | 'munitions' | 'shipyard' | 'fishery' | 'gasterminal' | 'sawmill' | 'chemworks' | 'refinery' | 'cementworks' | 'ranch';
 export interface PlantType {
   name: string;
   price: number;
@@ -23,6 +23,11 @@ export const PLANTS: Readonly<Record<PlantKind, PlantType>> = {
   steelworks: { name: 'Steelworks', price: 700_000, income: 140_000, makes: 'steel', needs: ['coal'], summary: 'Makes steel. Needs coal.' },
   carworks: { name: 'Car factory', price: 900_000, income: 180_000, makes: 'vehicles', needs: ['steel'], summary: 'Makes vehicles. Needs steel.' },
   machineworks: { name: 'Machine works', price: 1_000_000, income: 200_000, makes: 'machinery', needs: ['steel'], summary: 'Makes machinery. Needs steel.' },
+  sawmill: { name: 'Sawmill', price: 450_000, income: 90_000, makes: 'timber', needs: [], summary: 'Makes timber.' },
+  ranch: { name: 'Cattle ranch', price: 650_000, income: 115_000, makes: 'livestock', needs: ['grain'], summary: 'Raises livestock. Needs grain. Only livestock carriers can carry it.' },
+  cementworks: { name: 'Cement works', price: 500_000, income: 100_000, makes: 'cement', needs: ['coal'], summary: 'Makes cement. Needs coal.' },
+  refinery: { name: 'Refinery', price: 1_400_000, income: 250_000, makes: 'fuel', needs: ['oil'], summary: 'Makes refined fuel for fuel tankers. Needs crude oil.' },
+  chemworks: { name: 'Chemical works', price: 1_300_000, income: 235_000, makes: 'chemicals', needs: ['oil'], summary: 'Makes chemicals, which only chemical tankers carry. Needs crude oil.' },
   electronics: { name: 'Electronics plant', price: 1_500_000, income: 300_000, makes: 'electronics', needs: [], summary: 'Makes electronics.' },
   fishery: { name: 'Fishery', price: 600_000, income: 110_000, makes: 'food', needs: [], summary: 'Makes fresh food. Only refrigerated ships can carry it.' },
   gasterminal: { name: 'Gas terminal', price: 1_300_000, income: 220_000, makes: 'gas', needs: [], summary: 'Makes liquid gas. Only gas carriers can carry it.' },
@@ -112,13 +117,15 @@ export class Estate {
     this.nextId = s.nextId;
     for (const port of this.land.ports) this.supply(port);
   }
-  /** Games from before there was fresh food and gas get the places that make them. */
+  /** Games from before some of the goods existed get the places that make them. */
   modernise(): void {
     PORT_TRADE.forEach(({ makes }, portId) => {
-      for (const kind of ['fishery', 'gasterminal'] as const) {
+      for (const kind of ['fishery', 'gasterminal', 'sawmill', 'chemworks', 'refinery', 'cementworks', 'ranch'] as const) {
         if (makes.includes(PLANTS[kind].makes!) && !this.plantsAt(portId).some((p) => p.kind === kind)) this.plants.push({ id: this.nextId++, kind, portId, mine: false });
       }
-      this.supply(this.land.ports[portId]!);
+      const port = this.land.ports[portId]!;
+      port.needs = [...new Set([...port.needs, ...PORT_TRADE[portId]!.needs])];
+      this.supply(port);
     });
   }
 
@@ -343,6 +350,12 @@ export class Estate {
     companies.charge(owner, 'dues', -paid);
     if (paid) this.world.politics!.change(YOU, owner, 0.5, 'Your ships pay dues in its harbours');
     return paid;
+  }
+
+  /** The player's own harbour has been dredged. */
+  deepen(portId: number, maxLength: number): void {
+    this.land.ports[portId]!.maxLength = maxLength;
+    this.revision++;
   }
 
   // ---- Simulation ------------------------------------------------------------------------------

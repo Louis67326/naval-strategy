@@ -5,8 +5,8 @@ import type { World } from '../sim/world';
 
 /** One thing to do with a ship in harbour, and what the whole trip should bring. */
 export interface Deal {
-  kind: 'trip' | 'here';
-  /** Goods to buy here and sell there. Null: the cargo already aboard. */
+  kind: 'trip' | 'here' | 'people';
+  /** Goods to buy here and sell there. Null: the cargo already aboard, or passengers. */
   good: number | null;
   tonnes: number;
   portId: number;
@@ -46,7 +46,7 @@ export function deals(world: World, ship: Ship): Deal[] {
   const trade = world.trade!;
   const here = ship.dockedAt;
   const type = world.classOf(ship);
-  if (here === null || !type.capacity) return [];
+  if (here === null || !type.capacity && !type.cabins) return [];
   const hold = trade.hold(ship.id);
   const found: Deal[] = [];
   const trip = (portId: number): { fuel: number; dues: number; minutes: number } | null => {
@@ -63,6 +63,16 @@ export function deals(world: World, ship: Ship): Deal[] {
     return value + world.politics!.extra(YOU, portId, good, value);
   };
   const others = world.land!.ports.filter((p) => p.id !== here && p.maxLength >= ship.spec.length);
+
+  if (type.cabins) {
+    for (const p of others) {
+      const t = trip(p.id);
+      if (!t) continue;
+      const value = world.passengers!.expected(type, here, p.id, t.minutes * 60 + 40);
+      found.push({ kind: 'people', good: null, tonnes: type.cabins, portId: p.id, cost: 0, value, ...t, profit: value - t.fuel - t.dues });
+    }
+    return found.sort((a, b) => b.profit / (b.minutes + 1) - a.profit / (a.minutes + 1));
+  }
 
   if (hold.length) {
     const cost = hold.reduce((a, l) => a + l.paid, 0);

@@ -138,7 +138,7 @@ describe('building', () => {
     let n = 0;
     while (e.buildPlant(7, 'farm').ok) n++;
     expect(n + e.plants.filter((p) => p.portId === 7).length).toBe(6);
-    expect(PLANT_KINDS.length).toBe(11);
+    expect(PLANT_KINDS.length).toBe(16);
   });
 
   it('raises an island, then a harbour that ships can use and trade at', () => {

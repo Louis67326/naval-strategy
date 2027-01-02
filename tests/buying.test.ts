@@ -59,7 +59,7 @@ describe('buying a new ship', () => {
   it('is pointed out once a second ship can be paid for', () => {
     const world = atSea();
     expect(canGrow(world)).toBe(true);
-    world.trade!.money = 120_000;
+    world.trade!.money = 70_000;
     expect(canGrow(world)).toBe(false);
     world.trade!.money = 5_000_000;
     world.orderShip('coaster', 7);

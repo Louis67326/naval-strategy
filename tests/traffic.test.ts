@@ -74,5 +74,5 @@ it('saves and restores traffic exactly, and adds it to older games', () => {
   const world = loadGame(JSON.stringify(old));
   expect(world.traffic!.merchants().length).toBe(8);
   expect(world.mine.length).toBe(1);
-  for (const m of world.traffic!.merchants()) expect(cargoValue(m.foreign!.cargo)).toBeGreaterThan(0);
+  for (const m of world.traffic!.merchants()) expect(world.classOf(m).cabins ? m.foreign!.hopes : cargoValue(m.foreign!.cargo)).toBeGreaterThan(0);
 });

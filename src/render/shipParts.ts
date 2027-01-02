@@ -3,7 +3,7 @@ import type { Rng } from '../sim/math';
 import { halfBreadth, type GunSpec, type ShipSpec } from '../sim/shipSpec';
 import { Builder, GLASS } from './builder';
 import type { Hull } from './hull';
-import { CONTAINER, DECK, LIVERY, METAL, SOFT, WINDOWS } from './material';
+import { DECK, LIVERY, METAL, SOFT, WINDOWS } from './material';
 
 export type Place = [number, number, number];
 
@@ -319,11 +319,30 @@ export function foremast(b: Builder, hull: Hull, x: number, height: number): voi
   b.detail(() => b.rod([x, y + height * 0.8, -1.4], [x, y + height * 0.8, 1.4], 0.07, WHITE, 4).ladder(x - 0.6, y, 0, height * 0.75, STEEL));
 }
 
-/** One container with its frame and, close up, the door bars. */
-export function container(b: Builder, rng: Rng, x: number, y: number, z: number): void {
-  const color = CONTAINERS[Math.floor(rng.next() * CONTAINERS.length)]!;
-  b.of(CONTAINER, () => b.box(x, y, z, 12.2, 2.55, 2.45, color));
+/** Width of a row of containers, and height of a layer. */
+const ROW = 2.62;
+const LAYER = 2.65;
+/** Hatch cover with room for a block of containers on it. `uneven` rows differ by up to that many layers when the ship is full. */
+export function bay(b: Builder, rng: Rng, x: number, d: number, across: number, highest: number, uneven = 2, bridge = 5.4): void {
+  const wide = across * ROW;
+  b.box(x, d, 0, 12.6, 0.9, wide, 0x6b7274);
+  // Seen when there is nothing on it: panels, and the sockets that hold the lowest containers
+  b.detail(() => {
+    for (let z = -wide / 2 + 2 * ROW; z < wide / 2 - 1; z += 2 * ROW) b.box(x, d + 0.9, z, 12.4, 0.07, 0.16, 0x4f5658);
+    for (let row = 0; row < across; row++) for (const e of [-5.8, 5.8]) b.box(x + e, d + 0.9, (row - (across - 1) / 2) * ROW, 0.3, 0.06, 1.9, 0xa08a3a);
+  });
+  for (let row = 0; row < across; row++) {
+    const layers = highest - Math.floor(rng.next() * uneven);
+    for (let t = 0; t < layers; t++) b.containers.push({ x, y: d + 0.9 + t * LAYER, z: (row - (across - 1) / 2) * ROW, color: CONTAINERS[Math.floor(rng.next() * CONTAINERS.length)]! });
+  }
+  bridgeBetween(b, x + 6.7, d, wide / 2, bridge);
 }
+/** How many containers side by side fit on deck here. */
+export const abreast = (spec: ShipSpec, x: number, most: number): number =>
+  Math.min(most, 2 * Math.floor((Math.min(halfBreadth(spec, x + 6), halfBreadth(spec, x - 6)) - 1.3) / ROW) + 1);
+/** The same, as wide as the deck allows. */
+export const stack = (b: Builder, rng: Rng, spec: ShipSpec, x: number, d: number, most: number, highest: number, bridge = 5.4): void =>
+  bay(b, rng, x, d, abreast(spec, x, most), highest, 2, bridge);
 
 /** Narrow walkway between two stacks, from which the crew lash the containers. */
 export function bridgeBetween(b: Builder, x: number, d: number, half: number, height: number): void {
@@ -342,20 +361,6 @@ export function slab(b: Builder, outline: readonly (readonly [number, number])[]
   b.of(sides, () => { for (let i = 0; i < n; i++) b.face([at(i, y0), at(i + 1, y0), at(i + 1, y1), at(i, y1)], middle, color); });
   b.of(DECK, () => b.face(outline.map((_, i) => at(i, y1)), middle, roof));
   b.face(outline.map((_, i) => at(i, y0)), middle, color);
-}
-
-/** A block of containers. Only those that can be seen are drawn; a dark box fills the middle. `whole` draws all, for a block whose end can be seen. */
-export function stack(b: Builder, rng: Rng, spec: ShipSpec, x: number, d: number, most: number, highest: number, whole = false): void {
-  const across = Math.min(most, 2 * Math.floor((Math.min(halfBreadth(spec, x + 6), halfBreadth(spec, x - 6)) - 1.3) / 2.62) + 1);
-  b.box(x, d, 0, 12.6, 0.9, across * 2.62, 0x6b7274);
-  const heights = Array.from({ length: across }, () => highest - Math.floor(rng.next() * 2));
-  const low = whole ? 0 : Math.min(...heights) - 1;
-  if (low > 0 && across > 2) b.box(x, d + 0.9, 0, 11.9, low * 2.65, (across - 2) * 2.62, 0x3a3f42);
-  heights.forEach((tiers, row) => {
-    const edge = row === 0 || row === across - 1;
-    for (let t = edge ? 0 : low; t < tiers; t++) container(b, rng, x, d + 0.9 + t * 2.65, (row - (across - 1) / 2) * 2.62);
-  });
-  bridgeBetween(b, x + 6.7, d, (across * 2.62) / 2, 5.4);
 }
 
 /** Thick rubber fenders along the sides, at the height of the deck. */

@@ -1,4 +1,4 @@
-import { PAINTS } from '../render/paints';
+import { LIVERIES, PAINTS } from '../render/paints';
 import { bulkIn, shipClass } from '../sim/catalog';
 import { GOODS } from '../sim/market';
 import { STORE_NAME } from '../sim/ordnance';
@@ -99,7 +99,7 @@ export class PortPanel {
     return JSON.stringify([
       trade.orders.map((o) => minute(o.readyAt - world.time)),
       world.piracy!.wanted > 0, this.tab === 'law' && [world.piracy!.fine, world.piracy!.fine <= trade.money],
-      this.tab === 'ship' && [ship.upgrades, ship.paint, ship.name, UPGRADES.map((u) => world.upgradeProblem(ship.id, u)), world.salePrice(ship.id)],
+      this.tab === 'ship' && [ship.upgrades, ship.paint, ship.livery, ship.name, UPGRADES.map((u) => world.upgradeProblem(ship.id, u)), world.salePrice(ship.id)],
       ship.damage.damaged, world.ordnance.rearmCost(ship.id), this.tab === 'repair' && [world.repairCost(ship.id), world.repairCost(ship.id) <= trade.money],
       this.tab === 'market' && [
         this.good !== null && Math.round((50 * this.limit(this.good)) / (world.classOf(ship).capacity || 1)),
@@ -139,7 +139,7 @@ export class PortPanel {
     this.drawn = this.snapshot();
     if (this.tab !== 'yard') this.shop.hide();
 
-    const hold = type.capacity ? `hold ${Math.min(100, Math.round((100 * trade.filled(ship.id, type)) / type.capacity))}% full, ${tonnes(trade.loaded(ship.id))} of ${tonnes(type.capacity)}` : 'carries no cargo';
+    const hold = type.capacity ? `hold ${Math.min(100, Math.round((100 * trade.filled(ship.id, type)) / type.capacity))}% full, ${tonnes(trade.loaded(ship.id))} of ${tonnes(type.capacity)}` : type.cabins ? `cabins for ${type.cabins.toLocaleString('en-US')} passengers` : 'carries no cargo';
     this.panel.replaceChildren(
       make('header', {}, make('h2', { text: port.name }), make('div', { class: 'money', text: moneyText(trade.money) }),
         make('button', { class: 'square', icon: 'close', label: 'Close', on: () => this.hide() })),
@@ -166,13 +166,13 @@ export class PortPanel {
     const best = deal === all[0];
     const { name } = world.trade!.port(deal.portId);
     const what = deal.good === null ? 'the cargo' : GOODS[deal.good]!.name.toLowerCase();
-    const title = deal.kind === 'here' ? 'Sell the cargo here' : deal.good === null ? `Take the cargo to ${name}` : `${GOODS[deal.good]!.name} to ${name}`;
+    const title = deal.kind === 'here' ? 'Sell the cargo here' : deal.kind === 'people' ? `Passengers to ${name}` : deal.good === null ? `Take the cargo to ${name}` : `${GOODS[deal.good]!.name} to ${name}`;
     const word = deal.profit >= 0 ? 'Profit' : 'Loss';
     const facts = deal.kind === 'here' ? `The cargo cost ${moneyText(deal.cost)}.`
-      : [`${Math.max(1, Math.ceil(deal.minutes))} min at normal speed`, `sells for about ${rough(deal.value)}`, ...(deal.fuel > 1 ? [`fuel ${rough(deal.fuel)}`] : ['fuel is free']), ...(deal.dues ? [`dues ${moneyText(deal.dues)}`] : [])].join('  ·  ');
+      : [`${Math.max(1, Math.ceil(deal.minutes))} min at normal speed`, deal.kind === 'people' ? `fares about ${rough(deal.value)}` : `sells for about ${rough(deal.value)}`, ...(deal.fuel > 1 ? [`fuel ${rough(deal.fuel)}`] : ['fuel is free']), ...(deal.dues ? [`dues ${moneyText(deal.dues)}`] : [])].join('  ·  ');
     const go = make('button', { class: 'primary', on: () => this.follow(ship, deal),
       text: deal.kind === 'here' ? `Sell everything for ${moneyText(deal.value)}` : deal.good === null ? `Set sail for ${name}` : `Buy ${tonnes(deal.tonnes)} for ${moneyText(deal.cost)}` });
-    const seen = deal.kind === 'trip' ? world.time - world.trade!.reports[deal.portId]!.time : 0;
+    const seen = deal.kind === 'trip' && deal.good !== null ? world.time - world.trade!.reports[deal.portId]!.time : 0;
     const card = make('div', { class: 'card deal' },
       make('small', { text: best ? deal.kind === 'here' ? 'Best now' : 'Best trip from here: most money for the time' : 'Your choice' }),
       make('div', { class: 'line' }, make('h3', { text: title }), make('b', { class: `gain ${deal.profit >= 0 ? 'good' : 'bad'}`, text: `${word} ${deal.kind === 'here' ? moneyText(Math.abs(deal.profit)) : `about ${rough(Math.abs(deal.profit))}`}` })),
@@ -181,7 +181,7 @@ export class PortPanel {
     return [card, ...(others.length ? [make('div', { class: 'others' }, ...others.map((d) => {
       const there = world.trade!.port(d.portId).name;
       return make('button', { class: 'item', on: () => { this.chosen = keyOf(d); this.draw(true); } },
-        make('b', { text: d.kind === 'here' ? 'Sell here' : d.good === null ? `To ${there}` : `${GOODS[d.good]!.name} to ${there}` }),
+        make('b', { text: d.kind === 'here' ? 'Sell here' : d.kind === 'people' ? `Passengers to ${there}` : d.good === null ? `To ${there}` : `${GOODS[d.good]!.name} to ${there}` }),
         make('small', { class: d.profit >= 0 ? 'good' : 'bad', text: `${d.profit >= 0 ? 'Profit' : 'Loss'} ${rough(Math.abs(d.profit))}${d.kind === 'here' ? '' : `, ${Math.max(1, Math.ceil(d.minutes))} min`}` }));
     }))] : [])];
   }
@@ -209,6 +209,10 @@ export class PortPanel {
     const trade = this.world.trade!;
     const type = this.world.classOf(ship);
     const list = make('div', { class: 'scroll goods' }, ...this.trips(ship));
+    if (type.cabins) {
+      list.append(make('p', { class: 'card', text: 'Passengers come aboard as soon as you choose where to go, and pay when they arrive. Fast and comfortable ships earn more. Fares on one passage fall when many have just travelled, and rise again within minutes.' }));
+      return [list, make('div', { class: 'foot line' }, make('button', { class: 'leave', text: 'Choose on the map', icon: 'map', on: () => { this.hide(); this.actions.map(); } }))];
+    }
     list.append(make('div', { class: 'row head' },
       make('span', { text: 'Goods, $ per tonne' }), make('span', { text: 'Buy' }), make('span', { text: 'Sell' }),
       make('span', { text: 'Aboard' }), make('span', { text: 'Best sale elsewhere' })));
@@ -337,7 +341,9 @@ export class PortPanel {
         const name = prompt('Name of the ship', ship.name);
         if (name !== null) this.said(world.rename(ship.id, name).message);
       } })),
-      make('div', { class: 'card' }, make('h3', { text: 'Hull colour' }), colours),
+      make('div', { class: 'card' }, make('h3', { text: 'Hull colour' }), colours,
+        make('h3', { text: 'Pattern' }), make('div', { class: 'colours patterns' }, ...LIVERIES.map((name, i) =>
+          make('button', { class: ship.livery === i ? 'on' : '', text: name, on: () => { world.decorate(ship.id, i); this.said(`${ship.name} has a new pattern.`); } })))),
       make('h3', { class: 'part', text: `Upgrades: ${ship.upgrades.length} of ${MAX_UPGRADES} fitted` }));
     for (const id of UPGRADES) {
       const text = upgradeText(type, id);

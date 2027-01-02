@@ -158,7 +158,7 @@ export class Hud {
       const type = world.classOf(ship);
       const lots = trade.hold(ship.id);
       const full = type.capacity ? Math.min(100, Math.round((100 * trade.filled(ship.id, type)) / type.capacity)) : 0;
-      this.text('cargo', lots.length ? `${lots.map((l) => `${GOODS[l.good]!.name} ${l.tonnes.toLocaleString('en-US')} t`).join(', ')}  ·  ${full}% full` : type.capacity ? 'Hold empty' : dive);
+      this.text('cargo', lots.length ? `${lots.map((l) => `${GOODS[l.good]!.name} ${l.tonnes.toLocaleString('en-US')} t`).join(', ')}  ·  ${full}% full` : type.capacity ? 'Hold empty' : ship.people ? `${ship.people.count.toLocaleString('en-US')} passengers` : type.cabins ? 'No passengers aboard' : dive);
       const doing = activity(world, ship);
       this.text('going', doing === 'You have the helm' || doing === 'Stopped' ? '' : doing);
     } else if (!gun) status = ship.waypoints ? 'On its own route. Move a slider to take over.' : 'You have the helm';

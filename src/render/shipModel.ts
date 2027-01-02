@@ -1,16 +1,22 @@
 import { Group, Mesh, type BufferGeometry, type MeshStandardMaterial } from 'three';
+import * as K from '../sim/newMerchants';
 import * as Q from '../sim/newWarships';
 import * as S from '../sim/shipSpec';
 import { armed, type ShipSpec } from '../sim/shipSpec';
-import { Builder } from './builder';
+import { Builder, type Slot } from './builder';
+import { deckCargo, deckOf, type DeckCargo } from './deckCargo';
 import { Hull, type HullStyle } from './hull';
 import { modelMaterial, newWear, type Wear } from './material';
 import * as M from './merchants';
+import * as O from './newMerchants';
 import { DARK, GREY, LIGHT, funnelOf, gunBarrels, turret, type Place } from './shipParts';
 import * as N from './newWarships';
 import * as W from './warships';
 
 export interface ShipModel {
+  spec: ShipSpec;
+  /** Whether the detailed shape is in place. */
+  detailed: boolean;
   /** Design-space group: origin amidships on the waterline. */
   root: Group;
   /** The same ship for close up and for a distance. Only one of each pair is shown. */
@@ -20,8 +26,10 @@ export interface ShipModel {
   turrets: { mount: Group; barrel: Group; length: number }[];
   /** Turning radar. */
   radar: Mesh | null;
-  /** Height of the containers on deck, from which a fire breaks out. */
+  /** Height of the cargo on deck, from which a fire breaks out. */
   cargo: number;
+  /** Containers on deck, of which as many are drawn as the ship has aboard. */
+  deck: { mesh: Mesh; from: DeckCargo; shown: number } | null;
   /** Top of the funnel, design space. */
   funnel: [number, number, number];
   /** The hull as drawn, or nothing for the round submarine. */
@@ -66,25 +74,49 @@ const DESIGNS = new Map<ShipSpec, Design>([
   [Q.MISSILE_SUBMARINE, { hull: null, funnel: [10, 11.3, 0], make: N.missileSubmarine }],
   [Q.AIRCRAFT_CARRIER, { hull: { side: 0x7b868e, deck: 0x50585e, flare: 0.1, sheer: 0 }, funnel: [-20, 34, 15.5], radar: [-4, 51, 15.5], make: N.aircraftCarrier }],
   [S.COASTER, { hull: { side: 0x2f5d46, deck: 0x6e4a35, flare: 0.15, sheer: 1.6, bulwark: 0.66 }, funnel: funnelOf(3.5, -33, 8, 8.5), radar: [-32, 23, 0], make: M.coaster }],
-  [S.CARGO_SHIP, { hull: { side: 0x1f4e6b, deck: 0x7a3b2e, flare: 0.12, sheer: 2, bulwark: 0.72, bulb: true }, funnel: funnelOf(6, -71, 15, 15.5), radar: [-70, 32.5, 0], cargo: 6, make: M.freighter }],
+  [S.CARGO_SHIP, { hull: { side: 0x1f4e6b, deck: 0x7a3b2e, flare: 0.12, sheer: 2, bulwark: 0.72, bulb: true }, funnel: funnelOf(6, -71, 15, 15.5), radar: [-70, 32.5, 0], make: M.freighter }],
   [S.TANKER, { hull: { side: 0x3b2f38, deck: 0x7d3d31, flare: 0.08, sheer: 2, bulwark: 0.8, bulb: true }, funnel: funnelOf(5, -87, 15, 17), radar: [-86, 33, 0], make: M.tanker }],
-  [S.CONTAINER_SHIP, { hull: { side: 0x27333b, deck: 0x69402f, flare: 0.25, sheer: 3, bulwark: 0.75, bulb: true }, funnel: funnelOf(8, -78, 12, 29), radar: [-77, 48, 0], cargo: 13, make: M.containerShip }],
-  [S.FEEDER, { hull: { side: 0xb5532c, deck: 0x6e4a35, flare: 0.2, sheer: 2, bulwark: 0.7, bulb: true }, funnel: funnelOf(4.5, -46, 9, 13), radar: [-45, 28, 0], cargo: 6, make: M.feeder }],
+  [S.CONTAINER_SHIP, { hull: { side: 0x27333b, deck: 0x69402f, flare: 0.25, sheer: 3, bulwark: 0.75, bulb: true }, funnel: funnelOf(8, -78, 12, 29), radar: [-77, 48, 0], make: M.containerShip }],
+  [S.FEEDER, { hull: { side: 0xb5532c, deck: 0x6e4a35, flare: 0.2, sheer: 2, bulwark: 0.7, bulb: true }, funnel: funnelOf(4.5, -46, 9, 13), radar: [-45, 28, 0], make: M.feeder }],
   [S.BULK_CARRIER, { hull: { side: 0x7a2f2a, deck: 0x6b3a30, flare: 0.06, sheer: 2, bulwark: 0.84, bulb: true }, funnel: funnelOf(6, -84, 14, 18), radar: [-83, 35, 0], make: M.bulkCarrier }],
   [S.REEFER, { hull: { side: 0xe7ebe8, deck: 0x5f7d75, flare: 0.25, sheer: 2.6, bulwark: 0.74, bulb: true }, funnel: funnelOf(6, -51, 14, 14.5), radar: [-50, 31.5, 0], make: M.reefer }],
   [S.CAR_CARRIER, { hull: { side: 0x2b5f8a, deck: 0x6d8a7c, flare: 0.1, sheer: 1.5, bulwark: 0.78, bulb: true }, funnel: [-72, 33, 0], radar: [54, 38.4, 0], cargo: 14, make: M.carCarrier }],
   [S.GAS_CARRIER, { hull: { side: 0x8f3b2b, deck: 0x7d4a3a, flare: 0.12, sheer: 2.4, bulwark: 0.78, bulb: true }, funnel: funnelOf(8, -98, 17, 24), radar: [-97, 43, 0], make: M.gasCarrier }],
   [S.SUPERTANKER, { hull: { side: 0x232a33, deck: 0x73392e, flare: 0.05, sheer: 2.2, bulwark: 0.88, bulb: true }, funnel: funnelOf(8.5, -140, 17, 22), radar: [-139, 41.5, 0], make: M.supertanker }],
-  [S.GIANT, { hull: { side: 0x1d5c63, deck: 0x69402f, flare: 0.25, sheer: 3.4, bulwark: 0.82, bulb: true }, funnel: [-114, 46.5, 0], radar: [67, 64, 0], cargo: 18, make: M.giant }],
+  [S.GIANT, { hull: { side: 0x1d5c63, deck: 0x69402f, flare: 0.25, sheer: 3.4, bulwark: 0.82, bulb: true }, funnel: [-114, 46.5, 0], radar: [67, 64, 0], make: M.giant }],
   [S.TUG, { hull: { side: 0xb8402a, deck: 0x6e4a35, flare: 0.25, sheer: 1.8, bulwark: 0.5 }, funnel: [-2.6, 12, 0], radar: [2.2, 17.6, 0], make: M.tug }],
   [S.SALVAGE_SHIP, { hull: { side: 0xd8702a, deck: 0x5d6a5c, flare: 0.25, sheer: 2, bulwark: 0.66, bulb: true }, funnel: [7.6, 16.5, 4.6], radar: [19, 25.5, 0], make: M.salvageShip }],
   [S.SUPPLY_SHIP, { hull: { side: 0x8b979e, deck: 0x50585e, flare: 0.25, sheer: 2.6, bulwark: 0.8, bulb: true }, funnel: [-64, 32, 0], radar: [41.5, 30.4, 0], make: M.supplyShip }],
+  [K.HARBOUR_BARGE, { hull: { side: 0x35506a, deck: 0x6e4a35, flare: 0.05, sheer: 0.9, bulwark: 0.8 }, funnel: [-29, 8, 0], radar: [-25.8, 13, 0], make: O.barge }],
+  [K.SAILING_FREIGHTER, { hull: { side: 0xe7ebe8, deck: 0x8d7350, flare: 0.3, sheer: 2.4, bulwark: 0.8 }, funnel: [-36.5, 9.5, 0], radar: [-34.4, 10.7, 0], make: O.sailer }],
+  [K.FAST_COURIER, { hull: { side: 0xd8a02c, deck: 0x565e63, flare: 0.4, sheer: 1.4 }, funnel: [-5.2, 8.6, 0], radar: [1.9, 14.9, 0], make: O.courier }],
+  [K.TIMBER_CARRIER, { hull: { side: 0x2f5f4a, deck: 0x6e4a35, flare: 0.12, sheer: 2, bulwark: 0.74, bulb: true }, funnel: funnelOf(5, -60.5, 12, 15.5), radar: [-59.5, 31.6, 0], make: O.timberCarrier }],
+  [K.CHEMICAL_TANKER, { hull: { side: 0x7a4f2f, deck: 0x3f6a58, flare: 0.1, sheer: 2, bulwark: 0.8, bulb: true }, funnel: funnelOf(5, -58.5, 14, 15.5), radar: [-57.5, 31.6, 0], make: O.chemicalTanker }],
+  [K.FUEL_TANKER, { hull: { side: 0x8f2f2a, deck: 0x59665f, flare: 0.08, sheer: 2, bulwark: 0.82, bulb: true }, funnel: funnelOf(5.5, -78, 15, 18), radar: [-77, 34.6, 0], make: O.fuelTanker }],
+  [K.CEMENT_CARRIER, { hull: { side: 0x3f5a6a, deck: 0x77746a, flare: 0.1, sheer: 1.8, bulwark: 0.78, bulb: true }, funnel: funnelOf(4.6, -49, 11, 13), radar: [-48, 28.7, 0], make: O.cementCarrier }],
+  [K.SHORT_SEA_CONTAINER, { hull: { side: 0x35708a, deck: 0x6e4a35, flare: 0.22, sheer: 2.2, bulwark: 0.8, bulb: true }, funnel: [-70.5, 19.5, 0], radar: [51.1, 30.2, 0], make: O.shortSea }],
+  [K.ORE_CARRIER, { hull: { side: 0x6a3a2a, deck: 0x5f382d, flare: 0.05, sheer: 2.2, bulwark: 0.87, bulb: true }, funnel: funnelOf(7, -127, 18, 23), radar: [-126, 41.1, 0], make: O.oreCarrier }],
+  [K.GIANT_GAS_CARRIER, { hull: { side: 0x27506a, deck: 0x77583f, flare: 0.1, sheer: 2.4, bulwark: 0.84, bulb: true }, funnel: funnelOf(11, -151, 18, 33), radar: [-150, 55.1, 0], make: O.giantGas }],
+  [K.NUCLEAR_FREIGHTER, { hull: { side: 0xe7ebe8, deck: 0x4f6a72, flare: 0.3, sheer: 3, bulwark: 0.84, bulb: true }, funnel: [-82, 37, 0], radar: [-70.4, 42.1, 0], make: O.nuclearFreighter }],
+  [K.HEAVY_LIFT_SHIP, { hull: { side: 0xd8a02c, deck: 0x59665f, flare: 0.15, sheer: 2.2, bulwark: 0.8, bulb: true }, funnel: [47.5, 21.6, 0], radar: [58, 35.2, 0], make: O.heavyLift }],
+  [K.LIVESTOCK_CARRIER, { hull: { side: 0x2f6f6a, deck: 0x6e4a35, flare: 0.15, sheer: 2, bulwark: 0.8, bulb: true }, funnel: [-54, 27.5, 0], radar: [42.6, 30, 0], make: O.livestockCarrier }],
+  [K.FERRY, { hull: { side: 0x1f5f8a, deck: 0x4f7f6a, flare: 0.15, sheer: 1.6, bulwark: 0.8 }, funnel: [-22.5, 23, 0], radar: [23.6, 24.9, 0], make: O.ferry }],
+  [K.FAST_FERRY, { hull: { side: 0xd8502a, deck: 0x565e63, flare: 0.1, sheer: 1 }, funnel: [-21, 15.6, 7], radar: [7.6, 19, 0], make: O.fastFerry }],
+  [K.CRUISE_SHIP, { hull: { side: 0xeef0ee, deck: 0xa9855a, flare: 0.25, sheer: 2.4, bulwark: 0.86, bulb: true }, funnel: [-71, 53.5, 0], radar: [67.5, 52.5, 0], make: O.cruiseShip }],
+  [K.OCEAN_LINER, { hull: { side: 0x1b2430, deck: 0xa9855a, flare: 0.3, sheer: 4, bulwark: 0.86 }, funnel: [20, 44.5, 0], radar: [64.6, 34.6, 0], make: O.oceanLiner }],
+  [K.TRAWLER, { hull: { side: 0x1f6f8a, deck: 0x7a6248, flare: 0.25, sheer: 2, bulwark: 0.45 }, funnel: [0, 9.6, 0], radar: [5.2, 15, 0], make: O.trawler }],
+  [K.FACTORY_TRAWLER, { hull: { side: 0x1f4f7a, deck: 0x6a5a48, flare: 0.25, sheer: 2.4, bulwark: 0.7, bulb: true }, funnel: [-1.6, 21, 5.2], radar: [19.6, 29, 0], make: O.factoryTrawler }],
+  [K.HALF_SUBMERSIBLE, { hull: { side: 0xd8702a, deck: 0x6f5a4a, flare: 0.05, sheer: 0.4 }, funnel: [-100, 30, 17.4], radar: [86.1, 42.1, 0], make: O.halfSubmersible }],
+  [K.FIREBOAT, { hull: { side: 0xc2281f, deck: 0x565e63, flare: 0.3, sheer: 1.6, bulwark: 0.6 }, funnel: [-6.6, 9.8, 2.9], radar: [4.2, 13.7, 0], make: O.fireboat }],
+  [K.SURVEY_SHIP, { hull: { side: 0x1f7f8a, deck: 0x4f6f66, flare: 0.25, sheer: 2.2, bulwark: 0.72, bulb: true }, funnel: [1.8, 19.3, 4.6], radar: [15.6, 28.9, 0], make: O.surveyShip }],
+  [K.REPAIR_SHIP, { hull: { side: 0x3f6f5a, deck: 0x5d6a5c, flare: 0.2, sheer: 2.4, bulwark: 0.8, bulb: true }, funnel: [-19, 28.6, 0], radar: [1, 33.1, 0], make: O.repairShip }],
+  [K.DREDGER, { hull: { side: 0x2f6f9a, deck: 0x6e4a35, flare: 0.12, sheer: 1.8, bulwark: 0.76, bulb: true }, funnel: [-47, 18.4, 3], radar: [35.6, 26.1, 0], make: O.dredger }],
 ]);
 
 export const designOf = (spec: ShipSpec): { radar?: Place } => DESIGNS.get(spec)!;
 export const MODELLED: readonly ShipSpec[] = [...DESIGNS.keys()];
 
-interface Shapes { fine: BufferGeometry; simple: BufferGeometry; radar: BufferGeometry | null; hatches: Place[]; turrets: { mount: BufferGeometry; barrel: BufferGeometry }[] }
+interface Shapes { /** Made when first asked for. */ readonly fine: BufferGeometry; readonly ready: boolean; simple: BufferGeometry; deck: DeckCargo | null; radar: BufferGeometry | null; hatches: Place[]; turrets: { mount: BufferGeometry; barrel: BufferGeometry }[] }
 const shapes = new Map<ShipSpec, Shapes>();
 
 /** Height over the deck of the flag at the stern. */
@@ -119,6 +151,7 @@ export function shapesOf(spec: ShipSpec): Shapes {
   const design = DESIGNS.get(spec);
   if (!design) throw new Error(`No model for ${spec.name}`);
   let hatches: Place[] = [];
+  let containers: readonly Slot[] = [];
   const whole = (fine: boolean): BufferGeometry => {
     const b = new Builder(fine);
     const hull = new Hull(spec, design.hull ?? { side: GREY, deck: GREY, flare: 0, sheer: 0 });
@@ -131,7 +164,7 @@ export function shapesOf(spec: ShipSpec): Shapes {
       b.post(x, y - 0.55, z, 0.18, 0.85, 0.85, DARK).post(x, y - 0.4 - down, z, down, down > 1 ? 0.75 : 0.3, 0.28, LIGHT);
     }
     lights(b, spec, design.funnel);
-    hatches = b.hatches;
+    if (!fine) { hatches = b.hatches; containers = b.containers; }
     return b.geometry();
   };
   let radar: BufferGeometry | null = null;
@@ -139,8 +172,12 @@ export function shapesOf(spec: ShipSpec): Shapes {
     const wide = armed(spec) ? (spec.length < 60 ? 3 : 4.6) : 3.4;
     radar = new Builder().box(0, 0.35, 0, 0.5, 0.55, wide, armed(spec) ? DARK : 0xe2e5e2).post(0, -0.4, 0, 0.8, 0.22, 0.22, DARK).geometry();
   }
+  const simple = whole(false);
+  let detailed: BufferGeometry | null = null;
   s = {
-    fine: whole(true), simple: whole(false), radar, hatches,
+    get fine() { return (detailed ??= whole(true)); },
+    get ready() { return detailed !== null; },
+    simple, radar, hatches, deck: deckCargo(containers),
     turrets: (spec.guns ?? []).map((gun) => {
       const mount = new Builder();
       turret(mount, gun);
@@ -159,6 +196,7 @@ export function buildShip(spec: ShipSpec): ShipModel {
   const wear = newWear(spec.submarine ? 0.08 : armed(spec) ? 0.1 : 0.3);
   wear.uSections.value.set(-spec.length / 2, spec.length / spec.compartments);
   wear.uPaint.value.set(design.hull?.side ?? 0x262b2f);
+  wear.uLivery.value.set(0, spec.length / 2, spec.freeboard);
   wear.uBreak.value.z = spec.submarine ? 1e4 : spec.superstructure.reduce((a, b) => Math.max(a, b.max.y), spec.freeboard) + 0.5;
   const skin = modelMaterial(wear);
   const fittings = modelMaterial(newWear(wear.uAge.value));
@@ -169,7 +207,7 @@ export function buildShip(spec: ShipSpec): ShipModel {
     to.add(mesh);
     return mesh;
   };
-  const fine = [part(s.fine, skin, root)];
+  const fine = [part(s.ready ? s.fine : s.simple, skin, root)];
   const simple = part(s.simple, skin, root);
   let radar: Mesh | null = null;
   if (s.radar && design.radar) {
@@ -187,5 +225,23 @@ export function buildShip(spec: ShipSpec): ShipModel {
     root.add(mount);
     return { mount, barrel, length: gun.barrelLength };
   });
-  return { root, fine, simple, turrets, radar, funnel: [...design.funnel], cargo: design.cargo ?? 0, hull: design.hull && new Hull(spec, design.hull), wear, colour: design.hull?.side ?? 0x262b2f, materials: [skin, fittings] };
+  let deck: ShipModel['deck'] = null;
+  if (s.deck) { deck = { mesh: part(deckOf(s.deck), skin, root), from: s.deck, shown: 0 }; loadDeck(deck, 0); }
+  return { root, spec, detailed: s.ready, fine, simple, turrets, radar, deck, funnel: [...design.funnel], cargo: design.cargo ?? 0, hull: design.hull && new Hull(spec, design.hull), wear, colour: design.hull?.side ?? 0x262b2f, materials: [skin, fittings] };
+}
+
+/** Gives a ship its detailed shape. Returns whether that had to be made first, which takes a moment. */
+export function fitDetail(model: ShipModel): boolean {
+  const s = shapesOf(model.spec);
+  const made = !s.ready;
+  model.fine[0]!.geometry = s.fine;
+  model.detailed = true;
+  return made;
+}
+
+/** Shows this many containers. */
+export function loadDeck(deck: NonNullable<ShipModel['deck']>, count: number): void {
+  deck.shown = count;
+  deck.mesh.geometry.setDrawRange(0, deck.from.corners[count]!);
+  deck.mesh.visible = count > 0;
 }

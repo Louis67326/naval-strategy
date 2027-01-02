@@ -120,6 +120,9 @@ export class Piracy {
   /** Something fired by the player's ship struck someone else's. `weight` is 1 for a shell. */
   onHit(shooter: Ship, victim: Ship, weight = 1): void {
     const f = victim.foreign!;
+    // A shell meant for somebody else: a warship that merely stood in the way does not join in.
+    const aim = this.world.weapons(shooter.id)?.aim;
+    if (f.role === 'escort' && f.prey === null && aim?.kind === 'ship' && aim.shipId !== victim.id) return;
     this.crime(shooter, f.role !== 'merchant' ? 0.03 : f.surrendered ? 0.3 * weight : 0.12 * weight, victim);
     this.scare(victim, 0.3 * weight);
   }

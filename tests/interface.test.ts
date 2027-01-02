@@ -66,7 +66,10 @@ describe('finding a ship to buy', () => {
     expect(all.length).toBe(SHIP_CLASSES.filter((c) => c.group === 'cargo').length);
     expect(all.map((c) => c.price)).toEqual(all.map((c) => c.price).sort((a, b) => a - b));
     const small = findShips(world, { group: 'cargo', price: null, harbour: 'all', sort: 'size' });
-    expect(small.map((c) => c.id)).toEqual(['feeder', 'coaster']);
+    const shortest = Math.min(...world.land!.ports.map((p) => p.maxLength));
+    expect(small.map((c) => c.id).sort()).toEqual(SHIP_CLASSES.filter((c) => c.group === 'cargo' && c.spec.length <= shortest).map((c) => c.id).sort());
+    expect(small.map((c) => c.capacity)).toEqual(small.map((c) => c.capacity).sort((a, b) => b - a));
+    expect(small.map((c) => c.id)).toContain('coaster');
     for (const c of findShips(world, { group: 'war', price: 2_000_000, harbour: null, sort: 'speed' })) expect(priceOf(world, c)).toBeLessThanOrEqual(2_000_000);
     expect(findShips(world, { group: 'war', price: 'money', harbour: null, sort: 'price' })).toEqual([]);
   });

@@ -26,7 +26,8 @@ import { plume, strew } from './plume';
 import { Portraits } from './portraits';
 import { PAINTS } from './paints';
 import { HelpersView } from './helpersView';
-import { MODELLED, buildShip, flagHeight, shapesOf, type ShipModel } from './shipModel';
+import { containersFor } from './deckCargo';
+import { buildShip, fitDetail, flagHeight, loadDeck, type ShipModel } from './shipModel';
 import { Sky } from './sky';
 import { WIND, WeatherView } from './weatherView';
 
@@ -40,10 +41,14 @@ interface ShipView {
   broken: number;
   /** Where the guns stand on a whole ship. */
   mounts: Vector3[];
+  /** Containers on deck as they come aboard or go ashore, or nothing before the first look. */
+  stowed: number | null;
 }
 
 const NORMAL_FOV = 50;
 const SCOPE_FOV = 9;
+/** Seconds to fill an empty deck with containers. */
+const LOADING = 8;
 const DECK_LIGHT = new Color(1, 0.82, 0.6);
 const FIRELIGHT = new Color(1, 0.42, 0.12);
 const BEAM_LIGHT = new Color(0.8, 0.9, 1);
@@ -111,8 +116,6 @@ export class View {
     this.effects3d.particles.wind = WIND;
     this.scene.add(this.ocean.mesh, this.sky.mesh);
 
-    // Made now, so that no ship costs a moment when it first comes into sight.
-    for (const spec of MODELLED) shapesOf(spec);
     this.lamps = new Lamps(this.scene);
     this.picture = new Picture(this.renderer);
 
@@ -165,7 +168,7 @@ export class View {
       group.add(model.root);
       this.scene.add(group);
       view = { ship, group, model, ghost: false, smoke: 0, burning: 0, bubbles: 0, spray: 0, oil: 0, close: true, scars: new Scars(ship, model.hull, model.wear), was: new Vector3(ship.position.x, ship.position.y, ship.position.z),
-        sign: new Sign(ship, model.wear, NO_SIGN), screw: this.life.fitScrew(ship.spec, model.root), broken: 0, mounts: model.turrets.map((t) => t.mount.position.clone()) };
+        sign: new Sign(ship, model.wear, NO_SIGN), screw: this.life.fitScrew(ship.spec, model.root), broken: 0, mounts: model.turrets.map((t) => t.mount.position.clone()), stowed: null };
       this.ships.push(view);
     }
     return view;
@@ -204,12 +207,14 @@ export class View {
       this.scene.remove(view.group);
       for (const m of view.model.materials) m.dispose(); // the shapes are shared with other ships
       view.sign.dispose();
+      if (view.model.deck) view.model.deck.from.spare.push(view.model.deck.mesh.geometry);
       this.ships.splice(this.ships.indexOf(view), 1);
     }
     this.land?.flags.start();
     this.life.start();
     for (const ship of this.world.ships) this.poseShip(this.viewOf(ship), alpha, dt);
     this.life.end(this.gone, (s) => this.groupOf(s));
+    this.prepare(dt);
     this.placeCamera(followed, aim, alpha, time, dt);
     this.helpers.update((s) => this.groupOf(s), alpha, dt, this.camera.position, time);
     // The sight stands among the masts of the ship, which would block the view.
@@ -319,6 +324,8 @@ export class View {
       barrel.position.x = gun.cooldown > 0 && gun.spec.barrels !== 8 ? -1.3 * (gun.spec.calibre / 127) * Math.exp(-since * 4) : 0;
     });
     model.wear.uPaint.value.set(ship.paint === null ? model.colour : PAINTS[ship.paint]?.colour ?? model.colour);
+    model.wear.uLivery.value.x = ship.livery;
+    this.showCargo(view);
     this.showDamage(view);
     this.showThroughWater(view);
     // The gun sight brings things nearer.
@@ -414,6 +421,27 @@ export class View {
     });
   }
 
+  /**
+   * Detailed shapes take a moment to make, so they are made when a kind of ship first comes near: the nearest first,
+   * one at a time and with a pause between them. Until then the simple shape stands in.
+   */
+  private prepare(dt: number): void {
+    this.rest -= dt;
+    if (this.rest > 0) return;
+    let next: ShipView | null = null;
+    let nearest = Infinity;
+    for (const v of this.ships) {
+      if (v.model.detailed) continue;
+      const away = v.group.position.distanceTo(this.camera.position) * (this.camera.fov / NORMAL_FOV);
+      if (away < nearest && away < 1.6 * this.effectsNow.detail) { next = v; nearest = away; }
+    }
+    // Those near the player at the start are made without a pause.
+    if (!next) { this.begun = true; return; }
+    if (fitDetail(next.model) && this.begun) this.rest = 0.4;
+  }
+  private rest = 0;
+  private begun = false;
+
   private chooseModel(view: ShipView): void {
     const seen = view.group.position.distanceTo(this.camera.position) * (this.camera.fov / NORMAL_FOV);
     view.close = seen < this.effectsNow.detail * (view.close ? 1.1 : 1);
@@ -422,6 +450,19 @@ export class View {
   private showModel(view: ShipView, close: boolean): void {
     for (const m of view.model.fine) m.visible = close;
     view.model.simple.visible = !close;
+  }
+
+  /** As many containers on deck as the ship has cargo aboard: a tenth of them for a tenth of a full load. */
+  private showCargo(view: ShipView): void {
+    const { deck } = view.model;
+    if (!deck) return;
+    const { count } = deck.from;
+    const aboard = containersFor(count, this.world.laden(view.ship));
+    // Cranes take a few seconds to load and unload.
+    const step = (this.gone * count) / LOADING;
+    view.stowed = view.stowed === null ? aboard : view.stowed + clamp(aboard - view.stowed, -step, step);
+    const shown = Math.round(view.stowed);
+    if (shown !== deck.shown) loadDeck(deck, shown);
   }
 
   /** Scorched holes on the hull, fires, and the boil of water over a sinking ship. */
@@ -437,7 +478,7 @@ export class View {
       let pick = Math.random() * heat;
       const i = Math.max(0, damage.fire.findIndex((f) => (pick -= f) < 0));
       this.effects3d.blaze(this.earlier(view, vec(
-        damage.centreX(i) + (Math.random() - 0.5) * damage.length, ship.spec.freeboard + view.model.cargo + 1,
+        damage.centreX(i) + (Math.random() - 0.5) * damage.length, (view.model.deck?.from.tops[view.model.deck.shown] || ship.spec.freeboard + view.model.cargo) + 1,
         (Math.random() - 0.5) * damage.halfWidth[i]!), share), damage.fire[i]!, dt * (1 - share));
     }, 60);
     // Fuel leaks from a holed ship, and much more from one that goes down.

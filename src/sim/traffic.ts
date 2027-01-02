@@ -1,5 +1,5 @@
 import { shipClass, type ShipClass } from './catalog';
-import { MANNERS, type Company } from './companies';
+import { MANNERS, liveryOf, type Company } from './companies';
 import { newStop, planLoad, type Stop } from './fleet';
 import { GOODS } from './market';
 import type { Ship } from './ship';
@@ -30,7 +30,7 @@ export interface Foreign {
   retiring: boolean;
   /** Shells left in the magazines. Only the navy counts them. */
   shells?: number;
-  /** Profit expected from the cargo aboard. */
+  /** Profit expected from the cargo or passengers aboard. */
   hopes?: number;
   /** Its engine has failed, until then unless someone helps. */
   broken?: number;
@@ -93,11 +93,12 @@ export class Traffic {
   launch(company: Company, classId: string, portId?: number): Ship {
     const { world } = this;
     const type = shipClass(classId);
-    const ports = world.land!.ports.filter((p) => p.maxLength >= type.spec.length && p.makes.some((g) => !type.refuses.includes(g)));
+    const ports = world.land!.ports.filter((p) => p.maxLength >= type.spec.length && (type.cabins || p.makes.some((g) => !type.refuses.includes(g))));
     const port = portId ?? this.pick(ports).id;
     const ship = world.berthNew(type.spec, port);
     ship.name = world.freshName(false, Math.floor(world.rng.next() * 997));
     ship.paint = company.paint;
+    ship.livery = liveryOf(company.paint);
     ship.foreign = {
       company: company.name, role: 'merchant', cargo: [], bound: null, nextAt: world.time + world.rng.range(10, 120),
       courage: world.rng.range(0.4, 1.5), fear: 0, threats: 0, surrendered: false, robbed: false, prey: null, retiring: false,
@@ -155,6 +156,8 @@ export class Traffic {
     f.cargo = [];
     f.robbed = false;
     f.hopes = 0;
+    f.bound = to;
+    if (type.cabins) { f.hopes = world.passengers!.expected(type, from, to, world.companies!.passage(type, from, to)); return; }
     const most = LOT_VALUE * MANNERS[company.character].daring * world.rng.range(0.6, 1.4);
     for (const { good, tonnes } of planLoad(markets[from]!, markets[to]!, type, stop, 0, Math.max(0, 0.95 * company.money), inbound)) {
       const n = Math.min(tonnes, Math.floor(most / GOODS[good]!.base));
@@ -166,7 +169,6 @@ export class Traffic {
       f.hopes += markets[to]!.valueOf(good, inbound[good]! + n) - markets[to]!.valueOf(good, inbound[good]!) - paid - world.politics!.laws.duty * n * GOODS[good]!.base;
     }
     f.hopes = Math.max(0, Math.round(f.hopes));
-    f.bound = to;
   }
 
   private depart(ship: Ship): void { this.world.sendTo(ship, ship.foreign!.bound!); }
@@ -248,6 +250,8 @@ export class Traffic {
     }
     f.cargo = [];
     f.hopes = 0;
+    const ashore = world.passengers!.land(ship);
+    if (ashore && company) world.companies!.enter(company, 'cargo', ashore.money);
   }
 
   /** Sail to the nearest port and leave the game there. */

@@ -19,14 +19,38 @@ const firepower = (c: ShipClass): number => (c.spec.guns ?? []).reduce((a, g) =>
 
 /** One job for each ship, and how well any ship does it. Zero if it cannot. */
 const JOBS: Record<string, (c: ShipClass) => number> = {
-  coaster: (c) => (carries(c, 'grain') ? 1 / c.price : 0),
+  barge: (c) => (carries(c, 'grain') ? 1 / c.price : 0),
+  coaster: (c) => (carries(c, 'grain') >= 3000 ? 1 / c.price : 0),
+  sailer: (c) => (c.group === 'cargo' && !c.fuel ? 1 / c.price : 0),
+  cement: (c) => carries(c, 'cement') / c.price,
   feeder: (c) => (fits(c) === ports.length ? carries(c, 'steel') * knots(c) : 0),
-  freighter: (c) => carries(c, 'steel') / c.price,
+  freighter: (c) => carries(c, 'electronics') / c.price,
+  timber: (c) => carries(c, 'timber') / c.price,
+  courier: (c) => (c.group === 'cargo' ? knots(c) : 0),
+  livestock: (c) => carries(c, 'livestock'),
   bulk: (c) => carries(c, 'grain') / c.price,
+  shortsea: (c) => (c.price < 1e6 ? carries(c, 'electronics') * knots(c) : 0),
+  heavylift: (c) => (c.price < 2e6 ? carries(c, 'machinery') : 0),
+  chemical: (c) => carries(c, 'chemicals'),
+  fueltanker: (c) => carries(c, 'fuel') / c.price,
+  ore: (c) => (carries(c, 'coal') > 50000 ? carries(c, 'coal') / c.price : 0),
+  nuclear: (c) => (knots(c) > 28 ? carries(c, 'electronics') : 0),
   reefer: (c) => carries(c, 'food'),
   tanker: (c) => carries(c, 'oil') / c.price,
   carcarrier: (c) => (c.price < 2e6 ? carries(c, 'vehicles') * knots(c) : 0) / c.turnaround,
-  gas: (c) => carries(c, 'gas'),
+  gas: (c) => carries(c, 'gas') / c.price,
+  giantgas: (c) => carries(c, 'gas'),
+  ferry: (c) => (c.cabins ?? 0) / c.price,
+  fastferry: (c) => (c.cabins ? knots(c) : 0),
+  cruise: (c) => c.cabins ?? 0,
+  liner: (c) => c.comfort ?? 0,
+  trawler: (c) => (c.group === 'fishing' ? 1 / c.price : 0),
+  factorytrawler: (c) => Number(!!c.freezes),
+  fireboat: (c) => Number(c.spec.work === 'fight'),
+  survey: (c) => Number(c.spec.work === 'survey'),
+  dredger: (c) => Number(c.spec.work === 'dredge'),
+  repair: (c) => Number(c.spec.work === 'mend'),
+  halfsub: (c) => Number(c.spec.work === 'carry'),
   container: (c) => (knots(c) > 20 ? carries(c, 'machinery') / c.price : 0),
   supertanker: (c) => carries(c, 'oil'),
   giant: (c) => carries(c, 'electronics') * knots(c),
@@ -59,7 +83,7 @@ const JOBS: Record<string, (c: ShipClass) => number> = {
 
 describe('every ship', () => {
   it('is the best choice for some job', () => {
-    expect(SHIP_CLASSES).toHaveLength(36);
+    expect(SHIP_CLASSES).toHaveLength(60);
     for (const c of SHIP_CLASSES) {
       const job = JOBS[c.id]!;
       const rivals = SHIP_CLASSES.filter((o) => o !== c && job(o) >= job(c)).map((o) => o.id);
@@ -108,9 +132,11 @@ describe('upgrades, names and colours', () => {
     expect(world.rename(ship.id, '  Sea   Otter ').ok).toBe(true);
     expect(world.rename(ship.id, ' ').ok).toBe(false);
     world.paint(ship.id, 3);
+    world.decorate(ship.id, 2);
     const copy = loadGame(saveGame(world));
     expect(copy.mine[0]!.name).toBe('Sea Otter');
     expect(copy.mine[0]!.paint).toBe(3);
+    expect(copy.mine[0]!.livery).toBe(2);
     expect(copy.classOf(copy.mine[0]!)).toBe(world.classOf(ship));
     expect(saveGame(copy)).toBe(saveGame(world));
     for (let i = 0; i < 600; i++) { world.step(); copy.step(); }
@@ -145,4 +171,21 @@ it('games saved before the new ships still load, with the new goods for sale', (
   for (const r of world.trade!.reports) expect(r.quotes).toHaveLength(GOODS.length);
   for (const m of world.trade!.markets) for (const s of m.stock) expect(s).toBeGreaterThan(0);
   for (let i = 0; i < 300; i++) world.step();
+});
+
+it('games saved before the passengers, fishing and factories of this size still load', () => {
+  const old = JSON.parse(saveGame(createTradingGame(3, true)));
+  old.version = 13;
+  const before = 9;
+  old.trade.stocks = old.trade.stocks.map((s: number[]) => s.slice(0, before));
+  for (const r of old.trade.reports) r.quotes = r.quotes.slice(0, before);
+  const later = ['sawmill', 'ranch', 'cementworks', 'refinery', 'chemworks'];
+  old.estate.plants = old.estate.plants.filter((p: { kind: string }) => !later.includes(p.kind));
+  delete old.people; delete old.support.jobs;
+  for (const s of old.ships) { delete s.people; delete s.livery; delete s.carried; }
+  const world = loadGame(JSON.stringify(old));
+  for (const id of ['timber', 'chemicals', 'fuel', 'cement', 'livestock'] as const) expect(world.land!.ports.some((p) => p.makes.includes(id)), id).toBe(true);
+  for (const r of world.trade!.reports) expect(r.quotes).toHaveLength(GOODS.length);
+  for (let i = 0; i < 600; i++) world.step();
+  expect(saveGame(loadGame(saveGame(world)))).toBe(saveGame(world));
 });
