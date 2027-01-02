@@ -68,7 +68,7 @@ it('a dredger deepens a harbour of yours for larger ships, for good', () => {
 });
 it('a half-submersible ship lifts another out of the water and carries it home', () => {
   const world = game();
-  const load = put(world, 'freighter', SEA.x, SEA.z);
+  const load = put(world, 'reefer', SEA.x, SEA.z);
   load.damage.systems.find((s) => s.id === 'engine')!.health = 0;
   load.damage.teams = [];
   const ship = put(world, 'halfsub', SEA.x + 900, SEA.z);
