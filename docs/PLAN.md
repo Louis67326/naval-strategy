@@ -63,7 +63,10 @@ is animated.
 
 **Movement.** Thrust against quadratic drag gives top speed and stopping distance. The
 rudder uses the Nomoto steering model: weak at low speed, slow to start and stop a turn.
-Water pushes the hull sideways in a turn, which slows it and heels it outward.
+Water pushes the hull sideways in a turn, which slows it and heels it outward. A ship always turns
+along a curve: with no way on it keeps its heading, whatever rudder, tugs or thrusters do. Tugs only
+make the curve tighter. Hulls never pass through each other, at sea, in harbour or over a wreck
+that is still near the surface.
 
 **Weather.** Fine, cloudy, rain, fog and storm follow each other at random, each lasting a while.
 It is the same everywhere on the map. It changes the waves gradually, and fog and rain shorten
@@ -174,8 +177,15 @@ You own the cargo you carry. If the ship sinks, the cargo and the money in it ar
 Eight ports on eight islands at the start, on a map about 20 km across. The first idea of 60 km made every
 trip over an hour; now a coaster's trip is about 20 minutes, or under 2 at 15x time. Each
 port has goods it produces (cheap), goods it consumes (dear) and a berth size limit; three
-have shipyards. Docking means being inside the ring of buoys below 3 knots; tugs then bring the ship
-alongside a pier. Ships in harbour get help from tugs, because a rudder does little at low speed.
+have shipyards. Docking means being inside the ring of buoys below 3 knots; a pilot with tugs then brings the ship
+alongside a pier, while trade is already open.
+
+**Harbour pilots** (`src/sim/pilot.ts`) keep crowded harbours free of accidents. Ships on autopilot are
+given a berth while still on their way, and each stops at a place of its own off the piers. From there
+the pilot works out a way of arcs and straight lines, ahead and astern, that ends stern first at the
+berth. A ship sets off only if nobody else's way crosses its own, and one going out leaves with its bow
+towards its next waypoint. When all seven berths are taken, ships lie at anchor in the roads and trade
+from there. Passing ships keep off the water in front of the piers.
 
 Later: loading time in proportion to cargo, and repairs.
 
@@ -282,6 +292,11 @@ Built in milestone 4, on the fleet map:
 
 There are **no hostile pirates or raiders**. The player is the only pirate.
 
+### Names
+Every ship has a name of its own: yours, other companies' and the navy's. Nobody uses one that is taken.
+The name on both sides of the hull is always the one shown above the ship, and it changes at once when
+you rename it.
+
 ### Traffic
 Merchant ships of four companies, eight at first, carry real cargo between the same ports. Large ones
 often have an escort. They use the same ships, autopilot and physics as the player's fleet.
@@ -299,8 +314,10 @@ often have an escort. They use the same ships, autopilot and physics as the play
 Sinking a merchant earns nothing: the cargo goes down with it.
 
 ### Consequences
-- Every threat, hit, robbery and sinking raises a **wanted level** from 0 to 5.
-- **Escorts** of the victim, and any others close by, open fire on the ship that did it.
+- Every threat, hit, robbery and sinking raises a **wanted level** from 0 to 5. One ship attacked never
+  adds more than one level, whatever is done to it, and a plain robbery adds less than half of one.
+- **Only the escorts of the very ship you attacked** open fire on the ship that did it. Every other
+  warship near by stays out of it, even those of the same company.
 - **From level 1 the navy sends ships**, more and larger at higher levels as far as it has them, to where you were
   last seen. They hunt only your warships that broke the law, never your traders, and do
   not fire into harbours. From level 3 they use missiles and torpedoes, and from level 4 a
@@ -313,7 +330,7 @@ Sinking a merchant earns nothing: the cargo goes down with it.
   what it has left.
 - Shells, missiles and torpedoes of other people's ships can only ever hit your ships that broke
   the law. Stray ones do no harm to the rest.
-- The level falls by one every 25 minutes out of trouble, or at once by **paying a fine** in
+- The level falls by one every 10 minutes out of trouble, or at once by **paying a fine** in
   any port ($100,000 at level 1, rising to about $1.1 million at level 5).
 - Your other warships and escorts shoot back by themselves when the navy is near.
 
@@ -534,7 +551,7 @@ Everything is paid in money, still the only currency.
 |---|---|---|
 | Lower dues | 0 | Half the harbour dues, both ways |
 | Price deal | 20 | 4% more for what each sells where the other has property |
-| Shared escorts | 30 | Its escorts mind only crimes against its own ships |
+| Quiet deal | 30 | Attacks on its ships make you only half as wanted |
 | Alliance | 60 | All three, no disputes, and it votes with you |
 
 - **Disputes** last two hours and begin when relations fall below -35 between companies, or -40 with
@@ -751,6 +768,8 @@ It comes last, so that each new weapon and ship gets its sound once.
 | Politics | Relations follow deeds and state the reason; deals, votes and disputes change what you earn; buying and selling on the spot never pays; contracts pay once; at the worst relations, no attack on an innocent player and every harbour still open and filling ships |
 | Second graphics round (planned) | A smoke trail is never longer than about one and a half ship lengths, at any time speed; limits on triangles, draw calls and download still hold |
 | Interface | The best trip earns about what it promises; ships are filtered and compared rightly; important messages stay until seen and lead to what they name; weapons stay away until needed. Checked in a browser at seven sizes and three text sizes: every button is at least 44 pt, nothing overlaps or is cut off |
+| Busy harbours | Twelve ships in and out of one harbour, and two hours of traffic, with no hull touching another; no ship turns on the spot; no two ships share a name |
+| Piracy, level of danger | Only the escorts of the ship attacked react; one victim adds at most one wanted level, a robbery less than half |
 | New weapons (planned) | Each has a counter that works; mines never harm anyone but by the player's doing; the navy uses only what it paid for; no attack on an innocent player |
 | Many more ships (planned) | The same tests as for the ships of milestone 10, for all of them; passengers and new goods are no endless money |
 | Sound (planned) | Every weapon and hit has its sound; no more voices at once than an iPad can play, also in sped-up time |

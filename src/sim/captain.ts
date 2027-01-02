@@ -37,9 +37,9 @@ export class Captain {
   keepStation(ship: Ship, point: Point, moving: Point | null, dt: number): void {
     const distance = this.away(ship, point);
     // Far off, or with a headland between: go round by a safe way.
-    if (distance > FAR || this.world.landAhead(ship, point)) { this.travel(ship, point); return; }
+    if (distance > FAR || this.world.landAhead(ship, point) || !this.world.openWater(ship, point)) { this.travel(ship, point); return; }
     ship.course = null;
-    if (!moving && distance < 150) {
+    if (!moving && distance < (Math.abs(ship.speed) < 1 ? 300 : 150)) {
       ship.rudderOrder = 0;
       ship.throttleOrder = approach(ship.throttleOrder, clamp(-0.3 * ship.speed, -0.4, 0), dt);
       return;

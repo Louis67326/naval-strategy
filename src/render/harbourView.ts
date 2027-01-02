@@ -119,7 +119,7 @@ export class Flags {
 /** Everything that moves in the harbour nearest to the viewer: cranes, ropes, cars, boats, gulls and the beam of the lighthouse. */
 export class HarbourView {
   readonly group = new Group();
-  private readonly material: Material = modelMaterial(newWear(0.3));
+  private readonly material: Material = modelMaterial(newWear(0.2));
   private readonly parts: Record<'frame' | 'boom' | 'load' | 'wire' | 'rope' | 'car' | 'boat' | 'gull', InstancedMesh>;
   private readonly beams = [lightCone(), lightCone()];
   private cranes: Crane[] = [];

@@ -8,11 +8,8 @@ it('escorts keep company with a ship there and back, without touching anything',
   const world = createTradingGame();
   world.focusId = 0;
   const ship = world.ships[0]!;
-  const c = ship.position;
-  const guards = [PATROL_SHIP, FRIGATE].map((s, i) => {
-    const g = world.addShip(s, c.x, c.z, 0);
-    g.dockedAt = 7;
-    g.berth = i + 1;
+  const guards = [PATROL_SHIP, FRIGATE].map((s) => {
+    const g = world.berthNew(s, 7);
     return g;
   });
   const id = world.fleet!.saveRoute([newStop(7), newStop(4), newStop(0)]).routeId!;
@@ -37,8 +34,8 @@ it('escorts keep company with a ship there and back, without touching anything',
   }
   const mean = apart.map((a) => a.reduce((x, y) => x + y, 0) / a.length);
   console.log('mean distance', mean.map(Math.round), 'worst', Math.round(worst), 'sales', world.fleet!.route(id)!.sales);
-  for (const m of mean) { expect(m).toBeGreaterThan(200); expect(m).toBeLessThan(800); }
-  expect(worst).toBeLessThan(2500);
+  for (const m of mean) { expect(m).toBeGreaterThan(200); expect(m).toBeLessThan(1000); } // they wait well off the harbours
+  expect(worst).toBeLessThan(4000);
   console.log('touching seconds', touching);
   expect(touching).toBe(0);
   const bad = world.drainEvents().filter((e) => e.type === 'collision' || e.type === 'aground');

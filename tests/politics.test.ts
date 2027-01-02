@@ -258,7 +258,7 @@ it('at the worst relations nobody attacks you, and every harbour stays open and 
     world.place(roamer, port.centre.x, port.centre.z, port.quay);
     const { money } = trade!;
     expect(run(world, 900, () => roamer.dockedAt === port.id)).toBe(true);
-    expect(money - trade!.money).toBeLessThanOrEqual(MOST_DUES * estate!.duesFor(roamer.spec.length) + 1);
+    expect(money - trade!.money).toBeLessThanOrEqual(MOST_DUES * estate!.duesFor(roamer.spec.length) + 20); // and a little fuel
     expect(companies!.duesShare(port.id)).toBeLessThanOrEqual(MOST_DUES);
     // Sell everything, and fill the hold again with what is made here.
     for (const l of [...trade!.hold(roamer.id)]) expect(world.sellGoods(roamer.id, l.good, l.tonnes).ok).toBe(true);
@@ -329,22 +329,16 @@ it('companies keep out of harbours that are closed to them', () => {
   });
 });
 
-it('escorts under an agreement with you mind only their own ships', () => {
-  const world = game(1);
-  const politics = world.politics!;
-  const victim = world.traffic!.merchants()[0]!;
-  const company = world.companies!.list.find((c) => c.name !== victim.foreign!.company)!;
-  const ward = world.companies!.merchants(company)[0]!;
-  const raider = world.addShip(shipClass('frigate').spec, 3000, 2500, 0);
-  const guard = world.addShip(shipClass('patrol').spec, 3800, 2500, 0);
-  guard.foreign = { ...ward.foreign!, role: 'escort', cargo: [], prey: null };
-  politics.change(YOU, company.name, 100, 'You helped');
-  politics.agree(company.name, 'escorts');
-  world.piracy!.onHit(raider, victim);
-  expect(guard.foreign.prey).toBe(null);
-  politics.agreements = [];
-  world.piracy!.onHit(raider, victim);
-  expect(guard.foreign.prey).toBe(raider.id);
+it('a quiet deal makes you half as wanted for attacks on that company', () => {
+  const wanted = (deal: boolean): number => {
+    const world = game(1);
+    const victim = world.traffic!.merchants()[0]!;
+    const raider = world.addShip(shipClass('frigate').spec, 3000, 2500, 0);
+    if (deal) { world.politics!.change(YOU, victim.foreign!.company, 100, 'You helped'); world.politics!.agree(victim.foreign!.company, 'escorts'); }
+    world.piracy!.onHit(raider, victim);
+    return world.piracy!.wanted;
+  };
+  expect(wanted(true)).toBeCloseTo(wanted(false) / 2, 5);
 });
 
 it('saving and loading changes nothing, and games from before politics still open', () => {

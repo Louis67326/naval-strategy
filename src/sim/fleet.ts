@@ -422,16 +422,21 @@ export class Fleet {
       // Escorts waiting off the same harbour share out the places.
       const waiting = this.world.ships.filter((s) => s.duty?.kind === 'escort' && !s.duty.paused
         && this.world.ships.some((c) => c.id === (s.duty as EscortDuty).guarding && harbourFor(c) === port));
-      const k = Math.max(0, waiting.indexOf(ship));
-      const across = (k % 2 ? -1 : 1) * (420 + 260 * (k >> 1));
+      // Each on the side where it is, so that nobody crosses in front of the entrance.
+      const sideOf = (s: Ship): number => {
+        const along = (s.position.x - port.centre.x) * -out.z + (s.position.z - port.centre.z) * out.x;
+        return Math.abs(along) > 150 ? Math.sign(along) : waiting.indexOf(s) % 2 ? -1 : 1;
+      };
+      const k = Math.max(0, waiting.filter((s) => sideOf(s) === sideOf(ship)).indexOf(ship));
+      const across = sideOf(ship) * (950 + 260 * k);
       return { point: { x: port.centre.x + out.x * STANDOFF - out.z * across, z: port.centre.z + out.z * STANDOFF + out.x * across }, moving: false };
     }
     const f = charge.forward;
     const abeam = side * (260 + 0.5 * (charge.spec.length + ship.spec.length));
     const ahead = 250 - 450 * rank;
     const point = { x: x + f.x * ahead - f.z * abeam, z: z + f.z * ahead + f.x * abeam };
-    // Near a coast, follow in the wake, where the water is known to be deep.
-    if (land.shoreDistance(point.x, point.z) < 300) {
+    // Near a coast or a harbour, follow in the wake, where the water is known to be deep.
+    if (land.shoreDistance(point.x, point.z) < 300 || this.world.atPiers(point)) {
       const astern = 0.5 * (charge.spec.length + ship.spec.length) + 250 + 300 * n;
       return { point: { x: x - f.x * astern, z: z - f.z * astern }, moving: true };
     }
@@ -447,6 +452,7 @@ export class Fleet {
     // Both tied up in the same harbour: stay until the other leaves.
     if (ship.dockedAt !== null) {
       if (charge.dockedAt === ship.dockedAt) return;
+      this.world.pilots.begin(ship, ship.dockedAt, true);
       ship.dockedAt = null;
       ship.course = null;
     }

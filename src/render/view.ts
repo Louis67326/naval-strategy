@@ -326,7 +326,7 @@ export class View {
     const seen = away * (this.camera.fov / NORMAL_FOV);
     this.chooseModel(view);
     // It falls with the mast of a gutted section.
-    if (model.radar) model.radar.visible &&= !ship.lost && (ship.damage.wreck[ship.damage.compartmentAt(model.radar.position.x)] ?? 0) < 0.6;
+    if (model.radar) model.radar.visible &&= !ship.lost && (ship.damage.wreck[ship.damage.compartmentAt(model.radar.position.x)] ?? 0) < 0.5;
     if (model.radar && !ship.lost) model.radar.rotation.y -= dt * (ship.dockedAt === null ? 2.2 : 0);
     if (away > 2500) return;
     this.dress(view, away, dt);

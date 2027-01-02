@@ -8,7 +8,7 @@ import { SOFT, modelMaterial, newWear, type Wear } from './material';
 import { HATCH, HATCH_PAINT } from './shipParts';
 import { shapesOf } from './shipModel';
 
-/** Name, company and number of a ship, painted on its sides. */
+/** Name and number of a ship, painted on its sides. The name is the one shown above it. */
 export class Sign {
   private texture: CanvasTexture | null = null;
   private said = '';
@@ -17,9 +17,8 @@ export class Sign {
   /** Lettering is painted when a ship first comes close, and again if it is renamed or sold. */
   update(close: boolean): void {
     const { ship, wear } = this;
-    if (!close || ship.spec.submarine) return;
-    const line = ship.foreign?.role === 'navy' || armed(ship.spec) ? '' : ship.foreign?.company ?? '';
-    const said = `${ship.name}|${line}`;
+    if (!close) return;
+    const said = ship.name;
     if (said === this.said) return;
     this.said = said;
     const canvas = document.createElement('canvas');
@@ -33,13 +32,17 @@ export class Sign {
     g.textBaseline = 'middle';
     const write = (text: string, y: number, font: string): void => { g.font = font; g.fillText(text, 256, y, 496); };
     write(ship.name.toUpperCase(), 33, '600 42px "Helvetica Neue", Arial, sans-serif');
-    write(armed(ship.spec) ? String(10 + ((ship.id * 37) % 89)) : line.toUpperCase(), 97, '800 56px "Helvetica Neue", Arial, sans-serif');
+    // Warships carry their number below the name on the bow, others the name again in heavy letters amidships.
+    write(armed(ship.spec) ? String(10 + ((ship.id * 37) % 89)) : ship.name.toUpperCase(), 97, '800 56px "Helvetica Neue", Arial, sans-serif');
     this.texture?.dispose();
     this.texture = new CanvasTexture(canvas);
     this.texture.anisotropy = 4;
     wear.uSign.value = this.texture;
     const { length, freeboard, beam } = ship.spec;
-    wear.uSignAt.value.set(length / 2, freeboard, beam / 2, armed(ship.spec) ? 2 : 1);
+    // On a submarine the name stands on the fin.
+    const fin = ship.spec.submarine ? ship.spec.superstructure[0]! : null;
+    if (fin) wear.uSignAt.value.set((fin.min.x + fin.max.x) / 2 - 0.08 * (fin.max.x - fin.min.x), fin.min.y + 0.3 * (fin.max.y - fin.min.y), (fin.max.x - fin.min.x) * 0.85, 3);
+    else wear.uSignAt.value.set(length / 2, freeboard, beam / 2, armed(ship.spec) ? 2 : 1);
   }
   dispose(): void { this.texture?.dispose(); this.wear.uSign.value = this.none; }
 }

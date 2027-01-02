@@ -27,7 +27,11 @@ export function describeShip(world: World, target: Ship): { title: string; facts
     if (f.surrendered) facts.push('Surrendered');
     else if (f.robbed) facts.push('Already robbed');
     else if (world.ships.some((s) => s.duty?.kind === 'escort' && s.duty.target.kind === 'ship' && s.duty.target.id === target.id && s.foreign && !s.lost)) facts.push('Has an escort');
-  } else facts.push(f.role === 'navy' ? 'Navy warship' : 'Escort warship');
+  } else {
+    const { duty } = target;
+    const ward = duty?.kind === 'escort' ? world.ships.find((s) => s.id === duty.guarding && !s.lost) : undefined;
+    facts.push(f.role === 'navy' ? 'Navy warship' : ward ? `Guards the ${ward.name}` : 'Escort warship');
+  }
   return { title: target.name, facts };
 }
 

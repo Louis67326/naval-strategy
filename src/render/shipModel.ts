@@ -5,7 +5,7 @@ import { Builder } from './builder';
 import { Hull, type HullStyle } from './hull';
 import { modelMaterial, newWear, type Wear } from './material';
 import * as M from './merchants';
-import { DARK, GREY, funnelOf, gunBarrels, turret, type Place } from './shipParts';
+import { DARK, GREY, LIGHT, funnelOf, gunBarrels, turret, type Place } from './shipParts';
 import * as W from './warships';
 
 export interface ShipModel {
@@ -35,12 +35,14 @@ interface Design {
   funnel: Place;
   cargo?: number;
   radar?: Place;
+  /** Height of what the radar stands on, if the ship's own mast does not reach it. */
+  stalk?: number;
   make: (b: Builder, spec: ShipSpec, hull: Hull) => void;
 }
 
 const DESIGNS = new Map<ShipSpec, Design>([
-  [S.WARSHIP, { hull: { side: GREY, deck: 0x50585e, flare: 0.35, sheer: 2.2 }, funnel: [-4, 17.5, 0], radar: [5, 29.4, 0], make: W.destroyer }],
-  [S.FRIGATE, { hull: { side: 0x8b969d, deck: 0x50585e, flare: 0.35, sheer: 2 }, funnel: [-14, 17.8, 0], radar: [-20, 15.6, 0], make: W.frigate }],
+  [S.WARSHIP, { hull: { side: GREY, deck: 0x50585e, flare: 0.35, sheer: 2.2 }, funnel: [-4, 17.5, 0], radar: [5, 31.9, 0], make: W.destroyer }],
+  [S.FRIGATE, { hull: { side: 0x8b969d, deck: 0x50585e, flare: 0.35, sheer: 2 }, funnel: [-14, 17.8, 0], radar: [-20, 15.6, 0], stalk: 3.6, make: W.frigate }],
   [S.PATROL_SHIP, { hull: { side: 0x98a3a8, deck: 0x565e63, flare: 0.35, sheer: 1.6 }, funnel: [-11, 12.7, 0], radar: [-1, 20.9, 0], make: W.patrol }],
   [S.SUBMARINE, { hull: null, funnel: [6, 7.8, 0], make: W.submarine }],
   [S.MISSILE_BOAT, { hull: { side: 0x6f7d84, deck: 0x50585e, flare: 0.4, sheer: 1.5 }, funnel: [-26, 2.6, 0], radar: [3, 9.4, 0], make: W.missileBoat }],
@@ -108,6 +110,12 @@ export function shapesOf(spec: ShipSpec): Shapes {
     const hull = new Hull(spec, design.hull ?? { side: GREY, deck: GREY, flare: 0, sheer: 0 });
     if (design.hull) hull.addTo(b);
     design.make(b, spec, hull);
+    // Every radar turns on a small platform with a stalk under it, reaching down to what it stands on.
+    if (design.radar) {
+      const [x, y, z] = design.radar;
+      const down = design.stalk ?? 0.5;
+      b.post(x, y - 0.55, z, 0.18, 0.85, 0.85, DARK).post(x, y - 0.4 - down, z, down, down > 1 ? 0.75 : 0.3, 0.28, LIGHT);
+    }
     lights(b, spec, design.funnel);
     hatches = b.hatches;
     return b.geometry();
@@ -134,7 +142,7 @@ export function shapesOf(spec: ShipSpec): Shapes {
 export function buildShip(spec: ShipSpec): ShipModel {
   const s = shapesOf(spec);
   const design = DESIGNS.get(spec)!;
-  const wear = newWear(spec.submarine ? 0.08 : armed(spec) ? 0.22 : 0.7);
+  const wear = newWear(spec.submarine ? 0.08 : armed(spec) ? 0.1 : 0.3);
   wear.uSections.value.set(-spec.length / 2, spec.length / spec.compartments);
   wear.uPaint.value.set(design.hull?.side ?? 0x262b2f);
   wear.uBreak.value.z = spec.submarine ? 1e4 : spec.superstructure.reduce((a, b) => Math.max(a, b.max.y), spec.freeboard) + 0.5;

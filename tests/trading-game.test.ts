@@ -40,7 +40,7 @@ it('goes from the starter ship to a second ship by trading', () => {
   expect(world.orderShip('freighter', world.ship(id).dockedAt!).ok).toBe(true);
   for (let i = 0; i < 60 * 241; i++) world.step();
   expect(world.ships.length).toBe(fleet + 1);
-  expect(world.ships.at(-1)!.name).toBe('Freighter 1');
+  expect(new Set(world.ships.map((s) => s.name)).size).toBe(world.ships.length);
   expect(world.ships.at(-1)!.dockedAt).toBe(world.ship(id).dockedAt);
 }, 60000);
 

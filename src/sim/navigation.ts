@@ -1,5 +1,6 @@
 import { clamp } from './math';
-import type { Land } from './land';
+import { fromSea } from './harbour';
+import type { Land, Port } from './land';
 
 export interface Point { x: number; z: number }
 
@@ -10,16 +11,20 @@ const SIDE = (2 * HALF) / CELL;
 const CLOSEST = 200;
 const PREFERRED = 700;
 const STRAIGHT_LINE_CLEARANCE = 350;
+/** Extra cost of water in front of the piers, which only ships calling there should cross. */
+const BUSY = 6;
 
 /** Finds sea routes round land with A* on a coarse grid, then straightens them. */
 export class Navigator {
   private readonly clearance = new Float32Array(SIDE * SIDE);
+  private readonly busy = new Uint8Array(SIDE * SIDE);
 
   constructor(private readonly land: Land) {
     for (let j = 0; j < SIDE; j++) {
       for (let i = 0; i < SIDE; i++) {
         const p = this.centreOf(j * SIDE + i);
         this.clearance[j * SIDE + i] = land.shoreDistance(p.x, p.z);
+        this.busy[j * SIDE + i] = this.pierWater(p) ? 1 : 0;
       }
     }
   }
@@ -33,14 +38,34 @@ export class Navigator {
     return j * SIDE + i;
   }
 
-  /** True if a ship could sail straight between two points with room to spare. */
+  /** The harbour whose piers lie close to a place. */
+  pierWater(p: Point): Port | null {
+    for (const port of this.land.ports) {
+      if (Math.abs(p.x - port.quay.x) > 1100 || Math.abs(p.z - port.quay.z) > 1100) continue;
+      const at = fromSea(port, p.x, p.z);
+      if (at.out < 850 && Math.abs(at.along) < 640) return port;
+    }
+    return null;
+  }
+
+  /** True if a ship could sail straight between two points with room to spare, and not across the front of a harbour. */
   clear(a: Point, b: Point): boolean {
+    const own = [this.pierWater(a), this.pierWater(b)];
     const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 60);
     for (let k = 0; k <= n; k++) {
       const f = k / Math.max(1, n);
-      if (this.land.shoreDistance(a.x + (b.x - a.x) * f, a.z + (b.z - a.z) * f) < STRAIGHT_LINE_CLEARANCE) return false;
+      const p = { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f };
+      if (this.land.shoreDistance(p.x, p.z) < STRAIGHT_LINE_CLEARANCE) return false;
+      const port = this.pierWater(p);
+      if (port && !own.includes(port)) return false;
     }
     return true;
+  }
+
+  crossesHarbour(a: Point, b: Point): boolean {
+    if (this.pierWater(a)) return false;
+    for (const t of [0.2, 0.35, 0.5, 0.65, 0.8]) if (this.pierWater({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t })) return true;
+    return false;
   }
 
   /** Waypoints from `from` (excluded) to `to` (included), or null if there is no way by sea. */
@@ -95,7 +120,7 @@ export class Navigator {
           const next = j * SIDE + i;
           const room = this.clearance[next]!;
           if (room < CLOSEST && !(escaping && room > this.clearance[cell]!)) continue;
-          const shy = 1 + 3 * clamp((PREFERRED - room) / (PREFERRED - CLOSEST), 0, 1);
+          const shy = 1 + 3 * clamp((PREFERRED - room) / (PREFERRED - CLOSEST), 0, 1) + BUSY * this.busy[next]!;
           const total = cost[cell]! + Math.hypot(di, dj) * CELL * shy;
           if (total >= cost[next]!) continue;
           cost[next] = total;

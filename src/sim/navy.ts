@@ -1,3 +1,4 @@
+import { freshName } from './names';
 import { SHIP_CLASSES, shipClass } from './catalog';
 import type { DamageState } from './damage';
 import type { Point } from './navigation';
@@ -76,12 +77,9 @@ export class Navy {
 
   private commission(classId: string, portId: number, armed: boolean): void {
     const { spec } = shipClass(classId);
-    const kind = spec.name.toLowerCase();
-    let n = 1;
-    while (this.hulls.some((h) => h.name === `Navy ${kind} ${n}`) || this.world.ships.some((s) => s.name === `Navy ${kind} ${n}`)) n++;
     const empty = spec.stores && Object.fromEntries(Object.keys(spec.stores).map((k) => [k, 0])) as unknown as Stores;
     this.hulls.push({
-      classId, name: `Navy ${kind} ${n}`, portId, stores: spec.stores ? { ...(armed ? spec.stores : empty!) } : null,
+      classId, name: freshName(true, new Set([...this.hulls, ...this.world.ships].map((h) => h.name)), 11 + this.hulls.length * 3), portId, stores: spec.stores ? { ...(armed ? spec.stores : empty!) } : null,
       shells: armed ? fullShells(spec) : 0, repairs: 0, damage: null, readyAt: 0,
     });
   }
