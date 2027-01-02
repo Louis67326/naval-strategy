@@ -57,7 +57,7 @@ export type Aim = { kind: 'ship'; shipId: number } | { kind: 'point'; x: number;
 export type SimEvent =
   | { type: 'fired'; shipId: number; position: Vec3; direction: Vec3; calibre: number }
   | { type: 'splash'; position: Vec3; calibre?: number }
-  | { type: 'hit'; shipId: number; position: Vec3 }
+  | { type: 'hit'; shipId: number; position: Vec3; calibre: number }
   | { type: 'landfall'; position: Vec3 }
   | { type: 'launched'; kind: MunitionKind; position: Vec3 }
   | { type: 'decoy'; kind: 'chaff' | 'noise' | 'smoke'; position: Vec3 }
@@ -1059,7 +1059,7 @@ export class World {
     const direction = unrotate(ship.orientation, scale(shell.velocity, 1 / speed));
     ship.hitsTaken++;
     ship.damage.shellHit(ship.toDesign(at), direction, shell.calibre, shell.kind, this.rng);
-    this.events.push({ type: 'hit', shipId: ship.id, position: at });
+    this.events.push({ type: 'hit', shipId: ship.id, position: at, calibre: shell.calibre });
     const shooter = this.ships.find((s) => s.id === shell.ownerId);
     if (shooter && !shooter.foreign && ship.foreign) this.piracy?.onHit(shooter, ship);
   }

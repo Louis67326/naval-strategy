@@ -49,6 +49,7 @@ const NORMAL_FOV = 50;
 const SCOPE_FOV = 9;
 /** Seconds to fill an empty deck with containers. */
 const LOADING = 8;
+const STILL = typeof matchMedia === 'undefined' ? null : matchMedia('(prefers-reduced-motion: reduce)');
 const DECK_LIGHT = new Color(1, 0.82, 0.6);
 const FIRELIGHT = new Color(1, 0.42, 0.12);
 const BEAM_LIGHT = new Color(0.8, 0.9, 1);
@@ -89,6 +90,8 @@ export class View {
   private drawnAt: number | null = null;
   private gone = 0;
   private chimneys = 0;
+  /** What is left of the last blow. */
+  private jolt = 0;
 
   constructor(canvas: HTMLCanvasElement, private readonly world: World, setting: Setting = 'auto') {
     this.renderer = new WebGLRenderer({ canvas, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
@@ -132,6 +135,9 @@ export class View {
     return new Governor(rungs, start);
   }
   set quality(setting: Setting) { this.governor = this.newGovernor(setting); this.resize(); }
+  /** Right-hand side of the camera, along the sea. */
+  get right(): { x: number; z: number } { const e = this.camera.matrixWorld.elements; const l = Math.hypot(e[0]!, e[2]!) || 1; return { x: e[0]! / l, z: e[2]! / l }; }
+  get night(): boolean { return AIR.uNight.value > 0.6; }
   get effects(): Quality { return this.effectsNow; }
   get ratio(): number { return this.governor.current.ratio; }
 
@@ -200,6 +206,7 @@ export class View {
       // Fire and smoke come out of the tube whose hatch has opened.
       const tube = event.type === 'launched' && ['missile', 'interceptor', 'supersonic', 'cruise'].includes(event.kind) ? this.life.launched(event.position, this.world.ships) : null;
       this.effects3d.handle(tube ? { ...event, position: tube } as SimEvent : event);
+      this.jolt = Math.min(1, this.jolt + this.shock(event, followed));
       if (event.type === 'splash') this.foam.addSplash(event.position.x, event.position.z, time);
     }
     for (const view of this.ships.filter((v) => !this.world.ships.includes(v.ship))) {
@@ -215,6 +222,7 @@ export class View {
     this.life.end(this.gone, (s) => this.groupOf(s));
     this.prepare(dt);
     this.placeCamera(followed, aim, alpha, time, dt);
+    this.shake(dt);
     this.helpers.update((s) => this.groupOf(s), alpha, dt, this.camera.position, time);
     // The sight stands among the masts of the ship, which would block the view.
     if (this.scoped) this.groupOf(followed).visible = false;
@@ -567,6 +575,24 @@ export class View {
     const ground = this.world.land ? groundHeight(this.world.land, this.camera.position.x, this.camera.position.z) : -Infinity;
     this.camera.position.y = Math.max(this.camera.position.y, surface + 4, ground + 12);
     this.camera.lookAt(this.focus);
+  }
+
+  /** How hard an event shakes the picture, 0 to 1. */
+  private shock(event: SimEvent, followed: Ship): number {
+    const own = 'shipId' in event && event.shipId === followed.id;
+    const force = event.type === 'explosion' ? (own ? 1 : 0.7) : event.type === 'depthcharge' ? 0.4 : event.type === 'hit' && own ? Math.min(0.6, event.calibre / 400)
+      : event.type === 'fired' && event.calibre > 300 && own ? 0.3 : event.type === 'collision' && (own || event.otherId === followed.id) ? 0.4 : 0;
+    return force && 'position' in event ? force / (1 + (Math.hypot(event.position.x - this.camera.position.x, event.position.z - this.camera.position.z) / 500) ** 2) : force;
+  }
+  /** Trembles for a moment after a blow, by half a degree at most. Not for those who have asked for less movement. */
+  private shake(dt: number): void {
+    this.jolt *= Math.exp(-dt / 0.28);
+    if (this.jolt < 0.01 || STILL?.matches) return;
+    const t = performance.now() / 1000;
+    const size = 0.008 * this.jolt;
+    this.camera.rotateX(size * Math.sin(t * 71) * Math.cos(t * 23));
+    this.camera.rotateZ(size * Math.sin(t * 57 + 1) * Math.cos(t * 31));
+    this.camera.updateMatrixWorld();
   }
 
   /** Where the player thinks a ship is, when it is only heard. */

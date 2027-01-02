@@ -284,6 +284,10 @@ Built in milestone 4, on the fleet map:
   share of the normal price, so they suit any goods.
 - Ships on routes repair themselves in port, leave harbour one at a time and give way to each
   other. Two ships both on autopilot never damage each other.
+- **Lookouts** (`src/sim/lookout.ts`). Once a second every ship that steers itself works out where all ships near it
+  will be over the next three and a half minutes, from the course they mean to take. If its own way passes too
+  close, it compares other courses and speeds and takes the cheapest that keeps clear of ships and land. Harbour
+  pilots look at every ship on their way too, and let a ship go only where it has open water ahead.
 - Steering a ship by hand interrupts its route or escort; one button sends it back.
 - Time can be paused or run at 5x, 15x or 30x. Ships nobody is watching are worked out ten times a
   second with simple physics.
@@ -363,7 +367,7 @@ strategic map can be paused or sped up.
 highlighted, until the first cargo is sold. It can be skipped, and restarted from the menu.
 
 **Sound.** Engine, sea, rain, guns, explosions, warnings and money. Safari allows sound only after
-the first tap. It can be switched off in the menu.
+the first tap. It can be switched off in the menu. Made anew in milestone 17, see section 16.
 
 **Offline.** After one visit with a connection, the game starts and runs without one.
 
@@ -407,7 +411,7 @@ the menu can hold it at midday. Darkness and the time of day do not affect radar
 |---|---|---|
 | Terrain (built) | One plain mesh per island with coloured corners | Detailed near the camera and simple far away. Rock, grass, sand and wet shoreline with real surface detail, cliffs, surf on beaches, thicker forests |
 | Water (built) | Reflects the sky only | **Planar reflections** of ships, islands and harbour lights, broken up by the waves. Clearer shallows |
-| Light (built) | Sun, one shadow map, flat haze | Sharper shadows near the ship, **volumetric light**: sun shafts through cloud and fog, glowing smoke and searchlights. Time of day, with lit harbours and ships at night |
+| Light (built) | Sun, one shadow map, flat haze | Sharper shadows near the ship, **volumetric light**: sun shafts through cloud and fog, glowing smoke and lamps. Time of day, with lit harbours and ships at night |
 | Clouds (built) | Painted on the sky | Layered clouds that match the weather and cast shadows on the sea |
 | Particles (built) | A few hundred simple puffs | Thousands, moved by the graphics chip: funnel smoke that drifts with the wind, bow spray, shell splashes, fire, sparks, debris, oil slicks |
 | Ships (built) | Simple shapes in plain colours | **High-poly models** with rails, cranes, containers, antennas and lifeboats, and simpler versions for distance |
@@ -625,7 +629,7 @@ time while the ship moved in game time.
   style of walls and roofs.
 - What a harbour trades can be seen on the quay: silos, coal, tanks, steel, cars and so on, with a railway and
   lorries. Every factory can be told by its shape. Harbours you own fly your colours.
-- Cars, small boats, gulls, chimney smoke, lit windows and a lighthouse with a turning beam.
+- Cars, small boats, gulls, chimney smoke, lit windows and a lighthouse that flashes.
 - Only the nearest town is drawn in detail. It is built over many frames, 2 ms in each, and the others are simple.
 
 The speed rules of section 9 hold: 60 fps on Automatic, at most 250 draw calls, less than 20 MB to download.
@@ -767,23 +771,30 @@ mines only if it owns a minehunter. Ammunition is free for you if you own a muni
 - **Autopilot:** when the harbour pilot leaves, the ship checks that the way on is clear of land and finds a new one
   if it is not. Small ships could be let go far along the coast and then cut a corner.
 
-## 16. New sound (planned, milestone 17)
+## 16. New sound (built, milestone 17)
 
-It comes last, so that each new weapon and ship gets its sound once.
+It came last, so that each new weapon and ship got its sound once. There are 64 sounds.
 
 - **Guns:** each calibre has its own voice, built from a sharp crack, the blast and a long rumble. Far away the
   flash comes first and the sound follows, dull and low. Reloading and turrets can be heard on your own ship.
-- **Missiles and torpedoes:** launch, flight and a fly-past that changes pitch; close-in guns that roar;
-  interceptors; torpedo motors heard through sonar; lasers, railguns, rockets, mines and drones.
-- **Hits:** different for steel, water, land and your own hull. Large explosions shake the picture a little and
-  dull the other sounds for a moment.
-- **Damage:** fire, rushing water, pumps, groaning steel, alarms by kind, a ship breaking up and going down.
-- **Ships and sea:** engines by size and kind, bow waves, wind, rain, thunder, gulls, harbour noise, horns.
+- **Missiles and torpedoes:** launch, flight and a fly-past that changes pitch; a supersonic missile is heard only
+  once it has passed. Close-in guns that roar, interceptors, lasers, railguns, rockets, mines, drones and
+  helicopters. Torpedo motors are heard through sonar, and only once the ship has noticed the torpedo.
+- **Hits:** different for steel, water, land and your own hull. Large explosions shake the picture a little, unless
+  the device is set to less movement, and dull the other sounds for a moment.
+- **Damage:** fire, rushing water, pumps, groaning steel, a ship breaking up and going down. Missiles, torpedoes,
+  fire, flooding and everything else urgent each have their own alarm.
+- **Ships and sea:** engines by size and kind, also those of ships passing by; bow waves, wind, rain, thunder,
+  gulls, harbour noise, and a horn on leaving port, deeper the larger the ship.
 - **Space:** sounds come from the left or right, echo off islands and are muffled under water.
 - **Sped-up time:** sounds are thinned out rather than piling up.
-- **Mixing:** separate volumes for combat, ship, surroundings and buttons. A warning is never drowned out.
-- Recordings free of copyright (CC0), listed in the repository, where they sound better than ones made in code.
-  Together under 5 MB, and they work offline.
+- **Mixing:** separate volumes for combat, your ship, surroundings and buttons. While a warning sounds, the rest is
+  turned down.
+- **How it is made.** Every sound is computed from noise and tones when the game starts, beside the game so that the
+  picture never waits for it. There are no recordings and nothing to download. Recordings free of copyright can
+  replace single sounds later, if any turns out to sound better.
+- **In the code:** `recipes.ts` makes the sounds, `cues.ts` decides what is heard, `mixer.ts` how it arrives and
+  how many play at once, `sound.ts` plays it. All but the last work without a browser and are tested.
 - Later: music.
 
 ## 17. Testing
@@ -804,11 +815,11 @@ It comes last, so that each new weapon and ship gets its sound once.
 | Politics | Relations follow deeds and state the reason; deals, votes and disputes change what you earn; buying and selling on the spot never pays; contracts pay once; at the worst relations, no attack on an innocent player and every harbour still open and filling ships |
 | Second graphics round (planned) | A smoke trail is never longer than about one and a half ship lengths, at any time speed; limits on triangles, draw calls and download still hold |
 | Interface | The best trip earns about what it promises; ships are filtered and compared rightly; important messages stay until seen and lead to what they name; weapons stay away until needed. Checked in a browser at seven sizes and three text sizes: every button is at least 44 pt, nothing overlaps or is cut off |
-| Busy harbours | Twelve ships in and out of one harbour, and two hours of traffic, with no hull touching another; no ship turns on the spot; no two ships share a name |
+| Busy harbours | Twelve ships in and out of one harbour with no hull touching another; an hour of busy traffic in each of three worlds with one touch at most, and no fewer harbour calls; no ship turns on the spot; no two ships share a name |
 | Piracy, level of danger | Only the escorts of the ship attacked react; one victim adds at most one wanted level, a robbery less than half |
 | New weapons | Each has a counter that works; mines never harm anyone but by the player's doing; the navy uses only what it paid for; no attack on an innocent player |
 | Many more ships | The same tests as for the ships of milestone 10, for all of them: afloat, turning, sinking, and every way between harbours. Containers on deck match the cargo to within half a container; fares fall when many travel; fish run short when too many are caught; each job at sea is done from start to end and survives saving |
-| Sound (planned) | Every weapon and hit has its sound; no more voices at once than an iPad can play, also in sped-up time |
+| Sound | Every weapon and hit has its sound, and each calibre its own; side, distance, delay and echo are right; an unnoticed torpedo is not heard; never more than 18 single sounds at once, also in sped-up time, and a warning always gets through |
 | Harbours | Every harbour completely fills every ship that fits it, with every good, ten times in a row; filling up with local goods raises the price by 30% at most |
 
 Tests run on every push. Only a passing build is published.
@@ -833,13 +844,13 @@ Tests run on every push. Only a passing build is published.
 | **14. Cleaner interface** (built) | One look everywhere, calmer view at sea, full-screen fleet map, better shipyard and trading, message list | Common tasks take three taps at most, in both orientations, and a new player still earns a profit within five minutes |
 | **15. New weapons** (built) | 12 new weapons and 12 warships that use them | Every weapon is best at something, and every one has a counter that works |
 | **16. Many more ships** (built) | 24 cargo, passenger, fishing and support ships, new goods, passengers, liveries | Every one of the 60 ships is the best choice for some job |
-| **17. New sound** | All sounds made anew, combat above all; direction, distance and echo; separate volumes | With your eyes closed you can tell what was fired, how far away, and from which side |
+| **17. New sound** (built) | All sounds made anew, combat above all; direction, distance and echo; separate volumes | With your eyes closed you can tell what was fired, how far away, and from which side |
 
 Trade comes second because it is the heart of the game and everything else is paid for by it.
 Graphics come before the new ships so that each is modelled once, and companies must have real money
 before there is anything to own shares in or argue about. In the second half, graphics come first again, for the
-same reason. The interface follows, because it must have room for everything after it. Sound comes last, so that
-each new weapon and ship gets its sound once.
+same reason. The interface follows, because it must have room for everything after it. Sound came last, so that
+each new weapon and ship got its sound once.
 
 ## 19. Risks
 
