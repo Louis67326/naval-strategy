@@ -5,7 +5,7 @@ import { GLASS, type Builder } from './builder';
 import type { Hull } from './hull';
 import { CONTAINER, DECK, LIVERY, METAL, SIDE, SOFT, WINDOWS } from './material';
 import {
-  DARK, GREY, LIGHT, STEEL, WHITE, YELLOW, accommodation, bridgeBetween, chimney, closeIn, container, crane, cylinder, deckGear, dome, door, fenders, flightDeck,
+  DARK, GREY, LIGHT, STEEL, WHITE, YELLOW, accommodation, bay, chimney, closeIn, crane, cylinder, deckGear, dome, door, fenders, flightDeck,
   foremast, house, launch, lifeboat, mast, rafts, slab, stack, tyres, whip,
 } from './shipParts';
 
@@ -33,15 +33,9 @@ export function freighter(b: Builder, spec: ShipSpec, hull: Hull): void {
   const rng = new Rng(4);
   accommodation(b, d, -71, 15, 15.5, 24, 0x1f4e6b);
   lifeboat(b, -71, d + 7.5, 14, 8); lifeboat(b, -71, d + 7.5, -14, 8);
-  for (let bay = 0; bay < 9; bay++) {
-    const x = -49.5 + bay * 13.3;
-    const across = halfBreadth(spec, x + 6) > 13 ? 9 : 7;
-    b.box(x, d, 0, 12.6, 0.9, across * 2.62, 0x6b7274);
-    for (let row = 0; row < across; row++) {
-      const tiers = 2 + Math.floor(rng.next() * 2.4);
-      for (let t = 0; t < tiers; t++) container(b, rng, x, d + 0.9 + t * 2.65, (row - (across - 1) / 2) * 2.62);
-    }
-    bridgeBetween(b, x + 6.65, d, (across * 2.62) / 2, 5.4);
+  for (let i = 0; i < 9; i++) {
+    const x = -49.5 + i * 13.3;
+    bay(b, rng, x, d, halfBreadth(spec, x + 6) > 13 ? 9 : 7, 4, 3);
   }
   for (const x of [-42.8, -2.9, 37]) crane(b, x, d, 12.6, 15, 24, YELLOW);
   foremast(b, hull, 78, 11);
@@ -86,17 +80,8 @@ export function containerShip(b: Builder, spec: ShipSpec, hull: Hull): void {
   const rng = new Rng(9);
   accommodation(b, d, -78, 12, 29, 30, 0x27333b);
   lifeboat(b, -78, d + 9, 17, 8); lifeboat(b, -78, d + 9, -17, 8);
-  const stack = (x: number, highest: number): void => {
-    const across = Math.min(13, 2 * Math.floor((halfBreadth(spec, x + 6) - 1.3) / 2.62) + 1);
-    b.box(x, d, 0, 12.6, 0.9, across * 2.62, 0x6b7274);
-    for (let row = 0; row < across; row++) {
-      const tiers = highest - Math.floor(rng.next() * 2);
-      for (let t = 0; t < tiers; t++) container(b, rng, x, d + 0.9 + t * 2.65, (row - (across - 1) / 2) * 2.62);
-    }
-    bridgeBetween(b, x + 6.7, d, (across * 2.62) / 2, 8.2);
-  };
-  for (let i = 0; i < 2; i++) stack(-112 + i * 13.4, 5);
-  for (let i = 0; i < 12; i++) stack(-60 + i * 13.4, i > 9 ? 4 : 6);
+  for (let i = 0; i < 2; i++) stack(b, rng, spec, -112 + i * 13.4, d, 13, 5, 8.2);
+  for (let i = 0; i < 12; i++) stack(b, rng, spec, -60 + i * 13.4, d, 13, i > 9 ? 4 : 6, 8.2);
   foremast(b, hull, 118, 12);
   deckGear(b, hull, -0.98, 0.75, 0xe2e5e2);
 }
@@ -155,10 +140,7 @@ export function reefer(b: Builder, spec: ShipSpec, hull: Hull): void {
     b.of(DECK, () => b.box(x, d + 2.6, 0, 12.6, 0.35, 12.6, 0x6f8f86));
     b.detail(() => { for (let k = -2; k <= 2; k++) b.box(x + k * 2.5, d + 2.95, 0, 0.25, 0.18, 12.4, 0x5f7d75); });
     // White containers, with the cooler at one end
-    if (i < 3) for (const k of [-1.31, 1.31]) {
-      b.of(CONTAINER, () => b.box(x, d + 2.95, k, 12.2, 2.55, 2.45, 0xe9ecea));
-      b.detail(() => b.box(x - 6.15, d + 3.2, k, 0.12, 1.9, 1.9, 0x4a5256).post(x - 6.25, d + 4.2, k, 0.1, 0.6, 0.6, DARK));
-    }
+    if (i < 3) for (const z of [-1.31, 1.31]) b.containers.push({ x, y: d + 2.95, z, color: 0xe9ecea, cooled: true });
     // Derricks in pairs between the hatches
     if (i < 3) for (const side of [-1, 1]) {
       const at = x + 11;
@@ -299,9 +281,9 @@ export function giant(b: Builder, spec: ShipSpec, hull: Hull): void {
   b.of(WINDOWS, () => b.box(-114, d, 0, 14, 20, 36, WHITE));
   b.box(-114, d + 20, 0, 13, 2.5, 30, WHITE, 0.96).fence(-114, d + 22.5, 0, 11, 27);
   chimney(b, d + 22, -114, 10, 14, 0x1d5c63);
-  for (let i = 0; i < 4; i++) stack(b, rng, spec, -169 + i * 13.5, d, 17, 7, i === 0);
+  for (let i = 0; i < 4; i++) stack(b, rng, spec, -169 + i * 13.5, d, 17, 7);
   for (let i = 0; i < 12; i++) stack(b, rng, spec, -98 + i * 13.5, d, 17, i < 9 ? 8 : 7);
-  for (let i = 0; i < 5; i++) stack(b, rng, spec, 83 + i * 13.5, hull.deckAt(83 + i * 13.5) - 0.3, 17, 6 - Math.floor(i / 2), i === 4);
+  for (let i = 0; i < 5; i++) stack(b, rng, spec, 83 + i * 13.5, hull.deckAt(83 + i * 13.5) - 0.3, 17, 6 - Math.floor(i / 2));
   foremast(b, hull, 162, 13);
   deckGear(b, hull, -0.98, 0.8, 0xe2e5e2);
 }

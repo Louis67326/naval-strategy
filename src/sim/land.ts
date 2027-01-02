@@ -27,7 +27,7 @@ export interface PortDefinition {
   needs: GoodId[];
 }
 /** Islands and harbours that have been built since the start of the game. */
-export interface LandState { islands: Island[]; ports: PortDefinition[] }
+export interface LandState { islands: Island[]; ports: PortDefinition[]; /** Harbours that have been dredged, and the longest ship they take now. */ deepened?: [portId: number, maxLength: number][] }
 
 const DEG = Math.PI / 180;
 
@@ -99,6 +99,7 @@ export class Land {
     });
     for (const island of built?.islands ?? []) this.addIsland(island);
     for (const port of built?.ports ?? []) this.addPort(port);
+    for (const [id, maxLength] of built?.deepened ?? []) this.ports[id]!.maxLength = maxLength;
   }
 
   /** What has been added to the map, to go in a saved game. */
@@ -107,6 +108,7 @@ export class Land {
       islands: this.islands.slice(ISLANDS.length).map((i) => ({ ...i })),
       ports: this.ports.slice(PORT_DEFINITIONS.length).map(({ name, island, angle, shipyard, maxLength, makes, needs }) =>
         ({ name, island, angle, shipyard, maxLength, makes: [...makes], needs: [...needs] })),
+      deepened: this.ports.slice(0, PORT_DEFINITIONS.length).flatMap((p, i) => (p.maxLength !== PORT_DEFINITIONS[i]!.maxLength ? [[i, p.maxLength] as [number, number]] : [])),
     };
   }
 

@@ -1,6 +1,6 @@
 import { clamp } from './math';
 
-export type GoodId = 'grain' | 'coal' | 'oil' | 'steel' | 'vehicles' | 'machinery' | 'electronics' | 'food' | 'gas';
+export type GoodId = 'grain' | 'coal' | 'oil' | 'steel' | 'vehicles' | 'machinery' | 'electronics' | 'food' | 'gas' | 'timber' | 'chemicals' | 'fuel' | 'cement' | 'livestock';
 
 export interface Good {
   id: GoodId;
@@ -25,21 +25,26 @@ export const GOODS: readonly Good[] = [
   { id: 'machinery', name: 'Machinery', base: 600, normalStock: 48000, bulk: 5 },
   { id: 'electronics', name: 'Electronics', base: 1500, normalStock: 24000, bulk: 10 },
   { id: 'food', name: 'Fresh food', base: 480, normalStock: 30000, bulk: 1, spoils: 0.01 },
-  { id: 'gas', name: 'Liquid gas', base: 260, normalStock: 50000, bulk: 1 },
+  { id: 'gas', name: 'Liquid gas', base: 260, normalStock: 125000, bulk: 1 },
+  { id: 'timber', name: 'Timber', base: 130, normalStock: 200000, bulk: 1.6 },
+  { id: 'chemicals', name: 'Chemicals', base: 320, normalStock: 120000, bulk: 1 },
+  { id: 'fuel', name: 'Refined fuel', base: 170, normalStock: 220000, bulk: 1 },
+  { id: 'cement', name: 'Cement', base: 80, normalStock: 240000, bulk: 1 },
+  { id: 'livestock', name: 'Livestock', base: 800, normalStock: 24000, bulk: 4, spoils: 0.003 },
 ];
 export const goodIndex = (id: GoodId): number => GOODS.findIndex((g) => g.id === id);
 
 export interface PortTrade { makes: readonly GoodId[]; needs: readonly GoodId[] }
 /** What each port makes and needs at the start, in the order of PORT_DEFINITIONS. */
 export const PORT_TRADE: readonly PortTrade[] = [
-  { makes: ['machinery', 'vehicles'], needs: ['grain', 'steel', 'oil', 'food'] },
-  { makes: ['coal', 'steel'], needs: ['grain', 'electronics', 'gas'] },
-  { makes: ['grain'], needs: ['coal', 'machinery'] },
-  { makes: ['oil', 'gas'], needs: ['vehicles', 'grain', 'machinery'] },
-  { makes: ['electronics'], needs: ['grain', 'coal', 'food'] },
-  { makes: ['electronics', 'machinery'], needs: ['coal', 'steel', 'oil', 'gas'] },
-  { makes: ['grain', 'food'], needs: ['electronics', 'vehicles'] },
-  { makes: ['grain', 'coal'], needs: ['steel', 'oil', 'machinery', 'gas'] },
+  { makes: ['machinery', 'vehicles', 'fuel'], needs: ['grain', 'steel', 'oil', 'food', 'timber', 'livestock'] },
+  { makes: ['coal', 'steel', 'cement'], needs: ['grain', 'electronics', 'gas', 'chemicals', 'fuel'] },
+  { makes: ['grain', 'timber'], needs: ['coal', 'machinery', 'cement', 'fuel'] },
+  { makes: ['oil', 'gas', 'timber'], needs: ['vehicles', 'grain', 'machinery', 'cement', 'livestock'] },
+  { makes: ['electronics'], needs: ['grain', 'coal', 'food', 'timber', 'fuel'] },
+  { makes: ['electronics', 'machinery', 'chemicals'], needs: ['coal', 'steel', 'oil', 'gas', 'timber', 'cement', 'livestock'] },
+  { makes: ['grain', 'food', 'livestock'], needs: ['electronics', 'vehicles', 'chemicals', 'fuel'] },
+  { makes: ['grain', 'coal', 'chemicals'], needs: ['steel', 'oil', 'machinery', 'gas'] },
 ];
 
 const SURPLUS = 1.6;

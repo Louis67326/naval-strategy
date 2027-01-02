@@ -8,6 +8,9 @@ export const GLASS = 0x10202c;
 const colours = new Map<number, Color>();
 const colour = (c: number): Color => { let v = colours.get(c); if (!v) colours.set(c, v = new Color(c)); return v; };
 
+/** Room for one container: the middle of its floor, and its colour. Cooled ones have a machine at one end. */
+export interface Slot { x: number; y: number; z: number; color: number; cooled?: boolean }
+
 /** Collects coloured shapes and merges them so that a whole ship costs one draw call. */
 export class Builder {
   private readonly position: number[] = [];
@@ -18,6 +21,8 @@ export class Builder {
   kind: number = PAINT;
   /** Places of the hatches over missiles. */
   readonly hatches: [number, number, number][] = [];
+  /** Places for containers on deck. They are drawn apart from the ship, as many as it carries: see deckCargo.ts. */
+  readonly containers: Slot[] = [];
 
   /** `fine` models have rails, rounded edges and small fittings; the others are for a distance. */
   constructor(readonly fine = true) {}

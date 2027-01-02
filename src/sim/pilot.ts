@@ -271,7 +271,7 @@ export class Pilots {
   }
   private release(ship: Ship, pilot: Pilotage): void {
     ship.pilot = null;
-    if (pilot.out) { ship.berth = null; ship.course = null; }
+    if (pilot.out) { ship.berth = null; ship.course = null; this.world.pilotLeft(ship); }
   }
 
   private pose(ship: Ship, x: number, z: number, heading: number, speed: number, turning: number): void {

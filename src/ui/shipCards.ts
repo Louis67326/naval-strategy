@@ -83,6 +83,7 @@ export class ShipCards implements View {
     out.push(...this.orders(s));
     out.push(make('h3', { text: 'The ship' }), fact('Kind', s.spec.name), fact('Speed now', `${Math.abs(s.speed / KNOT).toFixed(1)} of ${Math.round(s.spec.maxSpeed / KNOT)} knots`),
       fact('Condition', s.damage.damaged ? 'Damaged' : 'Sound', s.damage.damaged ? 'bad' : ''));
+    if (type.cabins) out.push(fact('Passengers', s.people ? s.people.count.toLocaleString('en-US') : 'None aboard'));
     if (type.capacity) out.push(fact('Cargo', hold.map((l) => `${GOODS[l.good]!.name} ${l.tonnes.toLocaleString('en-US')} t`).join(', ') || 'None'));
     return out;
   }
@@ -106,11 +107,15 @@ export class ShipCards implements View {
       const support = world.support!;
       const options = support.options(ship);
       const at = duty?.kind === 'service' ? options.findIndex((o) => o.targetId === duty.targetId) + 1 : 0;
-      const [label, none] = { tow: ['Tow to harbour', 'Nobody'], salvage: ['Empty a wreck', 'None'], supply: ['Stay with and supply', 'Nobody'] }[ship.spec.work] as [string, string];
+      const [label, none] = { tow: ['Tow to harbour', 'Nobody'], salvage: ['Empty a wreck', 'None'], supply: ['Stay with and supply', 'Nobody'],
+        fish: ['Go fishing at', 'Nowhere'], fight: ['Stay with and keep safe', 'Nobody'], mend: ['Stay with and repair', 'Nobody'], carry: ['Carry to harbour on deck', 'Nobody'],
+        survey: ['Chart the sea floor', 'Nowhere'], dredge: ['Deepen a harbour', 'None'] }[ship.spec.work] as [string, string];
       out.push(choose(label, [none, ...options.map((o) => o.text)], at, (i) => {
         if (i === 0) release(`${ship.name} waits for orders.`); else desk.act(support.assign(ship.id, options[i - 1]!.targetId), ship);
       }));
-      if (!options.length) out.push(make('p', {}, make('small', { text: ship.spec.work === 'salvage' ? 'No wrecks are known now. They appear on this map when found.' : 'No ship at sea can use it now.' })));
+      if (!options.length) out.push(make('p', {}, make('small', { text: {
+        salvage: 'No wrecks are known now. They appear on this map when found.', survey: 'Everything is charted for now. The sea floor shifts, so look again later.',
+        dredge: 'You own no harbour that is too small for large ships. You can buy one on this map.' }[ship.spec.work as string] ?? 'No ship at sea can use it now.' })));
     } else if (trades(world.classOf(ship))) {
       const at = duty?.kind === 'route' ? fleet.routes.findIndex((r) => r.id === duty.routeId) + 1 : 0;
       out.push(choose('Route', ['None', ...fleet.routes.map((r) => r.name)], at, (i) => {

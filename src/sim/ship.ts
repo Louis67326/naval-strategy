@@ -3,6 +3,7 @@ import {
   quatFromHeading, rotate, sub, unrotate, vec, type Quat, type Rng, type Vec3,
 } from './math';
 import type { Duty } from './fleet';
+import type { Travellers } from './passengers';
 import type { Pilotage } from './pilot';
 import type { Foreign } from './traffic';
 import { Damage, type Surroundings } from './damage';
@@ -92,6 +93,14 @@ export class Ship {
   tow: { by: number; share: number } | null = null;
   /** Supply ship alongside. */
   tendedBy: number | null = null;
+  /** On the deck of another ship: which, how far that has got from 0 to 1, where it lay before, and the port it was bound for. */
+  carried: { by: number; rise: number; x: number; z: number; turn: number; to: number | null } | null = null;
+  /** Metres it floats deeper than usual, with its tanks full to take a ship on deck. */
+  ballast = 0;
+  /** Passengers aboard. */
+  people: Travellers | null = null;
+  /** Pattern over the hull colour, as a position in LIVERIES. */
+  livery = 0;
 
   readonly mass: number;
   /** Centre of gravity in design space. */
@@ -211,7 +220,7 @@ export class Ship {
     for (const c of waves ? this.columns : []) {
       const bottom = rotate(this.orientation, vec(c.x, -spec.kg, c.z));
       const water = waves!.sample(this.position.x + bottom.x, this.position.z + bottom.z, time);
-      const wet = clamp(water.height - (this.position.y + bottom.y), 0, depth);
+      const wet = clamp(water.height - this.ballast - (this.position.y + bottom.y), 0, depth);
       if (wet === 0) continue;
       const buoyancy = SEA_DENSITY * GRAVITY * c.area * wet;
       const centre = rotate(this.orientation, vec(c.x, -spec.kg + wet / 2, c.z));
@@ -278,7 +287,7 @@ export class Ship {
       const rate = turnRate + ((wanted - turnRate) / lag) * dt;
       this.angularVelocity = vec(0, -rate, 0);
       const trim = this.centreOfGravity.y;
-      const y = spec.submarine ? approach(this.position.y, trim - clamp(this.depthOrder, 0, Math.max(0, this.depthLimit)), DIVE_RATE * dt) : trim;
+      const y = spec.submarine ? approach(this.position.y, trim - clamp(this.depthOrder, 0, Math.max(0, this.depthLimit)), DIVE_RATE * dt) : trim - this.ballast;
       this.position = vec(
         this.position.x + this.velocity.x * dt, y, this.position.z + this.velocity.z * dt);
       this.orientation = quatFromHeading(this.heading + rate * dt);
@@ -332,7 +341,7 @@ export class Ship {
       heightOf: (p) => this.toWorld(p).y,
       seaAbove: (p) => { const w = this.toWorld(p); return waves.sample(w.x, w.z, time).height - w.y; },
       list: this.roll, inPort: this.dockedAt !== null, lost: this.lost,
-      sealed: this.spec.submarine, helped: this.tow !== null || this.tendedBy !== null,
+      sealed: this.spec.submarine || this.ballast > 0, helped: this.tow !== null || this.tendedBy !== null,
     };
     this.damage.step(dt, around, rng);
     if (this.lost) return false;

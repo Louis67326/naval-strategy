@@ -1,10 +1,10 @@
 import type { ShipClass } from './catalog';
 import type { ShipSpec, Stores } from './shipSpec';
 
-export type UpgradeId = 'engine' | 'hold' | 'hull' | 'radar';
+export type UpgradeId = 'engine' | 'hold' | 'hull' | 'radar' | 'economy' | 'crew' | 'cabins';
 export const MAX_UPGRADES = 2;
 /** Cost as a share of the price of the ship. */
-const COST: Record<UpgradeId, number> = { engine: 0.15, hold: 0.15, hull: 0.12, radar: 0.06 };
+const COST: Record<UpgradeId, number> = { engine: 0.15, hold: 0.15, hull: 0.12, radar: 0.06, economy: 0.1, crew: 0.08, cabins: 0.15 };
 export const UPGRADES = Object.keys(COST) as UpgradeId[];
 
 const FASTER = 1.12;
@@ -19,6 +19,9 @@ export function upgradeText(type: ShipClass, id: UpgradeId): { name: string; doe
       if (type.capacity) return { name: 'Larger hold', does: 'Carries 15% more.' };
       return type.spec.stores ? { name: 'Larger magazines', does: 'Carries a quarter more weapons and decoys.' } : null;
     case 'hull': return { name: 'Stronger hull', does: 'Hits do a third less damage, with better pumps and one more repair team.' };
+    case 'economy': return type.fuel > 0 ? { name: 'Thrifty engine', does: 'Burns 30% less fuel.' } : null;
+    case 'crew': return { name: 'Larger crew', does: `One more repair team${type.capacity || type.cabins ? ', and only half as long in harbour on a route' : ''}.` };
+    case 'cabins': return type.cabins ? { name: 'Finer cabins', does: 'Passengers pay 20% more.' } : null;
     case 'radar': return { name: 'Better radar', does: `Sees half as far again${type.spec.sonar ? ', and hears better too' : ''}.` };
   }
 }
@@ -50,6 +53,7 @@ export function upgradedSpec(spec: ShipSpec, fitted: readonly UpgradeId[]): Ship
     out.radar = (spec.radar ?? 1) * 1.5;
     if (spec.sonar) out.sonar = spec.sonar * 1.2;
   }
+  if (fitted.includes('crew')) out.repairTeams += 1;
   known.set(key, out);
   return out;
 }
@@ -62,6 +66,9 @@ export function upgradedClass(type: ShipClass, fitted: readonly UpgradeId[]): Sh
     out = { ...type, spec: upgradedSpec(type.spec, fitted) };
     if (fitted.includes('hold')) out.capacity = Math.round(type.capacity * ROOMIER);
     if (fitted.includes('engine')) out.fuel = type.fuel * 1.2;
+    if (fitted.includes('economy')) out.fuel *= 0.7;
+    if (fitted.includes('crew')) out.turnaround = Math.ceil(type.turnaround / 2);
+    if (fitted.includes('cabins')) out.comfort = type.comfort! * 1.2;
     classes.set(key, out);
   }
   return out;

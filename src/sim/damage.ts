@@ -384,6 +384,14 @@ export class Damage {
     for (const s of this.systems) s.health = Math.min(1, s.health + 0.01 * dt);
     this.wreck = this.wreck.map((w) => Math.max(0, w - 0.004 * dt));
   }
+  /** Hoses and pumps of another ship: fires die down, the water goes out, and holes are closed. */
+  douse(dt: number): void {
+    this.fire = this.fire.map((f) => Math.max(0, f - 0.03 * dt));
+    const wet = this.water.filter((w) => w > 0).length;
+    if (wet) for (let k = 0; k < this.water.length; k++) this.water[k] = Math.max(0, this.water[k]! - (15 * dt) / wet);
+    for (const h of this.holes) h.area -= 0.01 * dt;
+    this.holes = this.holes.filter((h) => h.area > 0);
+  }
   repairAll(): void {
     this.water.fill(0);
     this.fire.fill(0);

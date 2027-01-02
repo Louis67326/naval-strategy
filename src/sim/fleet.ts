@@ -212,7 +212,7 @@ export class Fleet {
     const ship = this.world.ship(shipId);
     const route = this.route(routeId);
     if (!route || ship.lost) return fail('That is no longer possible.');
-    if (!trades(this.world.classOf(ship))) return fail(`${ship.name} is not a cargo ship.`);
+    if (!trades(this.world.classOf(ship))) return fail(`${ship.name} is not for cargo or passengers.`);
     const problem = this.tooBig(ship, route.stops);
     if (problem) return fail(problem);
     const away = (i: number): number => {
@@ -276,6 +276,12 @@ export class Fleet {
       route.ledger.push({ slot, amount });
       route.ledger = route.ledger.filter((e) => e.slot > slot - SLOTS);
     }
+  }
+
+  /** Passengers of a ship on a route have paid. */
+  landed(ship: Ship, money: number): void {
+    this.record(ship, money);
+    if (ship.duty?.kind === 'route' && !ship.duty.paused) { const r = this.route(ship.duty.routeId); if (r) r.sales++; }
   }
 
   /** Profit per hour over about the last hour, or null until the first cargo is sold. */

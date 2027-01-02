@@ -70,6 +70,34 @@ export function goodsYard(b: Builder, rng: Rng, good: GoodId, y: number, z: numb
     b.of(CONTAINER, () => b.box(-25, y, z, 17, 9, 50, 0xe6eaea)).box(-25, y + 6.4, z, 17.3, 1, 50.3, 0x2f6fb0).box(-25, y + 9, z, 17.6, 0.7, 50.6, 0xc4cccc);
     b.detail(() => { for (let k = 0; k < 6; k++) b.pane(-16.4, y, z - 20 + k * 8, 4.2, 4.6, 'x', 0x8f9aa0).box(-25, y + 9.7, z - 20 + k * 8, 3, 1.6, 3, 0xb4bcbe); });
     containers(b, rng, -11, y, z - 18, 2, 3, 2);
+  } else if (good === 'timber') {
+    for (let i = 0; i < 3; i++) for (let k = 0; k < 6; k++) {
+      const [px, pz, high] = [-30 + i * 8, z - 23 + k * 9, 1 + Math.floor(rng.next() * 4)];
+      if (i === 2) b.of(SOFT, () => { for (let n = 0; n < 3; n++) b.rod([px - 3.4, y + 0.8, pz - 1.6 + n * 1.6], [px + 3.4, y + 0.8, pz - 1.6 + n * 1.6], 0.8, 0x8a6238, b.fine ? 9 : 5).rod([px - 3.4, y + 2.2, pz - 0.8 + (n % 2) * 1.6], [px + 3.4, y + 2.2, pz - 0.8 + (n % 2) * 1.6], 0.8, 0x7a5530, b.fine ? 9 : 5); });
+      else for (let h = 0; h < (b.fine ? high : 1); h++) b.box(px, y + 0.2 + h * 1.5, pz, 6.6, b.fine ? 1.3 : high * 1.5, 6.4, [0xc49a5c, 0xb58a4c, 0xd0aa70][(i + k + h) % 3]!);
+    }
+  } else if (good === 'chemicals') {
+    for (let i = 0; i < 2; i++) for (let k = 0; k < 6; k++) tank(b, -28 + i * 9.6, y, z - 23 + k * 9.2, 3.7, 9 + ((i + k) % 3) * 2);
+    b.box(-23, y, z + 0.5, 20, 0.9, 57, 0xa6a296);
+    for (let k = 0; k < 4; k++) b.rod([-11 + k * 0.9, y + 3.6, z - 27], [-11 + k * 0.9, y + 3.6, z + 27], 0.25, [0xd8a02c, 0x3f8a6a, 0xb0b6b6, 0x3f6f9a][k]!, b.fine ? 8 : 3);
+    for (let k = 0; k < 7; k++) b.box(-9.6, y, z - 27 + k * 9, 4, 3.3, 0.4, 0x6a7270);
+  } else if (good === 'fuel') {
+    for (let k = 0; k < 2; k++) tank(b, -23, y, z - 17 + k * 20, 8.8, 11);
+    // Lorries being filled under a roof
+    b.box(-18, y + 6, z + 21, 24, 0.8, 11, 0xd8502a);
+    for (const dx of [-28, -18, -8]) for (const dz of [17, 25]) b.post(dx, y, z + dz, 6, 0.3, 0.3, 0xd9dcd8);
+    for (let k = 0; k < 2; k++) b.of(METAL, () => b.barrel(-27 + k * 11, y + 2.1, z + 21, 7.4, 1.25, 0xd2d7d6, 1)).box(-19 + k * 11, y + 0.4, z + 21, 2, 2.6, 2.3, [0xa8322a, 0x3f6f9a][k]!).box(-23 + k * 11, y + 0.3, z + 21, 9, 0.5, 1.6, 0x23282d);
+  } else if (good === 'cement') {
+    for (let k = 0; k < 4; k++) b.of(MASONRY, () => b.post(-23, y, z - 20 + k * 11.5, 22, 5.2, 5.2, 0xc4c0b4)).post(-23, y + 22, z - 20 + k * 11.5, 2, 5.3, 1, 0xa9a69b);
+    b.box(-23, y + 23, z - 3, 3, 2.6, 42, 0x8f989b).box(-23, y, z + 24, 10, 15, 9, 0xb4b0a4);
+    belt(b, [-23, y + 24, z + 20], [6, y + 13, z + 20]);
+  } else if (good === 'livestock') {
+    // Pens with rails, and a low barn
+    b.turned(-28, y, z, 0, () => b.box(0, 0, 0, 9, 5, 52, 0x9c3f2e).gable(0, 5, 0, 9, 3.4, 52, 0x5a4a44, 0x9c3f2e));
+    b.of(RUBBLE, () => b.box(-14, y, z, 18, 0.3, 54, 0x9a8158));
+    for (let k = 0; k <= 5; k++) for (const h of [0.7, 1.4]) b.rod([-23, y + h, z - 27 + k * 10.8], [-5, y + h, z - 27 + k * 10.8], 0.09, 0xe9e5da, 4);
+    for (const h of [0.7, 1.4]) for (const dx of [-23, -5]) b.rod([dx, y + h, z - 27], [dx, y + h, z + 27], 0.09, 0xe9e5da, 4);
+    b.detail(() => b.of(SOFT, () => { for (let k = 0; k < 26; k++) { const [px, pz] = [-21 + rng.next() * 14, z - 25 + Math.floor(k / 5.2) * 10.8 + rng.next() * 7]; const c = [0x6a4630, 0x2b2724, 0xd9d2c2][k % 3]!; b.box(px, y + 0.8, pz, 2.1, 1, 0.8, c, 0.9).box(px + 1.2, y + 1.4, pz, 0.7, 0.6, 0.5, c).box(px - 0.7, y + 0.2, pz, 0.25, 0.7, 0.6, c).box(px + 0.7, y + 0.2, pz, 0.25, 0.7, 0.6, c); } }));
   } else {
     // Cold store, with white refrigerated containers plugged in beside it
     b.of(CONTAINER, () => b.box(-26, y, z - 6, 15, 12, 40, 0xe9efef)).box(-26, y + 9, z - 6, 15.3, 1.2, 40.3, 0x3f9a6a).box(-26, y + 12, z - 6, 15.6, 0.6, 40.6, 0xc4cccc);
@@ -102,7 +130,7 @@ export function factory(b: Builder, rng: Rng, kind: PlantKind, x: number, z: num
   const pipe = (from: readonly [number, number, number], to: readonly [number, number, number], r = 0.5, colour = 0xb0b6b6): void => {
     b.of(METAL, () => b.rod([x + from[0], y + from[1], z + from[2]], [x + to[0], y + to[1], z + to[2]], r, colour, b.fine ? 8 : 4));
   };
-  if (kind !== 'farm') {
+  if (kind !== 'farm' && kind !== 'ranch') {
     b.of(PAVED, () => b.box(x, y - 4, z, 108, 4.25, 128, 0x77756d));
     b.detail(() => {
       b.fence(x, y + 0.2, z, 107, 127, 0x8f9a9e);
@@ -172,6 +200,46 @@ export function factory(b: Builder, rng: Rng, kind: PlantKind, x: number, z: num
     block(-20, 46, 34, 9, 14, 0x8fa0a8);
     for (let k = 0; k < 4; k++) b.of(METAL, () => b.post(x - 42, y, z + 20 + k * 6, 16, 1.5, 1.5, 0xb9c0c2));
     b.post(x + 42, y - 2, z + 50, 56, 1.1, 0.8, 0xb3361f).lamp(x + 42, y + 56, z + 50, 2.2, 0xff9a3c);
+  } else if (kind === 'sawmill') {
+    for (const dz of [-34, 4]) b.turned(x - 12, y, z + dz, 0, () => b.box(0, -3, 0, 46, 11, 26, 0x8a5a38).gable(0, 8, 0, 46, 6, 26, 0x4a5a4f, 0x8a5a38, 'x').detail(() => b.pane(23.06, 0, 0, 12, 6, 'x', 0x3a2c20)));
+    for (let i = 0; i < 3; i++) b.of(SOFT, () => { for (let h = 0; h < 3; h++) for (let n = 0; n < 5 - h; n++) b.rod([x - 48 + i * 24, y + 1 + h * 1.6, z + 32 + n * 2 + h], [x - 28 + i * 24, y + 1 + h * 1.6, z + 32 + n * 2 + h], 1, [0x8a6238, 0x7a5530][(n + h) % 2]!, b.fine ? 9 : 5); });
+    for (let i = 0; i < 6; i++) b.box(x + 30 + (i % 2) * 9, y, z - 14 + Math.floor(i / 2) * 10, 6.6, 3 + (i % 3) * 1.5, 7, [0xc49a5c, 0xd0aa70, 0xb58a4c][i % 3]!);
+    heap(b, x - 44, y, z + 54, 8, 7, 0xc9a566);
+    belt(b, [x - 34, y + 9, z + 16], [x - 43, y + 9, z + 48]);
+    stack(20, 50, 30, 0x8a5a48, 0.8);
+  } else if (kind === 'refinery' || kind === 'chemworks') {
+    const oil = kind === 'refinery';
+    for (let i = 0; i < 3; i++) tank(b, x - 36, y, z - 42 + i * 30, oil ? 12 : 8, oil ? 13 : 16);
+    // Columns with platforms round them, on a frame full of pipes
+    for (let i = 0; i < (oil ? 5 : 7); i++) {
+      const [dx, dz, tall, r] = [2 + (i % 2) * 15, -44 + i * (oil ? 14 : 10), 26 + ((i * 7) % 4) * 8, oil ? 2.6 : 1.9];
+      b.of(METAL, () => b.post(x + dx, y - 2, z + dz, tall, r, r * 0.9, oil ? 0xc4c9c9 : 0xd6d2c4).ball(x + dx, y + tall - 2, z + dz, r * 0.9, 1.4, r * 0.9, 0xc4c9c9));
+      b.detail(() => { for (let h = 9; h < tall - 3; h += 8) b.post(x + dx, y + h, z + dz, 0.25, r + 1.5, r + 1.5, 0xd8a02c).fence(x + dx, y + h + 0.2, z + dz, 2 * r + 2, 2 * r + 2); b.ladder(x + dx + r + 0.3, y, z + dz, tall - 3); });
+      pipe([dx, 8, dz], [9.5, 8, dz + 6], 0.5, oil ? 0xb0b6b6 : 0x3f8a6a);
+    }
+    for (const h of [5, 9]) for (let k = 0; k < 4; k++) pipe([8 + k, h, -50], [8 + k, h, 32], 0.4, [0xb0b6b6, 0xd8a02c, 0x8a3a2c, 0x3f6f9a][k]!);
+    for (let k = 0; k < 8; k++) b.box(x + 9.5, y, z - 50 + k * 11.6, 6, 9, 0.6, 0x6a7270);
+    block(38, 20, 14, 10, 24, oil ? 0x8fa0a8 : 0xe3e8e8);
+    if (oil) { b.post(x + 42, y - 2, z + 52, 62, 1.1, 0.8, 0xb3361f).lamp(x + 42, y + 62, z + 52, 2.4, 0xff9a3c); stack(28, -22, 52, 0x9aa1a3, 1.4); }
+    else { for (let k = 0; k < 3; k++) b.ball(x + 32, y + 6, z + 42 + k * 8 - 4, 4, 4, 4, 0xe9e7dd); stack(28, -22, 44, 0xa8705a, 0.7); }
+  } else if (kind === 'cementworks') {
+    const dust = 0xb9b5a8;
+    // A long kiln that turns slowly, the tower that heats the stone, and silos
+    b.of(METAL, () => b.rod([x - 34, y + 12, z - 30], [x + 26, y + 7, z - 30], 2.9, 0x8a7468, b.fine ? 24 : 8));
+    for (const k of [0.15, 0.5, 0.85]) b.box(x - 34 + 60 * k, y, z - 30, 4, 11 - 5 * k, 8, 0xa6a296).rod([x - 35 + 60 * k, y + 12 - 5 * k, z - 30], [x - 33 + 60 * k, y + 12 - 5 * k, z - 30], 3.4, 0x59636a, b.fine ? 24 : 8);
+    for (let h = 0; h < 5; h++) b.box(x - 42, y + h * 10, z - 30, 14, 0.8, 14, dust).of(METAL, () => b.post(x - 42 + (h % 2 ? 2.5 : -2.5), y + h * 10 + 2, z - 30, 6.5, 1, 2.8, 0xc4c0b4));
+    for (const dx of [-6.4, 6.4]) for (const dz of [-6.4, 6.4]) b.box(x - 42 + dx, y - 3, z - 30 + dz, 1, 53, 1, 0x8f989b);
+    for (let k = 0; k < 4; k++) b.of(MASONRY, () => b.post(x - 30 + k * 14, y - 2, z + 46, 30, 6, 6, 0xc4c0b4)).post(x - 30 + k * 14, y + 28, z + 46, 2, 6.1, 1, 0xa9a69b);
+    b.turned(x - 8, y, z + 8, 0, () => shed(b, rng, 54, 24, 11));
+    heap(b, x + 38, y, z + 8, 14, 11, 0xa39d8f);
+    belt(b, [x + 30, y + 11, z + 10], [x - 9, y + 30, z + 40]);
+    stack(-46, -52, 54, dust, 1.3);
+  } else if (kind === 'ranch') {
+    b.of(SOFT, () => block(-12, 0, 78, 0.5, 122, 0x6f8f46));
+    for (let k = 0; k <= 4; k++) for (const h of [0.9, 1.7]) b.rod([x - 50, y + h, z - 60 + k * 30], [x + 26, y + h, z - 60 + k * 30], 0.14, 0xe9e5da, 4);
+    for (const dx of [-50, -12, 26]) for (const h of [0.9, 1.7]) b.rod([x + dx, y + h, z - 60], [x + dx, y + h, z + 60], 0.14, 0xe9e5da, 4);
+    for (const dz of [-24, 20]) b.turned(x + 40, y, z + dz, 0, () => b.box(0, -3, 0, 17, 10, 34, 0x9c3f2e).gable(0, 7, 0, 17, 7, 34, 0x5a4a44, 0x9c3f2e).detail(() => b.pane(-8.56, 0, 0, 5, 5, 'x', 0xe9e5da)));
+    b.detail(() => b.of(SOFT, () => { for (let k = 0; k < 44; k++) { const [px, pz] = [x - 47 + rng.next() * 70, z - 57 + rng.next() * 114]; const c = [0x6a4630, 0x2b2724, 0xd9d2c2][k % 3]!; b.box(px, y + 1.2, pz, 2.3, 1.1, 0.9, c, 0.9).box(px + 1.4, y + 1.9, pz, 0.8, 0.7, 0.6, c).box(px - 0.8, y + 0.4, pz, 0.3, 0.9, 0.7, c).box(px + 0.8, y + 0.4, pz, 0.3, 0.9, 0.7, c); } }));
   } else {
     const wall = { steelworks: 0x7a5348, carworks: 0xb9c0c2, machineworks: 0x8f7a58, electronics: 0xe3e8e8 }[kind];
     if (kind === 'electronics') {

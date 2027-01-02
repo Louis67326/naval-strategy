@@ -1,4 +1,5 @@
 import { bulkIn } from './catalog';
+import { Jobs, type JobsState } from './jobs';
 import type { Port } from './land';
 import { GOODS } from './market';
 import { bearingOf, clamp, wrapAngle } from './math';
@@ -9,18 +10,21 @@ import { armed, type StoreKind } from './shipSpec';
 import type { Lot, Result } from './trade';
 import type { World } from './world';
 
-/** Standing order for a tug, a salvage ship or a supply ship. */
+/** Standing order for a ship that works: a tug, a trawler, a supply ship and so on. */
 export interface ServiceDuty {
   kind: 'service';
-  /** A ship, or for a salvage ship a wreck. */
+  /** A ship, or for a salvage ship a wreck. Places have numbers below zero; see jobs.ts. */
   targetId: number;
   /** There, and at work. */
   busy: boolean;
   paused: boolean;
+  /** Seconds the work has taken so far, and fish caught that do not yet make a tonne. */
+  since?: number;
+  haul?: number;
 }
 /** A ship on the sea bed, and what can still be brought up from it. */
 export interface Wreck { id: number; name: string; x: number; z: number; cargo: Lot[]; until: number }
-export interface SupportState { wrecks: Wreck[]; findAt: number }
+export interface SupportState { wrecks: Wreck[]; findAt: number; jobs?: JobsState }
 
 /** Share of the cargo that survives a sinking. */
 const SURVIVES = 0.6;
@@ -50,16 +54,17 @@ export const together = (a: Ship, b: Ship): boolean =>
 /** Towing, salvage and supply at sea. */
 export class Support {
   wrecks: Wreck[] = [];
+  readonly jobs: Jobs;
   private findAt = 0;
 
-  constructor(private readonly world: World) {}
+  constructor(private readonly world: World) { this.jobs = new Jobs(world, this); }
 
-  save(): SupportState { return JSON.parse(JSON.stringify({ wrecks: this.wrecks, findAt: this.findAt })) as SupportState; }
-  restore(s: SupportState): void { this.wrecks = s.wrecks; this.findAt = s.findAt; }
+  save(): SupportState { return JSON.parse(JSON.stringify({ wrecks: this.wrecks, findAt: this.findAt, jobs: this.jobs.save() })) as SupportState; }
+  restore(s: SupportState): void { this.wrecks = s.wrecks; this.findAt = s.findAt; if (s.jobs) this.jobs.restore(s.jobs); }
 
   /** One of the player's ships, or someone else's that needs a tug. */
-  private find(id: number): Ship | undefined { return this.world.ships.find((s) => s.id === id && !s.lost && (!s.foreign || s.foreign.broken !== undefined || s.tow !== null)); }
-  private news(message: string): void { this.world.report({ type: 'news', message, urgent: false }); }
+  find(id: number): Ship | undefined { return this.world.ships.find((s) => s.id === id && !s.lost && (!s.foreign || s.foreign.broken !== undefined || s.tow !== null || s.carried !== null)); }
+  news(message: string): void { this.world.report({ type: 'news', message, urgent: false }); }
 
   // ---- Wrecks --------------------------------------------------------------------
 
@@ -81,33 +86,43 @@ export class Support {
     for (let i = 0; i < 30; i++) {
       const at = { x: rng.range(-9000, 9000), z: rng.range(-9000, 9000) };
       if (land.shoreDistance(at.x, at.z) < 500 || land.ports.some((p) => gap(p.centre, at) < 1800) || this.wrecks.some((w) => gap(w, at) < 1500)) continue;
-      const good = Math.floor(rng.next() * GOODS.length);
-      if (GOODS[good]!.spoils) continue;
-      const names = OLD_NAMES.filter((n) => !this.wrecks.some((w) => w.name === n));
-      const name = names[Math.floor(rng.next() * names.length)]!;
-      const tonnes = Math.min(Math.floor(rng.range(...FIND_VALUE) / GOODS[good]!.base), Math.floor(6000 / GOODS[good]!.bulk));
-      this.wrecks.push({ id: world.takeId(), name, x: Math.round(at.x), z: Math.round(at.z), cargo: [{ good, tonnes, paid: 0 }], until: world.time + 2 * WRECK_LIFE });
-      if (world.mine.some((s) => s.spec.work === 'salvage')) this.news(`The wreck of the ${name} has been found. It is marked on the fleet map.`);
+      const name = this.discoverAt(at, FIND_VALUE);
+      if (name && world.mine.some((s) => s.spec.work === 'salvage')) this.news(`The wreck of the ${name} has been found. It is marked on the fleet map.`);
       return;
     }
+  }
+  /** An old ship lies here, with a cargo worth about so much. Returns its name. */
+  discoverAt(at: Point, value: readonly [number, number]): string | null {
+    const { world } = this;
+    const { rng } = world;
+    const names = OLD_NAMES.filter((n) => !this.wrecks.some((w) => w.name === n));
+    if (!names.length) return null;
+    const name = names[Math.floor(rng.next() * names.length)]!;
+    // Only what the sea has not spoilt, and what is worth enough for its room.
+    const kinds = GOODS.map((_, i) => i).filter((i) => !GOODS[i]!.spoils && (6000 * GOODS[i]!.base) / GOODS[i]!.bulk >= value[0]);
+    const good = kinds[Math.floor(rng.next() * kinds.length)]!;
+    const tonnes = Math.min(Math.floor(rng.range(...value) / GOODS[good]!.base), Math.floor(6000 / GOODS[good]!.bulk));
+    this.wrecks.push({ id: world.takeId(), name, x: Math.round(at.x), z: Math.round(at.z), cargo: [{ good, tonnes, paid: 0 }], until: world.time + 2 * WRECK_LIFE });
+    return name;
   }
 
   // ---- Orders ----------------------------------------------------------------------
 
   /** Everything a support ship could do now, the most useful first. */
   options(ship: Ship): { targetId: number; text: string }[] {
+    if (ship.spec.work !== 'tow' && ship.spec.work !== 'salvage' && ship.spec.work !== 'supply') return this.jobs.options(ship);
     const km = (p: Point): string => { const d = Math.round(gap(p, ship.position) / 1000); return d ? `${d} km away` : 'close by'; };
     if (ship.spec.work === 'salvage') {
       return [...this.wrecks].sort((a, b) => gap(a, ship.position) - gap(b, ship.position))
         .map((w) => ({ targetId: w.id, text: `${w.name}: ${w.cargo.map((l) => `${l.tonnes.toLocaleString('en-US')} t ${GOODS[l.good]!.name.toLowerCase()}`).join(', ')}, ${km(w)}` }));
     }
-    const others = this.world.mine.filter((s) => s !== ship && !s.lost && s.dockedAt === null && !s.submerged);
+    const others = this.world.mine.filter((s) => s !== ship && !s.lost && s.dockedAt === null && !s.submerged && !s.carried);
     if (ship.spec.work === 'supply') {
       const wants = (s: Ship): number => Number(s.damage.damaged) + Number(this.world.ordnance.rearmCost(s.id) > 0);
       return others.filter((s) => armed(s.spec)).sort((a, b) => wants(b) - wants(a) || gap(a.position, ship.position) - gap(b.position, ship.position))
         .map((s) => ({ targetId: s.id, text: `${s.name}, ${s.damage.damaged ? 'damaged' : wants(s) ? 'needs weapons' : 'all well'}, ${km(s.position)}` }));
     }
-    others.push(...this.world.ships.filter((s) => s.foreign?.broken !== undefined && !s.lost && !s.foreign.surrendered && s.dockedAt === null));
+    others.push(...this.world.ships.filter((s) => s.foreign?.broken !== undefined && !s.lost && !s.foreign.surrendered && s.dockedAt === null && !s.carried));
     const trouble = (s: Ship): number => (s.foreign ? 3 : 0) + (s.aground ? 4 : 0) + (s.damage.output('engine') < 0.9 ? 2 : 0) + (s.damage.active ? 1 : 0);
     return others.filter((s) => s.tow === null && s.spec.work !== 'tow').sort((a, b) => trouble(b) - trouble(a) || gap(a.position, ship.position) - gap(b.position, ship.position))
       .map((s) => ({ targetId: s.id, text: `${s.name}, ${s.foreign ? `${s.foreign.company} pays $${this.world.politics!.rescueFee(s).toLocaleString('en-US')}` : s.aground ? 'aground' : s.damage.output('engine') < 0.9 ? 'engine damaged' : s.damage.active ? 'damaged' : 'all well'}, ${km(s.position)}` }));
@@ -123,7 +138,7 @@ export class Support {
     ship.course = null;
     ship.duty = { kind: 'service', targetId, busy: false, paused: false };
     const wreck = this.wrecks.find((w) => w.id === targetId);
-    const name = wreck ? `the wreck of the ${wreck.name}` : this.world.ship(targetId).name;
+    const name = wreck ? `the wreck of the ${wreck.name}` : this.jobs.nameOf(targetId) ?? this.world.ship(targetId).name;
     return ok(`${ship.name} is on its way to ${name}.`);
   }
 
@@ -133,13 +148,14 @@ export class Support {
   tick(): void {
     this.wrecks = this.wrecks.filter((w) => w.until > this.world.time);
     this.discover();
+    this.jobs.tick();
   }
 
   /** Twice a second. */
   step(dt: number): void {
     const { world } = this;
     for (const s of world.ships) {
-      if (s.foreign && !s.tow) continue;
+      if (s.foreign && !s.tow && s.tendedBy === null) continue;
       const helper = (id: number): Ship | undefined => world.mine.find((h) => h.id === id && !h.lost && h.duty?.kind === 'service' && !h.duty.paused && h.duty.targetId === s.id);
       if (s.tow && !helper(s.tow.by)) s.tow = null;
       if (s.tendedBy !== null && (!helper(s.tendedBy) || s.dockedAt !== null)) s.tendedBy = null;
@@ -148,11 +164,12 @@ export class Support {
       if (ship.duty?.kind !== 'service' || ship.duty.paused || ship.lost) continue;
       if (ship.spec.work === 'salvage') this.lift(ship, ship.duty);
       else if (ship.spec.work === 'supply') this.tend(ship, ship.duty, dt);
-      else this.pull(ship, ship.duty);
+      else if (ship.spec.work === 'tow') this.pull(ship, ship.duty);
+      else this.jobs.step(ship, ship.duty, dt);
     }
   }
 
-  private done(ship: Ship, message: string): void {
+  done(ship: Ship, message: string): void {
     ship.duty = null;
     ship.throttleOrder = 0;
     ship.rudderOrder = 0;
@@ -239,6 +256,7 @@ export class Support {
     const { duty } = ship;
     if (duty?.kind !== 'service' || duty.paused || ship.lost) return false;
     const { captain, land } = this.world;
+    if (ship.spec.work !== 'tow' && ship.spec.work !== 'salvage' && ship.spec.work !== 'supply') return this.jobs.steer(ship, duty, dt);
     ship.dockedAt = null;
     if (ship.spec.work === 'salvage') {
       const wreck = this.wrecks.find((w) => w.id === duty.targetId);
@@ -251,14 +269,7 @@ export class Support {
     if (!other) return false;
     const { x, z } = other.position;
     const f = other.forward;
-    if (ship.spec.work === 'supply') {
-      const moving = Math.hypot(other.velocity.x, other.velocity.z) > 1;
-      const side = (ship.position.x - x) * -f.z + (ship.position.z - z) * f.x > 0 ? 1 : -1;
-      const out = side * (0.5 * (ship.spec.beam + other.spec.beam) + (moving ? 90 : 190));
-      captain.keepStation(ship, { x: x - f.z * out, z: z + f.x * out }, moving ? other.velocity : null, dt);
-      if (!moving) this.turnFirst(ship, other.position);
-      return true;
-    }
+    if (ship.spec.work === 'supply') { this.alongside(ship, other, dt, 190); return true; }
     const reach = touch(ship, other) + ROPE;
     if (!duty.busy) {
       // Straight up to it, whichever way it points.
@@ -276,8 +287,19 @@ export class Support {
     return true;
   }
 
+  /** Beside another ship, and along with it if it moves. */
+  alongside(ship: Ship, other: Ship, dt: number, still: number): void {
+    const { x, z } = other.position;
+    const f = other.forward;
+    const moving = Math.hypot(other.velocity.x, other.velocity.z) > 1;
+    const side = (ship.position.x - x) * -f.z + (ship.position.z - z) * f.x > 0 ? 1 : -1;
+    const out = side * (0.5 * (ship.spec.beam + other.spec.beam) + (moving ? 90 : still));
+    this.world.captain.keepStation(ship, { x: x - f.z * out, z: z + f.x * out }, moving ? other.velocity : null, dt);
+    if (!moving) this.turnFirst(ship, other.position);
+  }
+
   /** Close to its work a ship slows down and turns on its thrusters, or it would only circle. */
-  private turnFirst(ship: Ship, to: Point): void {
+  turnFirst(ship: Ship, to: Point): void {
     const range = gap(ship.position, to);
     if (range > 2500) return;
     const error = Math.abs(wrapAngle(bearingOf(to.x - ship.position.x, to.z - ship.position.z) - ship.heading));

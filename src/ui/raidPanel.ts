@@ -23,7 +23,7 @@ export function describeShip(world: World, target: Ship): { title: string; facts
   if (f.role === 'merchant') {
     facts.push(f.cargo.length
       ? `${f.cargo.map((l) => `${GOODS[l.good]!.name} ${l.tonnes.toLocaleString('en-US')} t`).join(', ')}, worth about ${moneyText(cargoValue(f.cargo))}`
-      : 'No cargo aboard');
+      : target.people ? `${target.people.count.toLocaleString('en-US')} passengers aboard, but no cargo` : 'No cargo aboard');
     if (f.surrendered) facts.push('Surrendered');
     else if (f.robbed) facts.push('Already robbed');
     else if (world.ships.some((s) => s.duty?.kind === 'escort' && s.duty.target.kind === 'ship' && s.duty.target.id === target.id && s.foreign && !s.lost)) facts.push('Has an escort');

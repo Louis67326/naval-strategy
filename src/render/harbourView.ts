@@ -6,6 +6,7 @@ import type { Port } from '../sim/land';
 import { Rng, vec } from '../sim/math';
 import type { Ship } from '../sim/ship';
 import * as S from '../sim/shipSpec';
+import * as N from '../sim/newMerchants';
 import type { World } from '../sim/world';
 import { CARS, car } from './buildings';
 import { Builder, GLASS } from './builder';
@@ -24,7 +25,7 @@ const ROPE_PARTS = 8;
 const RAISED = 1.25;
 const MOST = { cranes: 12, cars: 26, boats: 16, gulls: 26, ropes: 7 * 4 * ROPE_PARTS, flags: 24 };
 /** Ships that cranes with hooks have nothing to do for. */
-const NO_CRANE = new Set<S.ShipSpec>([S.TANKER, S.SUPERTANKER, S.GAS_CARRIER, S.CAR_CARRIER]);
+const NO_CRANE = new Set<S.ShipSpec>([S.TANKER, S.SUPERTANKER, S.GAS_CARRIER, S.CAR_CARRIER, N.CHEMICAL_TANKER, N.FUEL_TANKER, N.CEMENT_CARRIER, N.GIANT_GAS_CARRIER, N.LIVESTOCK_CARRIER, N.FERRY, N.FAST_FERRY, N.CRUISE_SHIP, N.OCEAN_LINER, N.TRAWLER]);
 
 function craneFrame(): BufferGeometry {
   const b = new Builder();
