@@ -4,8 +4,8 @@ A modern naval strategy game for iPad Safari, built with TypeScript, Three.js an
 
 Play: https://louis67326.github.io/naval-strategy/
 
-The full design and milestones are in [docs/PLAN.md](docs/PLAN.md). Milestones 1 to 14 are
-built; 15 to 17 are planned: new weapons, many more ships and new sound.
+The full design and milestones are in [docs/PLAN.md](docs/PLAN.md). Milestones 1 to 15 are
+built; 16 and 17 are planned: many more ships and new sound.
 
 You start with a coaster and $60,000. Buy goods where they are cheap, sail them to a port that
 pays more, and spend the profit on bigger ships, factories, harbours and islands. Prices move as you trade. To try the
@@ -32,11 +32,17 @@ torpedo at your ship, and Damage drill holes it.
 | Fire | Hold Fire | Space |
 | Gun sight | Gun sight | F |
 | Missile, torpedo | Tap a ship to aim, then Missile or Torpedo | |
+| Fast and cruise missiles, heavy torpedoes, depth charges | The same: aim, then tap the button | |
+| Drones | Aim at a ship to strike it; aim at the sea, or at nothing, to send one to look | |
+| Lay mines | On a minelayer, at least 1.8 km from a harbour: Lay mine | |
+| Clear mines | With a minehunter, go slowly within 650 m of a mine on the map | |
+| Smoke, jammer | Their buttons, on ships that have them | |
+| Board from afar | On a submarine hunter: aim at a ship that has surrendered, Board by air | |
 | Decoys | Decoys, when a missile or torpedo is close | |
 | Find submarines | Sonar button to ping; slow down to listen | |
 | Dive | In a submarine: Surface, 15 m, 40 m, 100 m | |
 | Aim at a ship you cannot see | Map, tap it, Aim | |
-| Helicopters | On a helicopter carrier: aim, then Helicopters to search there or Air torpedo to attack | |
+| Helicopters, jets | On a carrier: aim, then Helicopters or Jets to search there, Air torpedo or Jet strike to attack | |
 | Fight fire and flooding | Damage button, when there is damage; otherwise Menu | |
 | Repair, reload weapons, pay a fine | In harbour: Repairs, Weapons, Fine | |
 | Escorts, towing, salvage, supply | Map, tap the ship, choose its task | |

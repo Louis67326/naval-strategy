@@ -3,6 +3,7 @@ import {
   quatFromHeading, rotate, sub, unrotate, vec, type Quat, type Rng, type Vec3,
 } from './math';
 import type { Duty } from './fleet';
+import type { Pilotage } from './pilot';
 import type { Foreign } from './traffic';
 import { Damage, type Surroundings } from './damage';
 import { halfBreadth, type ShipSpec, type Stores } from './shipSpec';
@@ -57,11 +58,16 @@ export class Ship {
   foreign: Foreign | null = null;
   /** Way round land to a distant point, when not bound for a port. */
   course: { path: { x: number; z: number }[]; planAt: number } | null = null;
-  /** Turn rate from harbour tugs, rad/s clockwise. */
+  /** Being taken in or out of a harbour. */
+  pilot: Pilotage | null = null;
+  /** How hard tugs or thrusters help it to turn, -1 to port .. 1 to starboard. */
   tugTurn = 0;
   aground = false;
   /** Seconds the autopilot will still go astern to get off the ground. */
   backing = 0;
+  /** Its jammer is on, and where that points: null for nowhere in particular. */
+  jamming = false;
+  jamBearing: number | null = null;
   /** What is left aboard of missiles, torpedoes and decoys. Null on ships that carry none. */
   stores: Stores | null;
   /** Submarines: metres to dive below surface trim. */
@@ -254,11 +260,16 @@ export class Ship {
     const sideArm = vec(0, spec.draft / 2 - spec.kg, 0);
     torque = add(torque, cross(sideArm, vec(abeam.x * sway * mass, 0, abeam.z * sway * mass)));
 
-    // Steering (first-order Nomoto). Propeller wash gives a little control at low speed.
+    // Steering (first-order Nomoto). Propeller wash helps at low speed, but a ship only ever turns along a curve:
+    // without way on, it keeps its heading.
     const flow = u + 1.5 * Math.max(0, this.throttle);
     const turnRate = -this.angularVelocity.y; // clockwise positive
-    const wanted = (spec.turnGain * this.rudder * flow) / spec.length + this.tugTurn;
-    const lag = (spec.turnLag * spec.length) / (Math.abs(flow) + 1.5);
+    const moving = Math.abs(u);
+    const wash = Math.min(Math.abs(spec.turnGain * this.rudder * flow) / spec.length, (spec.turnGain * 1.5 * Math.abs(this.rudder) * moving) / spec.length);
+    const wanted = Math.sign(this.rudder * flow) * wash + (this.tugTurn * moving) / (1.4 * spec.length);
+    // The water soon stops a swing that is too quick for the way the ship still has on.
+    const swinging = Math.abs(turnRate) > (moving + 0.1) / (0.6 * spec.length);
+    const lag = swinging ? 2 : (spec.turnLag * spec.length) / (Math.abs(flow) + 1.5);
 
     if (!waves) {
       this.velocity = vec(

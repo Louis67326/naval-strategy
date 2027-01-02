@@ -196,7 +196,7 @@ export class View {
 
     for (const event of events) {
       // Fire and smoke come out of the tube whose hatch has opened.
-      const tube = event.type === 'launched' && event.kind !== 'torpedo' ? this.life.launched(event.position, this.world.ships) : null;
+      const tube = event.type === 'launched' && ['missile', 'interceptor', 'supersonic', 'cruise'].includes(event.kind) ? this.life.launched(event.position, this.world.ships) : null;
       this.effects3d.handle(tube ? { ...event, position: tube } as SimEvent : event);
       if (event.type === 'splash') this.foam.addSplash(event.position.x, event.position.z, time);
     }
@@ -316,7 +316,7 @@ export class View {
       barrel.rotation.z = gun.elevation;
       // Recoil: back sharply, then eased forward.
       const since = gun.spec.reload - gun.cooldown;
-      barrel.position.x = gun.cooldown > 0 ? -1.3 * (gun.spec.calibre / 127) * Math.exp(-since * 4) : 0;
+      barrel.position.x = gun.cooldown > 0 && gun.spec.barrels !== 8 ? -1.3 * (gun.spec.calibre / 127) * Math.exp(-since * 4) : 0;
     });
     model.wear.uPaint.value.set(ship.paint === null ? model.colour : PAINTS[ship.paint]?.colour ?? model.colour);
     this.showDamage(view);
@@ -326,7 +326,7 @@ export class View {
     const seen = away * (this.camera.fov / NORMAL_FOV);
     this.chooseModel(view);
     // It falls with the mast of a gutted section.
-    if (model.radar) model.radar.visible &&= !ship.lost && (ship.damage.wreck[ship.damage.compartmentAt(model.radar.position.x)] ?? 0) < 0.6;
+    if (model.radar) model.radar.visible &&= !ship.lost && (ship.damage.wreck[ship.damage.compartmentAt(model.radar.position.x)] ?? 0) < 0.5;
     if (model.radar && !ship.lost) model.radar.rotation.y -= dt * (ship.dockedAt === null ? 2.2 : 0);
     if (away > 2500) return;
     this.dress(view, away, dt);

@@ -18,17 +18,22 @@ export interface PiracyState {
   alarm: { x: number; z: number } | null;
   navyAt: number;
   hotUntil: number;
+  /** How much of the wanted level each ship attacked has added. */
+  blame?: [number, number][];
 }
 
 export const MAX_WANTED = 5;
-const COOLING = 1500; // seconds for the navy to forget one level
+const COOLING = 600; // seconds for the navy to forget one level
+/** How much of a crime counts towards the wanted level, and the most that one victim can add. */
+const NOTICED = 0.4;
+const MOST_EACH = 1;
 const HAIL_RANGE = 3000;
 const RANSOM = 0.3;
 /** Money aboard, as a share of the ship's price, even when it sails empty. */
 const SAFE = 0.01;
 const WORDS = 0.7;
 /** Ships the navy sends out at each level. */
-const RESPONSE: string[][] = [[], ['patrol'], ['corvette', 'frigate'], ['frigate', 'frigate', 'missileboat'], ['frigate', 'destroyer', 'submarine'], ['cruiser', 'destroyer', 'destroyer', 'submarine']];
+const RESPONSE: string[][] = [[], ['patrol'], ['corvette'], ['frigate', 'corvette'], ['frigate', 'destroyer'], ['cruiser', 'destroyer', 'submarine']];
 /** The navy keeps its missiles and torpedoes for serious criminals. */
 const ALL_OUT = 3;
 const NAVY_SCATTER = 0.022;
@@ -51,11 +56,12 @@ export class Piracy {
   private navyAt = 0;
   private hotUntil = 0;
   private warnedAt = -Infinity;
+  private blame = new Map<number, number>();
 
   constructor(private readonly world: World, private readonly trade: Trade) {}
 
   save(): PiracyState {
-    return { wanted: this.wanted, outlaws: [...this.outlaws], alarm: this.alarm && { ...this.alarm }, navyAt: this.navyAt, hotUntil: this.hotUntil };
+    return { wanted: this.wanted, outlaws: [...this.outlaws], alarm: this.alarm && { ...this.alarm }, navyAt: this.navyAt, hotUntil: this.hotUntil, ...(this.blame.size ? { blame: [...this.blame] } : {}) };
   }
   restore(s: PiracyState): void {
     this.wanted = s.wanted;
@@ -63,28 +69,35 @@ export class Piracy {
     this.alarm = s.alarm;
     this.navyAt = s.navyAt;
     this.hotUntil = s.hotUntil;
+    this.blame = new Map(s.blame);
   }
 
   isOutlaw(shipId: number): boolean { return this.outlaws.has(shipId); }
 
   // ---- Crime ---------------------------------------------------------------------
 
+  private raise(amount: number, victim: Ship): void {
+    const before = this.blame.get(victim.id) ?? 0;
+    const quiet = this.world.politics!.has('escorts', YOU, victim.foreign!.company) ? 0.5 : 1;
+    const more = Math.min(amount * NOTICED * quiet, MOST_EACH - before);
+    if (more <= 0) return;
+    this.blame.set(victim.id, before + more);
+    this.wanted = Math.min(MAX_WANTED, this.wanted + more);
+  }
+
   private crime(culprit: Ship, amount: number, victim: Ship): void {
     if (this.wanted === 0) this.navyAt = this.world.time + 60; // time to raise steam
-    this.wanted = Math.min(MAX_WANTED, this.wanted + amount);
+    this.raise(amount, victim);
     this.outlaws.add(culprit.id);
     const { politics } = this.world;
     const company = victim.foreign!.company;
     politics!.wronged(company, amount, `You attacked ${victim.name}`);
     this.alarm = { x: culprit.position.x, z: culprit.position.z };
     this.hotUntil = this.world.time + 120;
-    // The victim's escorts turn on the culprit, and so does any other escort close by.
+    // Only the victim's own escorts turn on the culprit, or the victim itself if it is a warship. Nobody else minds.
     for (const s of this.world.ships) {
-      const own = s.foreign?.company;
-      // Under an agreement with the player, escorts mind only their own company's ships.
-      if (own && own !== company && politics!.has('escorts', YOU, own)) continue;
-      const near = s === victim || s.duty?.kind === 'escort' && s.duty.target.id === victim.id || own && own !== company && politics!.has('escorts', own, company);
-      if (s.foreign?.role === 'escort' && !s.lost && !s.foreign.retiring && s.foreign.prey === null && gap(s, culprit) < (near ? 6000 : 2500)) {
+      if (s !== victim && !(s.duty?.kind === 'escort' && s.duty.target.kind === 'ship' && s.duty.target.id === victim.id)) continue;
+      if (s.foreign?.role === 'escort' && !s.lost && !s.foreign.retiring && s.foreign.prey === null && gap(s, culprit) < 6000) {
         s.foreign.prey = culprit.id;
         s.waypoints = null;
         s.destination = null;
@@ -96,7 +109,7 @@ export class Piracy {
   private warn(ship: Ship, by: Ship): void {
     if (this.world.time - this.warnedAt < 120) return;
     this.warnedAt = this.world.time;
-    this.news(`${ship.name} is under attack from ${by.foreign!.role === 'navy' ? 'the navy' : by.name}.`, true);
+    this.news(`${ship.name} is under attack from ${by.foreign!.role === 'navy' ? `the navy's ${by.name}` : by.name}.`, true);
   }
   private news(message: string, urgent = false): void { this.world.report({ type: 'news', message, urgent }); }
 
@@ -110,6 +123,15 @@ export class Piracy {
     this.crime(shooter, f.role !== 'merchant' ? 0.03 : f.surrendered ? 0.3 * weight : 0.12 * weight, victim);
     this.scare(victim, 0.3 * weight);
   }
+  /** One of the player's mines has gone off under somebody else's ship. */
+  onMine(ownerId: number, victim: Ship): void {
+    const layer = this.world.ships.find((s) => s.id === ownerId);
+    const f = victim.foreign!;
+    if (layer) this.crime(layer, f.role === 'merchant' ? 0.6 : 0.1, victim);
+    else { this.raise(0.6, victim); this.hotUntil = this.world.time + 120; this.world.politics!.wronged(f.company, 0.6, `Your mine hit ${victim.name}`); }
+    this.alarm = { x: victim.position.x, z: victim.position.z };
+    this.scare(victim, 0.8);
+  }
   onSplash(shooter: Ship, x: number, z: number): void {
     for (const s of this.world.ships) {
       if (s.foreign?.role !== 'merchant' || s.lost || Math.hypot(s.position.x - x, s.position.z - z) > 250) continue;
@@ -120,7 +142,7 @@ export class Piracy {
   onSunk(victim: Ship): void {
     this.outlaws.delete(victim.id);
     if (!victim.foreign || this.world.time > this.hotUntil) return;
-    if (victim.foreign.role !== 'navy') this.wanted = Math.min(MAX_WANTED, this.wanted + 1);
+    if (victim.foreign.role !== 'navy') this.raise(1, victim);
     if (victim.foreign.role !== 'navy') this.world.politics!.wronged(victim.foreign.company, 1, `You sank ${victim.name}`);
     this.world.politics!.note(`${victim.name} of ${victim.foreign.company} has been sunk.`, { company: victim.foreign.company, stir: -0.02 });
     this.news(`${victim.name} is going down${victim.foreign.cargo.length ? ' with its cargo' : ''}.`);
@@ -196,6 +218,7 @@ export class Piracy {
     if (typeof v === 'string') return v;
     const { ship, target } = v;
     if (!target.foreign!.surrendered) return `${target.name} has not surrendered.`;
+    if (this.world.air.over(shipId, targetId)) return null;
     if (gap(ship, target) > 0.5 * (ship.spec.length + target.spec.length) + 130) return 'Come closer to board';
     const dv = Math.hypot(ship.velocity.x - target.velocity.x, ship.velocity.z - target.velocity.z);
     return dv > 2.5 ? 'Slow down to board' : null;
@@ -260,6 +283,7 @@ export class Piracy {
 
   private pardon(): void {
     this.wanted = 0;
+    this.blame.clear();
     this.outlaws.clear();
     this.alarm = null;
     for (const s of this.world.ships) {
@@ -281,12 +305,15 @@ export class Piracy {
       if (this.wanted === 0) { this.pardon(); this.news('The navy has stopped looking for you.'); }
     }
     if (this.wanted >= 1) this.sendNavy();
+    if (world.tick % 600 < 30) this.sendSweepers();
 
     const wanted = world.mine.filter((s) => this.outlaws.has(s.id) && !s.lost);
     for (const ship of world.ships.filter((s) => s.foreign && !s.lost && s.foreign.role !== 'merchant')) {
       const f = ship.foreign!;
       // Beaten ships break off and go home.
       if (!f.retiring && (ship.damage.reserve < 0.6 || ship.damage.output('engine') < 0.35 || f.role === 'navy' && world.navy!.spent(ship))) { f.retiring = true; f.prey = null; ship.duty = null; }
+      // Minehunters go about their own work.
+      if (f.role === 'navy' && ship.spec.mineSonar) { if (!world.mines.nearestKnown(ship.position)) f.retiring = true; world.captain.shoot(ship, null, 0); continue; }
       if (f.retiring) { ship.depthOrder = 0; ship.pinging = false; world.captain.shoot(ship, null, 0); continue; }
       if (f.role === 'navy' || f.prey !== null) {
         const near = f.role === 'navy' ? Infinity : 7000;
@@ -345,7 +372,7 @@ export class Piracy {
     const { world } = this;
     if (world.time < this.navyAt || !this.alarm) return;
     const due = RESPONSE[clamp(Math.floor(this.wanted), 0, MAX_WANTED)]!;
-    const out = world.ships.filter((s) => s.foreign?.role === 'navy' && !s.lost && !s.foreign.retiring).map((s) => world.classOf(s).id);
+    const out = world.ships.filter((s) => s.foreign?.role === 'navy' && !s.spec.mineSonar && !s.lost && !s.foreign.retiring).map((s) => world.classOf(s).id);
     const missing = due.filter((id) => due.filter((d) => d === id).length > out.filter((o) => o === id).length);
     if (!missing.length || out.length >= due.length) return;
     this.navyAt = world.time + 45;
@@ -354,6 +381,15 @@ export class Piracy {
     for (const id of missing) ship ??= world.navy!.dispatch(id, this.alarm);
     if (!ship) return;
     this.news(`The navy has sent a ${ship.spec.name.toLowerCase()} from ${world.land!.ports[ship.dockedAt!]!.name}.`);
+  }
+
+  /** A minehunter goes out to mines that somebody has met, if the navy has one. */
+  private sendSweepers(): void {
+    const { world } = this;
+    const mine = world.mines.nearestKnown({ x: 0, z: 0 });
+    if (!mine || world.ships.some((s) => s.foreign?.role === 'navy' && s.spec.mineSonar && !s.lost)) return;
+    const ship = world.navy!.dispatch('minehunter', mine, true);
+    if (ship) this.news('The navy has sent a minehunter to clear the mines.');
   }
 
   /** Steering for ships in a fight or a chase. Returns true if it took the helm. */
@@ -366,6 +402,13 @@ export class Piracy {
       const prey = world.ships.find((s) => s.id === f.prey);
       if (ship.spec.submarine) ship.depthOrder = PERISCOPE_DEPTH;
       if (prey) { if (ship.spec.submarine) world.captain.stalk(ship, prey); else world.captain.fight(ship, prey); return true; }
+      if (f.role === 'navy' && ship.spec.mineSonar) {
+        const mine = world.mines.nearestKnown(ship.position);
+        if (!mine) return false;
+        world.captain.travel(ship, mine);
+        if (Math.hypot(mine.x - ship.position.x, mine.z - ship.position.z) < 1100) ship.throttleOrder = Math.min(ship.throttleOrder, 0.35);
+        return true;
+      }
       if (f.role === 'navy') {
         // Search around the last report.
         const a = this.alarm ?? { x: ship.position.x, z: ship.position.z };

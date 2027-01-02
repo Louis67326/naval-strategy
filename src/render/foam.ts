@@ -83,11 +83,14 @@ export class FoamMap {
 
   /** Call once per simulation step batch. */
   record(time: number): void {
+    for (const ship of this.trails.keys()) if (!this.ships.includes(ship)) this.trails.delete(ship);
     for (const ship of this.ships) {
       let trail = this.trails.get(ship);
       if (!trail) this.trails.set(ship, trail = []);
       const bow = ship.toWorld(vec(ship.spec.length * 0.47, 0, 0));
       const last = trail[trail.length - 1];
+      // The sea closes over a sinking ship: its wake dies away in a few seconds and no new one forms.
+      if (ship.lost) { for (const p of trail) p.strength *= 0.975; continue; }
       if (last && Math.hypot(bow.x - last.x, bow.z - last.z) < TRAIL_SPACING) continue;
       trail.push({ x: bow.x, z: bow.z, time, strength: ship.submerged ? 0 : Math.min(1, Math.abs(ship.speed) / 9) });
       if (trail.length >= TRAIL_POINTS) trail.shift();
@@ -147,7 +150,7 @@ export class FoamMap {
 
   private writeTrail(ship: Ship, time: number, quad: number): number {
     const bow = ship.toWorld(vec(ship.spec.length * 0.47, 0, 0));
-    const points = [...(this.trails.get(ship) ?? []), { x: bow.x, z: bow.z, time, strength: ship.submerged ? 0 : Math.min(1, Math.abs(ship.speed) / 9) }];
+    const points = [...(this.trails.get(ship) ?? []), { x: bow.x, z: bow.z, time, strength: ship.submerged || ship.lost ? 0 : Math.min(1, Math.abs(ship.speed) / 9) }];
     let previous: { lx: number; lz: number; rx: number; rz: number; s: number } | null = null;
     for (let i = 0; i < points.length; i++) {
       const p = points[i]!;

@@ -17,7 +17,7 @@ export const DEALS: readonly Deal[] = ['dues', 'prices', 'escorts', 'alliance'];
 export const TERMS: Record<Deal, { name: string; text: string; needs: number; cost: number }> = {
   dues: { name: 'Lower dues', text: 'Half the harbour dues, both ways.', needs: 0, cost: 0.003 },
   prices: { name: 'Price deal', text: '4% more for what each sells where the other has property.', needs: 20, cost: 0.008 },
-  escorts: { name: 'Shared escorts', text: 'Its escorts leave you alone unless you attack its own ships.', needs: 30, cost: 0.005 },
+  escorts: { name: 'Quiet deal', text: 'It tells the navy little: attacks on its ships make you only half as wanted.', needs: 30, cost: 0.005 },
   alliance: { name: 'Alliance', text: 'All three agreements, no disputes, and it votes with you in the council.', needs: 60, cost: 0.02 },
 };
 export interface Agreement { id: number; kind: Deal; a: string; b: string; until: number }
@@ -672,7 +672,7 @@ export class Politics {
         // A company run by the player makes no policy of its own.
         if (this.controls(a) || this.controls(b)) continue;
         if (r >= 30 && !this.disputed(a, b) && rng.next() < 0.3) {
-          const kinds = (r >= 70 ? ['alliance'] : ['dues', 'prices', 'escorts']).filter((k) => !this.has(k as Deal, a, b)) as Deal[];
+          const kinds = (r >= 70 ? ['alliance'] : ['dues', 'prices']).filter((k) => !this.has(k as Deal, a, b)) as Deal[];
           const kind = kinds[Math.floor(rng.next() * kinds.length)];
           if (kind) this.sign(kind, a, b);
         } else if (r <= SOUR + 5 && !this.disputed(a, b) && rng.next() < 0.35) {

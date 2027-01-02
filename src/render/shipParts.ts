@@ -1,6 +1,6 @@
 import { LatheGeometry, Matrix4, Vector2, Vector3, type BufferGeometry } from 'three';
 import type { Rng } from '../sim/math';
-import { halfBreadth, type ShipSpec } from '../sim/shipSpec';
+import { halfBreadth, type GunSpec, type ShipSpec } from '../sim/shipSpec';
 import { Builder, GLASS } from './builder';
 import type { Hull } from './hull';
 import { CONTAINER, DECK, LIVERY, METAL, SOFT, WINDOWS } from './material';
@@ -181,7 +181,18 @@ export function mast(b: Builder, x: number, y: number, height: number, wide: num
 // ---- Guns ------------------------------------------------------------------
 
 /** Gunhouse and barrel sized to the calibre, on a fixed ring. */
-export function turret(b: Builder, calibre: number): void {
+export function turret(b: Builder, { calibre, flak, rail, barrels }: GunSpec): void {
+  if (flak) {
+    b.post(0, -1.7, 0, 1.2, 1.1, 1, GREY).box(-0.2, -0.6, 0, 2.6, 1.5, 1.9, LIGHT, 0.74).box(-0.9, 0.9, 0, 0.8, 0.9, 0.9, GREY, 0.8);
+    b.detail(() => b.box(-0.5, 1.1, 0, 0.14, 0.5, 0.6, GLASS).box(-0.9, -0.9, 1, 1.2, 0.9, 0.5, DARK).box(-0.9, -0.9, -1, 1.2, 0.9, 0.5, DARK));
+    return;
+  }
+  if (rail) { railTurret(b); return; }
+  if (barrels === 8) {
+    b.post(0, -3, 0, 1.7, 2.5, 2.2, GREY).box(0, -1.4, 0, 3.4, 0.5, 5.4, DARK);
+    for (const s of [-1, 1]) b.box(0, -1, s * 2.5, 2.2, 2, 0.5, LIGHT, 0.7);
+    return;
+  }
   if (calibre > 200) { heavyTurret(b); return; }
   const k = calibre / 127;
   b.post(0, -2.8 * k, 0, 1.8 * k, 3 * k, 2.8 * k, GREY);
@@ -192,6 +203,16 @@ export function turret(b: Builder, calibre: number): void {
     b.of(SOFT, () => b.post(0, -1.2 * k, 0, 1.7 * k, 2.7 * k, 2.6 * k, LIGHT).ball(0, 0.5 * k, 0, 2.6 * k, 1.5 * k, 2.6 * k, LIGHT));
     b.box(2 * k, -0.7 * k, 0, 1.4 * k, 1.8 * k, 0.8 * k, DARK, 0.8);
   }
+}
+/** How far a mount reaches down below its barrels. */
+export const footing = ({ calibre, flak, rail, barrels }: GunSpec): number => (flak ? 1.7 : rail ? 4.5 : barrels === 8 ? 3 : calibre > 200 ? 9.5 : (2.8 * calibre) / 127);
+function railTurret(b: Builder): void {
+  b.post(0, -4.5, 0, 2.9, 4.2, 3.9, GREY);
+  b.box(-1.5, -1.7, 0, 11.5, 3.5, 7, LIGHT, 0.7).box(-5, 1.4, 0, 3.2, 0.8, 3.6, GREY, 0.8);
+  b.detail(() => {
+    for (const s of [-1, 1]) { for (let i = 0; i < 6; i++) b.box(-5 + i * 1, -1.1, s * 3.15, 0.35, 1.6, 0.5, DARK); b.rod([-5.5, 1.2, s * 1.4], [2.6, 1, s * 1], 0.2, 0xa8552a, 8); }
+    b.ladder(-7.3, -1.6, 0, 3, STEEL);
+  });
 }
 /** Three heavy guns in an armoured house with sloping sides, on an armoured tower that goes down into the ship. */
 function heavyTurret(b: Builder): void {
@@ -205,7 +226,22 @@ function heavyTurret(b: Builder): void {
   });
 }
 /** All the barrels of a turret. Heavy ones lie apart as the shells leave them. */
-export function gunBarrels(b: Builder, calibre: number, length: number, barrels: number): void {
+export function gunBarrels(b: Builder, { calibre, barrelLength: length, barrels, flak, rail }: GunSpec): void {
+  if (flak) {
+    for (const z of [-0.18, 0.18]) b.of(METAL, () => b.barrel(0, 0, z, length, 0.07, DARK, 0.9).barrel(0.6, 0, z, 0.9, 0.13, GREY, 0.9).barrel(length - 0.25, 0, z, 0.3, 0.11, DARK, 1));
+    return;
+  }
+  if (rail) {
+    // Two rails one above the other, in square clamps
+    b.of(METAL, () => b.box(length / 2 + 0.6, 0.2, 0, length - 1.2, 0.42, 0.75, GREY, 0.97).box(length / 2 + 0.6, -0.62, 0, length - 1.2, 0.42, 0.75, GREY, 0.97).box(length / 2 + 0.6, -0.2, 0, length - 1.3, 0.4, 0.4, 0x1d2124));
+    for (let i = 0; i < 6; i++) b.box(2 + i * 1.65, -0.8, 0, 0.45, 1.6, 1.15, i % 2 ? LIGHT : DARK, 0.95);
+    return;
+  }
+  if (barrels === 8) {
+    b.box(0.9, -1.15, 0, 4.4, 2.3, 4.3, GREY, 0.97);
+    for (let i = 0; i < 2; i++) for (let j = 0; j < 4; j++) b.rod([length - 0.5, -0.52 + i * 1.04, (j - 1.5) * 1.02], [length - 0.22, -0.52 + i * 1.04, (j - 1.5) * 1.02], 0.42, DARK, b.fine ? 14 : 5);
+    return;
+  }
   if (barrels === 1) { gunBarrel(b, calibre, length); return; }
   for (let i = 0; i < barrels; i++) {
     const z = ((i - (barrels - 1) / 2) * calibre * 7) / 1000;

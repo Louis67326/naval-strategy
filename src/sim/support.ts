@@ -281,6 +281,6 @@ export class Support {
     const range = gap(ship.position, to);
     if (range > 2500) return;
     const error = Math.abs(wrapAngle(bearingOf(to.x - ship.position.x, to.z - ship.position.z) - ship.heading));
-    if (error > 0.9 && range > 300) ship.throttleOrder = Math.min(ship.throttleOrder, 0.12);
+    if (error > 0.9 && range > 300) ship.throttleOrder = Math.min(ship.throttleOrder, 0.35);
   }
 }

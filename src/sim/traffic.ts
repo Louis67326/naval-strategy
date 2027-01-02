@@ -42,11 +42,6 @@ export interface Foreign {
 
 export interface TrafficState { enabled: boolean; nextAt: number }
 
-const NAMES = [
-  'Albatross', 'Bering Star', 'Cormorant', 'Dunlin', 'Evening Tide', 'Fulmar', 'Grey Heron', 'Halcyon', 'Isbrook',
-  'Juniper', 'Kestrel Bay', 'Lapwing', 'Meridian', 'Nordic Rose', 'Osprey', 'Petrel', 'Quillon', 'Redshank',
-  'Solway', 'Turnstone', 'Ursa', 'Velden', 'Whimbrel', 'Yarrow',
-];
 export const cargoValue = (cargo: readonly Lot[]): number =>
   cargo.reduce((a, l) => a + l.tonnes * GOODS[l.good]!.base, 0);
 
@@ -101,9 +96,7 @@ export class Traffic {
     const ports = world.land!.ports.filter((p) => p.maxLength >= type.spec.length && p.makes.some((g) => !type.refuses.includes(g)));
     const port = portId ?? this.pick(ports).id;
     const ship = world.berthNew(type.spec, port);
-    const taken = world.ships.map((s) => s.name);
-    const names = NAMES.filter((n) => !taken.includes(n));
-    ship.name = names.length ? this.pick(names) : `${type.spec.name} ${ship.id}`;
+    ship.name = world.freshName(false, Math.floor(world.rng.next() * 997));
     ship.paint = company.paint;
     ship.foreign = {
       company: company.name, role: 'merchant', cargo: [], bound: null, nextAt: world.time + world.rng.range(10, 120),
@@ -115,7 +108,7 @@ export class Traffic {
   /** Valuable ships often have company. */
   guard(ship: Ship, classId: string): void {
     const guard = this.world.berthNew(shipClass(classId).spec, ship.dockedAt!);
-    guard.name = `${ship.name}'s escort`;
+    guard.name = this.world.freshName(true, guard.id);
     guard.foreign = { ...ship.foreign!, role: 'escort', cargo: [], courage: 9, hopes: 0, route: null };
     guard.duty = { kind: 'escort', target: { kind: 'ship', id: ship.id }, guarding: ship.id, paused: false };
   }
@@ -189,7 +182,7 @@ export class Traffic {
         // Its charge is gone. Look after another of the company's ships, or go home.
         const ward = world.ships.find((s) => s.foreign?.role === 'merchant' && s.foreign.company === f.company && !s.lost && !s.foreign.leaving && !this.guarded(s));
         ship.duty = ward && world.companies!.find(f.company) ? { kind: 'escort', target: { kind: 'ship', id: ward.id }, guarding: ward.id, paused: false } : null;
-        if (ship.duty) ship.name = `${ward!.name}'s escort`; else f.retiring = true;
+        if (!ship.duty) f.retiring = true;
       }
       if (f.role === 'merchant') this.trade(ship);
     }

@@ -298,6 +298,26 @@ export class SeaMap {
       g.stroke();
       words(s.name, x, y + 27, '#ffd28a', `600 13px ${FONT}`);
     }
+    for (const m of world.mines.list) {
+      const [x, y] = at(m);
+      g.beginPath();
+      g.arc(x, y, 3.2, 0, 7);
+      for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + (i * Math.PI) / 2; g.moveTo(x + 3 * Math.cos(a), y + 3 * Math.sin(a)); g.lineTo(x + 6 * Math.cos(a), y + 6 * Math.sin(a)); }
+      g.strokeStyle = m.ownerId === null ? '#ffd28a' : '#9fc3ff';
+      g.lineWidth = 2;
+      g.stroke();
+    }
+    // Drones: a small pair of wings
+    for (const m of world.ordnance.items) {
+      if (m.foreign || m.kind !== 'scout' && m.kind !== 'drone') continue;
+      const [x, y] = at(m.position);
+      const a = Math.atan2(m.velocity.z, m.velocity.x);
+      g.beginPath();
+      g.moveTo(x + 7 * Math.cos(a + 2.2), y + 7 * Math.sin(a + 2.2)); g.lineTo(x + 5 * Math.cos(a), y + 5 * Math.sin(a)); g.lineTo(x + 7 * Math.cos(a - 2.2), y + 7 * Math.sin(a - 2.2));
+      g.strokeStyle = '#9fc3ff';
+      g.lineWidth = 2;
+      g.stroke();
+    }
     for (const h of world.air.aloft) {
       const [x, y] = at(h.position);
       g.beginPath();

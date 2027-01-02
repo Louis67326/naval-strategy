@@ -93,7 +93,7 @@ describe('weapons in the trading game', () => {
     expect(world.ordnance.launch(ship.id, 'missiles', navy.id).message).toBe('Contact lost');
     watch(world, 2);
     expect(world.ordnance.launch(ship.id, 'missiles', navy.id).ok).toBe(true);
-    expect(world.piracy!.wanted).toBeGreaterThan(0.2);
+    expect(world.piracy!.wanted).toBeGreaterThan(0);
     watch(world, 30);
     expect(navy.hitsTaken).toBe(1);
     expect(navy.foreign!.surrendered).toBe(true);

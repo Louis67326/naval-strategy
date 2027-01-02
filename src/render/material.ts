@@ -282,7 +282,11 @@ export const modelMaterial = (wear: Wear = newWear()): MeshStandardMaterial => o
         diffuseColor.rgb *= 0.95 + 0.1 * broad.b;
       }
       // Name on both bows and the stern, company amidships, and marks that show how deep the ship lies.
-      if (uSignAt.w > 0.5 && !lying && (isKind(4.0) || isKind(9.0))) {
+      if (uSignAt.w > 2.5 && !lying && !across && vSpot.y > uSignAt.y - 1.2) {
+        float text = lettering(vec2((vSpot.x - uSignAt.x) * sign(vFace.z), vSpot.y), vec2(0.0, uSignAt.y), uSignAt.z, 1.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.78, 0.75), text * 0.9);
+      }
+      if (uSignAt.w > 0.5 && uSignAt.w < 2.5 && !lying && (isKind(4.0) || isKind(9.0))) {
         float side = sign(vFace.z);
         float high = uSignAt.y;
         float half_ = uSignAt.x;
@@ -292,7 +296,10 @@ export const modelMaterial = (wear: Wear = newWear()): MeshStandardMaterial => o
           if (uSignAt.w < 1.5) {
             text = lettering(vec2((vSpot.x - half_ * 0.74) * side, vSpot.y), vec2(0.0, high * 0.78), size * 11.0, 1.0);
             text = max(text, lettering(vec2((vSpot.x + half_ * 0.06) * side, vSpot.y), vec2(0.0, high * 0.47), min(high * 5.6, half_ * 0.9), 0.0));
-          } else text = lettering(vec2((vSpot.x - half_ * 0.72) * side, vSpot.y), vec2(0.0, high * 0.52), high * 4.6, 0.0);
+          } else {
+            text = lettering(vec2((vSpot.x - half_ * 0.72) * side, vSpot.y), vec2(0.0, high * 0.52), high * 4.6, 0.0);
+            text = max(text, lettering(vec2((vSpot.x + half_ * 0.45) * side, vSpot.y), vec2(0.0, high * 0.6), min(high * 5.0, half_ * 0.6), 1.0));
+          }
           // Draught marks every metre at both ends and amidships, and the load line
           for (int i = -1; i < 2; i++) {
             float off = abs(vSpot.x - float(i) * half_ * 0.82);

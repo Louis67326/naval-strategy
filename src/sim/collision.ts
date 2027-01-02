@@ -30,10 +30,20 @@ function closestPoints(p: { a: Vec3; b: Vec3 }, q: { a: Vec3; b: Vec3 }): [Vec3,
   return [along(p.a, p.b, s), along(q.a, q.b, t)];
 }
 
+/** Clear water between two hulls so many seconds from now, if both hold course and speed. Negative when they touch. */
+export function clearance(a: Ship, b: Ship, seconds = 0): { gap: number; towards: Vec3 } {
+  const pa = spine(a);
+  const pb = spine(b);
+  const drift = scale(sub(b.velocity, a.velocity), seconds);
+  const [ca, cb] = closestPoints(pa, { a: add(pb.a, drift), b: add(pb.b, drift) });
+  const towards = sub(cb, ca);
+  return { gap: Math.hypot(towards.x, towards.z) - pa.radius - pb.radius, towards };
+}
+
 export interface Contact { point: Vec3; /** Speed of approach, m/s. */ closing: number }
 
-/** Push two overlapping ships apart and stop them closing. Returns the contact, if any. */
-export function collideShips(a: Ship, b: Ship): Contact | null {
+/** Push two overlapping ships apart and stop them closing. One of them may be held where it is. Returns the contact, if any. */
+export function collideShips(a: Ship, b: Ship, held: Ship | null = null): Contact | null {
   const pa = spine(a);
   const pb = spine(b);
   const [ca, cb] = closestPoints(pa, pb);
@@ -47,9 +57,9 @@ export function collideShips(a: Ship, b: Ship): Contact | null {
   const size = Math.hypot(axis.x, axis.z) || 1;
   const normal = vec(axis.x / size, 0, axis.z / size);
 
-  const total = a.mass + b.mass;
-  a.position = sub(a.position, scale(normal, (overlap * b.mass) / total));
-  b.position = add(b.position, scale(normal, (overlap * a.mass) / total));
+  const share = held === a ? 0 : held === b ? 1 : b.mass / (a.mass + b.mass);
+  a.position = sub(a.position, scale(normal, overlap * share));
+  b.position = add(b.position, scale(normal, overlap * (1 - share)));
 
   const contact = scale(add(ca, cb), 0.5);
   const closing = flatDot(sub(a.velocityAt(contact), b.velocityAt(contact)), normal);
@@ -58,9 +68,10 @@ export function collideShips(a: Ship, b: Ship): Contact | null {
       const r = sub(contact, s.position);
       return (r.z * normal.x - r.x * normal.z) ** 2 / s.yawInertia;
     };
-    const impulse = (1.1 * closing) / (1 / a.mass + 1 / b.mass + lever(a) + lever(b));
-    a.applyImpulse(scale(normal, -impulse), contact);
-    b.applyImpulse(scale(normal, impulse), contact);
+    const give = (s: Ship): number => (s === held ? 0 : 1 / s.mass + lever(s));
+    const impulse = (1.1 * closing) / (give(a) + give(b));
+    if (a !== held) a.applyImpulse(scale(normal, -impulse), contact);
+    if (b !== held) b.applyImpulse(scale(normal, impulse), contact);
   }
   return { point: contact, closing: Math.max(0, closing) };
 }

@@ -138,7 +138,7 @@ it('a supply ship rearms and repairs a warship at sea, for money', () => {
   expect(before - world.trade!.money).toBeLessThan(1.1 * cost);
   // It keeps up when the warship moves off.
   world.setHelm(ship.id, 0.5, 0);
-  run(world, 900);
+  run(world, 1200);
   expect(ship.tendedBy).toBe(supply.id);
 });
 

@@ -1,12 +1,17 @@
-import { BufferGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type Scene } from 'three';
+import { BoxGeometry, BufferGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type Scene } from 'three';
 import { vec } from '../sim/math';
 import type { Ship } from '../sim/ship';
+import type { ShipSpec } from '../sim/shipSpec';
 import type { World } from '../sim/world';
 import { Builder, GLASS } from './builder';
 import { DECK, METAL, SOFT, modelMaterial, newWear } from './material';
-import { DARK, GREY, LIGHT, YELLOW } from './shipParts';
+import { DARK, GREY, LIGHT, YELLOW, slab } from './shipParts';
+import { JET_PADS } from './newWarships';
 import { HELIPADS } from './warships';
 
+const HUNTER_PAD: readonly (readonly [number, number])[] = [[-48, 0]];
+const padsOf = (spec: ShipSpec): typeof HELIPADS => (spec.jets ? JET_PADS : spec.helicopters === 1 ? HUNTER_PAD : HELIPADS);
+const MOST_MINES = 24;
 const ROPE_PARTS = 16;
 const MOST_ROPES = 8;
 
@@ -23,6 +28,33 @@ function body(): BufferGeometry {
   b.lamp(-9.4, 5.2, 0, 0.12, 0xff2a1a).lamp(0.5, 0.6, 0, 0.12, 0xfff2d8);
   // Small rotor at the tail, always shown as a disc
   b.rod([-9.2, 4.6, 0.3], [-9.2, 4.6, 0.36], 1.1, 0x3a4147, 20);
+  return b.geometry();
+}
+/** A grey strike jet, nose along +X, standing on its wheels at y = 0. */
+function jet(): BufferGeometry {
+  const b = new Builder();
+  const grey = 0x8a949b;
+  const pale = 0x9ea8ae;
+  b.ball(4.2, 2, 0, 4.4, 0.72, 0.68, grey).box(-1.2, 1.35, 0, 9, 1.35, 2.3, grey, 0.8).ball(3.4, 2.65, 0, 1.7, 0.62, 0.5, GLASS);
+  b.rod([8.3, 2, 0], [9.2, 2, 0], 0.07, DARK, 5);
+  for (const s of [-1, 1]) {
+    slab(b, s > 0 ? [[2.2, 1], [-1.6, 5.4], [-3.6, 5.4], [-3.4, 1]] : [[-3.4, -1], [-3.6, -5.4], [-1.6, -5.4], [2.2, -1]], 1.9, 2.05, pale, pale);
+    slab(b, s > 0 ? [[-4.4, 0.9], [-6.4, 3], [-7.5, 3], [-6.6, 0.9]] : [[-6.6, -0.9], [-7.5, -3], [-6.4, -3], [-4.4, -0.9]], 1.95, 2.05, pale, pale);
+    b.add(new BoxGeometry(2.1, 2.5, 0.14), grey, new Matrix4().makeRotationX(s * 0.35).setPosition(-5.2, 3.5, s * 1.25));
+    b.of(METAL, () => b.rod([-5.4, 2, s * 0.55], [-7.1, 2, s * 0.55], 0.5, 0x2a2d2f, 14)).box(1.2, 1.35, s * 1.15, 2, 0.95, 0.5, DARK, 0.9);
+    b.rod([-1, 1.4, s * 1.1], [-1.1, 0.35, s * 1.4], 0.09, DARK, 6).of(SOFT, () => b.ball(-1.1, 0.36, s * 1.4, 0.36, 0.36, 0.16, 0x17191a));
+    b.rod([-3.8, 2, s * 5.45], [-1.2, 2, s * 5.45], 0.08, 0xd9dcd8, 6);
+  }
+  b.rod([4.6, 1.5, 0], [4.7, 0.3, 0], 0.08, DARK, 6).of(SOFT, () => b.ball(4.7, 0.3, 0, 0.3, 0.3, 0.14, 0x17191a));
+  b.lamp(-1.8, 2, 5.5, 0.1, 0x1aff5a).lamp(-1.8, 2, -5.5, 0.1, 0xff2a1a);
+  return b.geometry();
+}
+const jetLoad = (): BufferGeometry => new Builder().of(METAL, (b) => b.barrel(-1.9, 1.05, 0, 3.4, 0.2, 0xd9dcd8, 0.7).box(-1.6, 0.98, 0, 0.5, 0.14, 1, GREY)).geometry();
+/** A round mine with horns, just awash. */
+function mine(): BufferGeometry {
+  const b = new Builder();
+  b.of(SOFT, () => b.ball(0, 0, 0, 1, 1, 1, 0x3b4143));
+  for (let i = 0; i < 6; i++) { const a = (i * Math.PI) / 3; b.rod([0.55 * Math.cos(a), 0.75, 0.55 * Math.sin(a)], [0.78 * Math.cos(a), 1.12, 0.78 * Math.sin(a)], 0.08, 0xb9412c, 5); }
   return b.geometry();
 }
 function torpedo(): BufferGeometry {
@@ -43,20 +75,23 @@ function buoy(): BufferGeometry {
   return b.geometry();
 }
 
-interface Machine { group: Group; rotor: Mesh; load: Mesh }
+interface Machine { group: Group; body: Mesh; rotor: Mesh; load: Mesh }
 
 /** Helicopters, tow ropes and supply hoses, and the buoys over wrecks. */
 export class HelpersView {
-  private readonly shapes = { body: body(), rotor: rotor(), torpedo: torpedo(), buoy: buoy() };
+  private readonly shapes = { body: body(), rotor: rotor(), torpedo: torpedo(), buoy: buoy(), jet: jet(), jetLoad: jetLoad() };
   private readonly material = modelMaterial(newWear(0.15));
   private readonly machines: Machine[] = [];
   private readonly ropes: InstancedMesh;
   private readonly buoys: Mesh[] = [];
+  private readonly mines: InstancedMesh;
 
   constructor(private readonly scene: Scene, private readonly world: World) {
     this.ropes = new InstancedMesh(strand(), this.material, ROPE_PARTS * MOST_ROPES);
     this.ropes.frustumCulled = false;
-    scene.add(this.ropes);
+    this.mines = new InstancedMesh(mine(), this.material, MOST_MINES);
+    this.mines.frustumCulled = false;
+    scene.add(this.ropes, this.mines);
   }
 
   private mesh(geometry: BufferGeometry, to: Group | Scene): Mesh {
@@ -65,17 +100,20 @@ export class HelpersView {
     to.add(mesh);
     return mesh;
   }
-  private machine(i: number): Machine {
+  private machine(i: number, jets: boolean): Machine {
     let m = this.machines[i];
     if (!m) {
       const group = new Group();
-      this.mesh(this.shapes.body, group);
+      const fuselage = this.mesh(this.shapes.body, group);
       const spinning = this.mesh(this.shapes.rotor, group);
       spinning.position.y = 4.5;
-      this.machines.push(m = { group, rotor: spinning, load: this.mesh(this.shapes.torpedo, group) });
+      this.machines.push(m = { group, body: fuselage, rotor: spinning, load: this.mesh(this.shapes.torpedo, group) });
       this.scene.add(group);
     }
     m.group.visible = true;
+    m.body.geometry = jets ? this.shapes.jet : this.shapes.body;
+    m.load.geometry = jets ? this.shapes.jetLoad : this.shapes.torpedo;
+    m.rotor.visible = !jets;
     return m;
   }
 
@@ -87,10 +125,11 @@ export class HelpersView {
     for (const h of world.air.aloft) {
       const at = new Vector3().lerpVectors(h.prevPosition as Vector3, h.position as Vector3, alpha);
       if (at.distanceTo(eye) > 7000) continue;
-      const { group, rotor, load } = this.machine(n++);
+      const jets = world.ships.find((s) => s.id === h.homeId)?.spec.jets ?? false;
+      const { group, rotor, load } = this.machine(n++, jets);
       group.position.copy(at);
       // Nose down when fast. The model points along +X, and a heading of 0 is north.
-      group.rotation.set(0, Math.PI / 2 - h.heading, -0.0018 * h.speed, 'YXZ');
+      group.rotation.set(0, Math.PI / 2 - h.heading, jets ? 0.05 : -0.0018 * h.speed, 'YXZ');
       rotor.rotation.y += dt * 27;
       load.visible = h.armed;
     }
@@ -101,8 +140,8 @@ export class HelpersView {
       const c = ship.centreOfGravity;
       const parked = ship.spec.helicopters - world.air.from(ship).length;
       for (let i = 0; i < parked; i++) {
-        const [x, z] = HELIPADS[i]!;
-        const { group, rotor, load } = this.machine(n++);
+        const [x, z] = padsOf(ship.spec)[i]!;
+        const { group, rotor, load } = this.machine(n++, ship.spec.jets ?? false);
         home.updateMatrix();
         local.makeTranslation(x - c.x, ship.spec.freeboard + 0.5 - c.y, z - c.z).premultiply(home.matrix);
         local.decompose(group.position, group.quaternion, group.scale);
@@ -146,6 +185,12 @@ export class HelpersView {
     this.ropes.count = k;
     this.ropes.visible = k > 0;
     this.ropes.instanceMatrix.needsUpdate = true;
+
+    const near = world.mines.list.filter((o) => Math.hypot(o.x - eye.x, o.z - eye.z) < 2500).slice(0, MOST_MINES);
+    near.forEach((o, i) => this.mines.setMatrixAt(i, local.makeTranslation(o.x, world.waves.sample(o.x, o.z, time).height - 0.55, o.z)));
+    this.mines.count = near.length;
+    this.mines.visible = near.length > 0;
+    this.mines.instanceMatrix.needsUpdate = true;
 
     const wrecks = (world.support?.wrecks ?? []).filter((w) => Math.hypot(w.x - eye.x, w.z - eye.z) < 5000);
     for (const b of this.buoys) b.visible = false;

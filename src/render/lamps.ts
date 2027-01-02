@@ -1,31 +1,36 @@
 import {
-  AdditiveBlending, CylinderGeometry, DoubleSide, Group, Mesh, ShaderMaterial, Vector3, type Color, type Scene,
+  AdditiveBlending, DoubleSide, Group, Mesh, PlaneGeometry, ShaderMaterial, Vector3, type Color, type Scene,
 } from 'three';
 import { AIR, MAX_LAMPS } from './glsl';
 
 export interface Lamp { at: Vector3; colour: Color; /** Reach: 100 lights the ground about 100 m round. */ power: number }
 
-/** Beam of light in the dark, one metre long and pointing up until it is fitted. */
-export function lightCone(): Mesh<CylinderGeometry, ShaderMaterial> {
-  const cone = new Mesh(new CylinderGeometry(1, 0.06, 1, 24, 12, true).translate(0, 0.5, 0), new ShaderMaterial({
+/**
+ * Beam of light in the dark, one metre long and pointing up until it is fitted. It is a ribbon that always turns its
+ * flat side to the viewer: soft at the edges, and gone when seen end on, so that no end or edge of it ever shows as a ring.
+ */
+export function lightCone(): Mesh<PlaneGeometry, ShaderMaterial> {
+  const cone = new Mesh(new PlaneGeometry(2, 1, 1, 16).translate(0, 0.5, 0), new ShaderMaterial({
     transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, uniforms: { uNight: AIR.uNight },
     vertexShader: /* glsl */ `
-      varying float vAlong;
-      varying vec3 vSide, vEye;
+      varying float vAlong, vAcross, vSeen;
       void main() {
         vAlong = position.y;
-        vec4 p = modelViewMatrix * vec4(position, 1.0);
-        vSide = normalize(normalMatrix * vec3(normal.x, 0.0, normal.z));
-        vEye = normalize(-p.xyz);
+        vAcross = position.x;
+        vec4 p = modelViewMatrix * vec4(0.0, position.y, 0.0, 1.0);
+        vec3 axis = normalize((modelViewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+        vec3 side = cross(axis, normalize(p.xyz));
+        vSeen = smoothstep(0.08, 0.4, length(side));
+        float wide = length((modelViewMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz) * mix(0.06, 1.0, position.y);
+        p.xyz += side / max(length(side), 1e-4) * wide * position.x;
         gl_Position = projectionMatrix * p;
       }`,
     fragmentShader: /* glsl */ `
       uniform float uNight;
-      varying float vAlong;
-      varying vec3 vSide, vEye;
+      varying float vAlong, vAcross, vSeen;
       void main() {
-        float core = pow(abs(dot(normalize(vSide), normalize(vEye))), 3.0);
-        gl_FragColor = vec4(vec3(0.75, 0.85, 1.0) * core * uNight * 0.10 * pow(1.0 - vAlong, 1.5), 1.0);
+        float core = pow(max(0.0, 1.0 - vAcross * vAcross), 2.0);
+        gl_FragColor = vec4(vec3(0.75, 0.85, 1.0) * core * vSeen * uNight * 0.16 * pow(1.0 - vAlong, 1.5), 1.0);
       }`,
   }));
   cone.frustumCulled = false;
@@ -35,7 +40,7 @@ export function lightCone(): Mesh<CylinderGeometry, ShaderMaterial> {
 /** Passes the lamps nearest the viewer to every material, and draws the beam of a searchlight. */
 export class Lamps {
   readonly beam: Group = new Group();
-  private readonly cone: Mesh<CylinderGeometry, ShaderMaterial>;
+  private readonly cone: Mesh<PlaneGeometry, ShaderMaterial>;
 
   constructor(scene: Scene) {
     this.cone = lightCone();

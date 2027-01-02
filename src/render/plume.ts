@@ -18,7 +18,7 @@ export interface Plume {
  */
 export function plume(length: number, air: number, throttle: number, docked: boolean): Plume {
   const wide = 3 + 0.055 * length;
-  const life = Math.min(LONGEST, (TRAIL * length - wide) / Math.max(air, 0.1));
+  const life = Math.min(LONGEST, (TRAIL * length - wide - 1) / Math.max(air, 0.1));
   return { life, rate: docked ? 1 : Math.max(3 + 9 * throttle, 45 / life), grow: wide / life };
 }
 

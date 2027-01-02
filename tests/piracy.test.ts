@@ -47,7 +47,7 @@ describe('raiding', () => {
     expect(world.trade!.money).toBe(before + ransom);
     expect(world.piracy!.takeMoney(raider.id, prey.id).ok).toBe(false); // once only
     expect(run(world, 400, () => prey.speed > 3)).toBe(true); // and it is let go
-    expect(world.piracy!.wanted).toBeGreaterThan(0.5);
+    expect(world.piracy!.wanted).toBeGreaterThan(0);
   });
 
   it('takes a ship, sails it home and sells cargo and hull for pure profit', () => {
@@ -88,7 +88,7 @@ describe('raiding', () => {
     run(world, 120, () => prey.lost);
     expect(prey.lost).toBe(true);
     expect(world.trade!.money).toBeLessThanOrEqual(before);
-    expect(world.piracy!.wanted).toBeGreaterThan(wanted + 0.9);
+    expect(world.piracy!.wanted).toBeGreaterThan(wanted + 0.35);
   });
 
   it('cannot rob from a cargo ship, a harbour or a distance', () => {
@@ -136,6 +136,38 @@ describe('consequences', () => {
     expect(trader.hitsTaken).toBe(0);
   });
 
+  it('leaves escorts of other ships alone, however close they are, even of the same company', () => {
+    const { world, raider, prey } = scene(9, 'frigate', true);
+    const other = world.traffic!.merchants().find((s) => s !== prey && !world.traffic!.guarded(s))!;
+    other.foreign!.company = prey.foreign!.company;
+    world.place(other, raider.position.x + 900, raider.position.z, prey.position);
+    world.berthNew(shipClass('frigate').spec, 0);
+    other.dockedAt = 0;
+    world.traffic!.guard(other, 'frigate');
+    other.dockedAt = null;
+    const bystander = world.ships.at(-1)!;
+    world.place(bystander, raider.position.x + 500, raider.position.z + 200, raider.position);
+    for (let i = 0; i < 20; i++) world.piracy!.onHit(raider, prey);
+    expect(bystander.foreign!.prey).toBeNull();
+    run(world, 120);
+    expect(bystander.foreign!.prey).toBeNull();
+    const angry = world.ships.filter((s) => s.foreign?.role === 'escort' && s.foreign.prey !== null);
+    for (const s of angry) expect(s.duty?.kind === 'escort' && s.duty.target.id).toBe(prey.id);
+  });
+
+  it('makes one ship attacked worth no more than one wanted level, and a robbery less than that', () => {
+    const { world, raider, prey } = scene(9);
+    for (let i = 0; i < 100; i++) world.piracy!.onHit(raider, prey);
+    expect(world.piracy!.wanted).toBeCloseTo(1, 5);
+    const again = scene(0.4);
+    again.world.piracy!.raid(again.raider.id, again.prey.id);
+    expect(board(again.world, again.raider, again.prey)).toBe(true);
+    again.world.piracy!.takeMoney(again.raider.id, again.prey.id);
+    expect(again.world.piracy!.wanted).toBeLessThan(0.6);
+    expect(run(again.world, 420, () => again.world.piracy!.wanted === 0)).toBe(true);
+    expect(again.world.ships.some((s) => s.foreign?.role === 'navy')).toBe(false);
+  });
+
   it('never harms an innocent ship of ours that is in the line of fire', () => {
     const { world, raider, prey } = scene(9, 'frigate', true);
     const trader = world.mine.find((s) => s !== raider)!;
@@ -157,6 +189,10 @@ describe('consequences', () => {
     world.piracy!.raid(raider.id, prey.id);
     board(world, raider, prey);
     world.piracy!.takeShip(raider.id, prey.id);
+    // One ship is not enough to bring the navy out. Two are.
+    expect(world.piracy!.wanted).toBeLessThan(1);
+    const second = world.traffic!.merchants()[0]!;
+    for (let i = 0; i < 20; i++) world.piracy!.onHit(raider, second);
     expect(world.piracy!.wanted).toBeGreaterThan(1);
     expect(run(world, 300, () => world.ships.some((s) => s.foreign?.role === 'navy'))).toBe(true);
     raider.duty = null;

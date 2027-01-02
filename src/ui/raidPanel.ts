@@ -17,7 +17,7 @@ export function describeShip(world: World, target: Ship): { title: string; facts
   const f = target.foreign!;
   const known = world.contacts!.list.get(target.id)?.identified ?? false;
   const contact = world.contacts!.list.get(target.id);
-  if (!known && contact?.submerged) return { title: 'Submarine', facts: ['Under water. Only torpedoes can reach it.'] };
+  if (!known && contact?.submerged) return { title: 'Submarine', facts: ['Under water. Only torpedoes and depth charges can reach it.'] };
   if (!known) return { title: 'Unknown ship', facts: ['Get within 4 km to read its name.'] };
   const facts = [`${f.company}  ·  ${target.spec.name}`];
   if (f.role === 'merchant') {
@@ -27,7 +27,11 @@ export function describeShip(world: World, target: Ship): { title: string; facts
     if (f.surrendered) facts.push('Surrendered');
     else if (f.robbed) facts.push('Already robbed');
     else if (world.ships.some((s) => s.duty?.kind === 'escort' && s.duty.target.kind === 'ship' && s.duty.target.id === target.id && s.foreign && !s.lost)) facts.push('Has an escort');
-  } else facts.push(f.role === 'navy' ? 'Navy warship' : 'Escort warship');
+  } else {
+    const { duty } = target;
+    const ward = duty?.kind === 'escort' ? world.ships.find((s) => s.id === duty.guarding && !s.lost) : undefined;
+    facts.push(f.role === 'navy' ? 'Navy warship' : ward ? `Guards the ${ward.name}` : 'Escort warship');
+  }
   return { title: target.name, facts };
 }
 
