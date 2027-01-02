@@ -797,7 +797,289 @@ It came last, so that each new weapon and ship got its sound once. There are 64 
   how many play at once, `sound.ts` plays it. All but the last work without a browser and are tested.
 - Later: music.
 
-## 17. Testing
+## 17. Two nations across the ocean (planned, milestones 18 and 19)
+
+![Sketch of the map: a Greek nation in the west, the present islands in the middle, a desert nation with a canal in the east](pictures/two-nations-sketch.jpg)
+
+The sketch sets the shape and the side of each nation. The open sea between is made wider than drawn, so that crossing
+it feels like crossing an ocean. All names and numbers here are first values, to be tuned by trial.
+
+### The map
+| | Greek nation | Desert nation |
+|---|---|---|
+| Working name | Hellenia | Sahran |
+| Where | West | East |
+| Size, from the sketch | About 24 km from north to south and 10 km wide | About 27 km from north to south and 10 km wide |
+| Coast | Smooth in the west, a wide bay in the south-east | Small bays in the north-west, smooth elsewhere |
+| Besides | Five smaller islands off its east coast, two in the north and three in the south | The "Suez" canal, straight across from west to east a little north of the middle |
+| Harbours | Two very large, two ordinary, and small ones on two of the islands | Two very large in the west, one ordinary in the south, one at the eastern end of the canal and one on the east coast |
+
+- **The ocean.** About 40 km of open water lie between the present islands and each nation, and about 100 km between
+  the two. A freighter needs 80 minutes for the 40 km, or about 5 at 15x time; coast to coast takes about 3.5 hours, or
+  14 minutes at 15x. A new **60x** speed is for open sea, and drops back by itself when something needs you.
+- **Very large harbours** have 14 berths instead of 7, take every ship, and have a shipyard.
+- **On the way:** lanes that other ships use too, bigger waves and weather of its own far out, and fuel that matters.
+  A ship without enough for the trip says so before it leaves.
+- **The fleet map** zooms from one harbour to the whole ocean, with a button for each of the three areas.
+
+### How it looks
+- **Greek nation:** temples with columns on the hills, a theatre and ruins, white houses with blue domes stepping down
+  to the water, olive groves, cypresses, pale cliffs and clear turquoise shallows.
+- **Desert nation:** dunes, bare rock and mesas, palms and green fields along the canal, flat-roofed towns with domes and
+  minarets, oil fields, salt pans and warm haze.
+- People, land use, lights at night and sounds of their own in both.
+
+### The "Suez" canal
+- Open to ships of every size, one lane each way, with pilots, lights, a control tower at each end and a slow speed.
+- Ships bound for the east coast save the long way round the desert nation, 30 km or more. The map offers both ways, with
+  time and cost.
+- Every passage costs dues by the size of the ship. They go to the owner: the desert nation at first.
+- **It can be bought**, for about $25 million and only with good relations. Then you collect the dues, set them within limits
+  and pass free of charge. Companies and the nation go on using it, so what it earns follows real traffic.
+- Like every harbour, it is **always open to you**, whoever owns it. Dues for you are never more than twice the normal amount.
+
+### Longer trips pay more
+What a harbour pays for goods is multiplied by how far they have come over the sea, measured from the harbour where they
+were bought.
+
+| Distance | Payout |
+|---|---|
+| Up to 20 km, as all trips today | 1x |
+| 30 km | 1.5x |
+| 45 km | 2x |
+| 70 km | 2.5x |
+| 100 km | 3x |
+| 130 km and more | 4x |
+
+- It rises smoothly in between, and **no trip pays less than it does today**.
+- It counts for goods, passengers and contracts. Trip suggestions, the map and the trade window show it, for example
+  "2x for distance".
+- The aim: per hour at sea, a long trip earns 20 to 30% more than a short one with the same ship. If trials show that these
+  numbers fall short of that, they go up.
+- **No endless money.** A harbour pays the extra only for goods it does not make itself. Goods remember where they were bought,
+  and goods bought and sold again start anew. Detours do not count, only the shortest way by sea.
+- Companies get the same extra, so their ships cross the ocean as well.
+
+### New goods
+Olive oil, wine, marble and medicine from the Greek nation; cotton, dates, phosphate and glass from the desert nation. Both
+need what the islands make, such as machinery, timber, steel and fresh food.
+
+### A smaller navy
+| | Today | Planned |
+|---|---|---|
+| Money at the start | $1.5 million | $0.4 million |
+| Ships at the start | 6: 2 patrol ships, 2 frigates, destroyer, submarine | 3: 2 patrol ships, 1 frigate |
+| Most ships it ever wants | 14 | 6, none larger than a destroyer |
+| Income | All of the duty on cargo, and all fines | A quarter of both. The rest goes to the council |
+| Most money it can save up | $10 million | $2 million |
+
+- The council pays from its share for what the navy's money pays for now, such as the extra for sellers of one good.
+- In old saved games the navy keeps its best six ships and sells the rest.
+- It stays among the present islands. It does not follow you across the ocean.
+
+### Diplomacy with the two nations (milestone 19)
+The nations are **not companies**: they have no shares, cannot be bought up or go bankrupt, and have no seat on the council.
+Each has a government with money of its own, from taxes, dues and land it sells, and things it wants.
+
+- **Relations** from -100 to 100 with you, with each company and with each other, every change with its reason. They rise when
+  you bring what the nation is short of, invest in it, keep contracts, help in an emergency or give gifts. They fall when you rob
+  ships on their way to or from it, break contracts, or side against it.
+- **Ranks** make it clear what relations bring: Stranger, Guest, Partner, Friend, Ally.
+
+| Treaty | From | Effect |
+|---|---|---|
+| Trade treaty | Guest | Half the harbour dues, and 5% more for goods the nation needs |
+| Land treaty | Guest | You may buy sectors |
+| Canal pass | Partner, desert nation | A fixed price per day instead of dues |
+| Landing rights | Partner | Airports there cost you half the fees (milestone 20) |
+| Arms treaty | Friend | Military aircraft and air bases on its land (milestone 21) |
+| Research treaty | Friend | Research costs 15% less (milestone 22) |
+| Alliance | Ally | All of these, and the first choice of state contracts |
+
+- **Events:** a drought, a harvest, a festival, a building boom or an earthquake changes what a nation needs for an hour or two.
+- **State projects:** rebuilding a temple, a dam, a new town. Whoever brings the goods earns money and goodwill, and the result can be
+  seen on the land afterwards.
+- **The two nations with each other:** friendly or cool, which moves prices between them. You can mediate, or favour one.
+- It gets its own page on the fleet map, Nations, beside Companies and Council.
+
+### Sectors for sale (milestone 19)
+- Each nation is divided into sectors, drawn on the map: nine in the Greek nation, and the five islands; ten in the desert nation,
+  besides the canal. Each has a character, such as harbour town, farmland, oil, ruins, mountains or coast.
+- A sector costs $2 to 15 million. It pays rent, makes building on it a quarter cheaper, and only its owner may add factories,
+  harbours or airports there.
+- **Everything can be bought but the capital's sector**, which stays with the government so that there is always somebody to deal with.
+  Companies buy sectors too, a third of each nation at most, and sell them at a price.
+- Visitors to ruins and beaches bring income, more when your cruise ships and aircraft carry them there.
+
+### The old rules stay
+- Nobody attacks a player who has done nothing wrong. The nations have no warships that hunt you. They answer with relations and dues.
+- Only the escorts of the ship you attack become angry, and crimes far out at sea raise the wanted level as they do now.
+- **All harbours stay open to you at all times**, in both nations too, and always completely fill your ships. Dues for you are at most
+  twice the normal amount.
+- Money stays the only currency. Relations are not spent.
+
+### What changes in the code
+- The simulation knows a square of 24 km today. It becomes about 170 by 50 km. Ways far out are found on a coarse grid, near land on
+  today's fine one.
+- The picture is drawn relative to the ship being watched, since graphics chips become inaccurate far from the middle of the map.
+  Land, towns and harbours are made when you come near, away from the picture so that nothing stutters, and let go again.
+- Saved games refer to harbours by number. Old games get the new harbours added, and harbours you built keep their place.
+- Ships in an area nobody is watching are worked out in simpler steps, so that three areas cost little more than one.
+
+## 18. Airplanes (planned, milestone 20)
+
+### Aircraft of today, redone
+The helicopters, the carrier's jets, the drones and the boarding helicopter get models as fine as the ships: cockpits, landing gear, control
+surfaces and rotors that move, lights, heat haze and vapour trails, folded wings on deck, and your colours.
+
+### Airports
+| | Runway | Takes | Cost |
+|---|---|---|---|
+| Airstrip | 900 m | Propeller aircraft and helicopters | $0.8 million |
+| Airport | 2 km | All but the largest jets | $4 million |
+| Large airport | 3.2 km | Everything | $10 million |
+| Seaplane dock | none | Seaplanes, in any harbour | $0.3 million |
+| Air base | 2.5 km | Military aircraft (milestone 21) | $6 million |
+
+- From the start, the larger islands have an airstrip or airport, the small ones an airstrip where the land allows, and each nation a large airport.
+  You can build more on land you own or rent, and buy those there are.
+- They have a tower, terminal, hangars, fuel tanks, lights at night and traffic on the ground. Runways lie on level ground, clear of hills.
+- **Like harbours, airports are always open to you** and always completely fill your aircraft with the goods of that place.
+
+### Aircraft
+| Aircraft | Load | Range | For |
+|---|---|---|---|
+| Bush plane | 1 t | 40 km | The first and cheapest, from airstrips |
+| Seaplane | 3 t | 60 km | Harbours without an airstrip |
+| Cargo propeller plane | 8 t | 120 km | Fresh food and medicine between the islands |
+| Heavy transport helicopter | 10 t | 40 km | Anywhere, even to a ship at sea |
+| Passenger propeller plane | 50 people | 120 km | Short hops |
+| Airliner | 180 people | any | Across the ocean |
+| Small cargo jet | 20 t | any | Mail and electronics |
+| Large cargo jet | 110 t | any | The most goods by air |
+| Firefighting plane | water | 80 km | Fires on ships and land, for a fee |
+| Business jet | 12 people | any | Few people who pay a lot |
+
+- **Trading works as with ships:** buy, send, sell, or set a route and let it run. Aircraft are in the same fleet list, and are bought from
+  anywhere with one button.
+- **What is worth flying:** small, dear or perishable goods: electronics, medicine, fresh food, and two new ones, mail and flowers. Aircraft are ten to
+  twenty times as fast as ships, but carry a hundredth and burn much more fuel. Bulk goods stay with ships.
+- The payout for distance counts as well. Trials make sure that no aircraft earns more for its price than a good ship does.
+- **Flying.** They take off, fly and land by themselves. You can watch from outside or from the cockpit, and take over in the air with
+  three sliders: course, height and speed. Landing is always done for you.
+- Weather matters: storms and fog delay and shake, but never bring an aircraft down by chance. An oil field makes fuel for aircraft free too.
+- Companies fly as well, so the sky is not empty. Nobody attacks your aircraft if you have done nothing wrong.
+
+## 19. Military aviation (planned, milestone 21)
+
+### Aircraft
+| Aircraft | Strength | Countered by |
+|---|---|---|
+| Light attack plane | Cheap, flies from airstrips; guns and rockets | Close-in guns, any fighter |
+| Fighter | Rules the air, escorts others | Better fighters, long-range air defence |
+| Naval strike fighter | Two anti-ship missiles, 30 km | Fighters, interceptors |
+| Carrier fighter, in place of today's jet | Takes off from carriers | As the fighter, but carries less |
+| Stealth fighter | Seen by radar only from close by | Infrared search, its price |
+| Torpedo bomber | Heavy torpedoes from the air | Slow and low: every gun reaches it |
+| Heavy bomber | 12 cruise missiles | Large on radar; needs an escort |
+| Submarine hunting plane | Sonar buoys and light torpedoes | Any fighter |
+| Radar plane | Shows everything within 60 km | Any fighter; must be guarded |
+| Jamming plane | Halves the reach of enemy radar | Missiles that follow its jamming |
+| Tanker plane | Keeps the others in the air | Any fighter |
+| Armed drone | Stays for hours, costs little | Guns, lasers, jamming |
+| Attack helicopter | From frigates and air bases, against small craft | Autocannons, short-range missiles |
+
+- They fly in flights of two to four with orders as simple as for ships: patrol here, escort this, strike that, come home. They look after their own
+  fuel and ammunition.
+- Air combat uses the same rules as at sea: radar, missiles with limited reach, foil and flares, jamming.
+- Weapons and fuel stay free with a munitions factory and an oil field.
+- New ships for them: a light carrier, and a carrier with a catapult for the radar plane.
+
+### Air defences as buildings
+| Building | Reach | Against | Cost |
+|---|---|---|---|
+| Radar station | sees 50 km | Shows ships and aircraft on the map | $0.8 million |
+| Anti-aircraft guns | 3 km | Drones, helicopters, missiles | $0.5 million |
+| Short-range missiles | 9 km | Aircraft and missiles | $1.5 million |
+| Long-range missiles | 35 km | Aircraft high up | $5 million |
+| Laser station | 5 km | Drones and missiles, without ammunition; weak in rain | $3 million |
+| Coastal missile battery | 20 km | Ships that attack yours | $3 million |
+
+- You place them on islands and sectors you own, and round harbours and airports of yours. They protect your ships, aircraft and property in reach, and
+  act by themselves, but only against those who are attacking you.
+- Companies buy some for their own harbours. Theirs fire only at the aircraft and ships that are robbing or attacking one of their ships near by.
+- They work together: a radar station gives the missiles their full reach.
+
+### Rules
+- Nobody attacks a player who has done nothing wrong, in the air as at sea, and **nobody ever attacks your buildings**.
+- Only the escorts of the ship or aircraft you attack become angry. An escort may be a fighter that flies with it.
+- Buildings cannot be bombed, yours or theirs, so that harbours and airports always stay open.
+- The navy stays small. At most it gets two patrol planes, once it has paid for them.
+
+## 20. Tech tree and the near future (planned, milestone 22)
+
+### How research works
+- The tree is a full-screen page with five branches: merchant ships, civil aviation, space, warships and weapons, and military aviation. Each
+  branch has six to eight steps, about 35 in all.
+- Research costs **money**, the only currency, and time: from $1 million and 10 minutes to $60 million and an hour. One project runs at a time,
+  and one more for each **research centre** you build, up to three.
+- Everything on the lists below can only be had through the tree. **Nothing that can be bought today is locked.**
+- The shipyard and the aircraft list show them in grey with "Needs research" and a button that leads to the step.
+- Some steps improve what you have: cleaner hulls that save fuel, faster loading, better radar.
+- Companies may research the civil branches, slowly and with their own money. The navy researches nothing.
+
+### Sub-orbital launchers
+Modelled on ideas that launch companies are working on now: a large reusable rocket that carries freight from one place to another and lands upright.
+
+- **Needs a launch site at both ends**, about $20 million each: on land you own, or a floating platform at least 3 km offshore.
+- Up to 100 t, and about four minutes from any place on the map to any other. It lands on its engines, is refuelled and flies again after about
+  20 minutes.
+- A launch costs about $400,000 in fuel. That pays only for the dearest goods, urgent medicine and special contracts, over the longest ways.
+- Steps in the tree: small launcher (10 t), large launcher (100 t), quicker turnaround, sea platform, passengers.
+- You can watch the countdown, the launch, the arc over the ocean and the landing, from outside or on board. It carries freight and people and
+  is not a weapon.
+
+### Merchant ships and civil aircraft
+| New | What it brings |
+|---|---|
+| Sail-assisted bulk carrier | Tall rigid sails: fuel for half the cost, more with a good wind |
+| Ship without a crew | Lower running costs, and never needs its captain's attention |
+| Nuclear container ship | Very fast with a full load, and no fuel |
+| Hydrogen ferry | Quick, quiet, and liked by the nations |
+| Submarine freighter | Out of sight of everyone, slow |
+| Ground-effect freighter | Skims the waves at 200 knots with 60 t; cannot cross storms |
+| Flying-wing cargo jet | 150 t for the fuel of 110 |
+| Supersonic airliner | Few passengers, high fares across the ocean |
+| Electric air taxi | Short hops between islands from a tiny pad |
+| Cargo drone | Small loads by itself, day and night |
+| Cargo airship | 60 t to places without a harbour or runway |
+
+### Warships, military aircraft and weapons
+| New | What it brings | Countered by |
+|---|---|---|
+| Hypersonic missile | Hard to stop, and far-reaching | New interceptors; foil and decoys; its price |
+| Hypersonic interceptor | Stops them, two in three | Salvoes |
+| Microwave weapon | Downs whole swarms of drones at once | Short reach; missiles are hardly harmed |
+| Heavy laser | Twice the reach of today's | Rain, fog and smoke |
+| Swarm of drones | Dozens at once | Microwaves, autocannons |
+| Uncrewed escort boat | Cheap, and takes hits in place of others | Jamming |
+| Large uncrewed submarine | Waits for days and listens | Submarine hunters |
+| Drone carrier | 30 drones for a fraction of a carrier's price | Long-range missiles |
+| Stealth cruiser | Large, and seen late | Radar planes |
+| Next-generation fighter | Leads others and is seen last | Numbers, air defences close by |
+| Companion drone | Flies with a fighter and carries its missiles | Jamming, guns |
+| Stealth bomber | Strikes across the ocean | Short-range air defences |
+
+The rule of milestone 15 holds: each is best at something, and each has a counter that works and can be had without research or one step earlier.
+Nobody uses them against an innocent player.
+
+## 21. Order and size of the second half of the plan
+
+The distance payout, the smaller navy and the ocean come first, because aircraft and rockets need somewhere far to go. Sectors come
+before airports, since airports need land. Military aircraft need air bases, and the tech tree comes last because it builds on
+everything. The two nations are split into two milestones: the world first, then diplomacy and land. Each can be played and tested by itself.
+
+## 22. Testing
 
 | Area | Examples |
 |---|---|
@@ -821,10 +1103,16 @@ It came last, so that each new weapon and ship got its sound once. There are 64 
 | Many more ships | The same tests as for the ships of milestone 10, for all of them: afloat, turning, sinking, and every way between harbours. Containers on deck match the cargo to within half a container; fares fall when many travel; fish run short when too many are caught; each job at sea is done from start to end and survives saving |
 | Sound | Every weapon and hit has its sound, and each calibre its own; side, distance, delay and echo are right; an unnoticed torpedo is not heard; never more than 18 single sounds at once, also in sped-up time, and a warning always gets through |
 | Harbours | Every harbour completely fills every ship that fits it, with every good, ten times in a row; filling up with local goods raises the price by 30% at most |
+| Two nations (planned) | Every harbour reaches every other, through the canal and round it; a round trip that sells back its own goods never pays; no trip pays less than before; per hour, a long trip beats a short one with the same ship; old games load with their harbours in place |
+| Smaller navy (planned) | Never more than six ships or $2 million; no more than a quarter of duty and fines reaches it |
+| Nations and sectors (planned) | Every change of relations states its reason; at the worst relations every harbour and the canal stay open and nobody attacks; rent and dues never make free money |
+| Airplanes (planned) | Each takes off, lands and trades between all airports that fit it, in any weather; no aircraft beats good ships for its price; airports always fill aircraft |
+| Military aviation (planned) | Every aircraft has a counter that works; air defences never fire first; buildings are never attacked |
+| Tech tree (planned) | Nothing on the list can be had without research, and nothing of today is locked; each step can be reached; a launcher pays only for dear goods over long ways |
 
 Tests run on every push. Only a passing build is published.
 
-## 18. Milestones
+## 23. Milestones
 
 | # | Contents | Done when |
 |---|---|---|
@@ -845,6 +1133,11 @@ Tests run on every push. Only a passing build is published.
 | **15. New weapons** (built) | 12 new weapons and 12 warships that use them | Every weapon is best at something, and every one has a counter that works |
 | **16. Many more ships** (built) | 24 cargo, passenger, fishing and support ships, new goods, passengers, liveries | Every one of the 60 ships is the best choice for some job |
 | **17. New sound** (built) | All sounds made anew, combat above all; direction, distance and echo; separate volumes | With your eyes closed you can tell what was fired, how far away, and from which side |
+| **18. Across the ocean** (planned) | Smaller navy, distance payout, larger map, the Greek and the desert nation with large harbours, the "Suez" canal, new goods, 60x time | Crossing the ocean feels like a voyage and pays more per hour than a short trip, and your iPad still holds 60 fps in all three areas |
+| **19. Nations and land** (planned) | Diplomacy with both nations, treaties, state projects, sectors, and the canal for sale | You can go from stranger to ally, own land in both nations and collect the canal's dues, and no harbour ever closes to you |
+| **20. Airplanes** (planned) | Today's aircraft redone, ten civil aircraft, airstrips and airports, trade and passengers by air | An aircraft route runs by itself at a profit, and every aircraft is the best choice for some job |
+| **21. Military aviation** (planned) | 13 military aircraft, air bases, air defences as buildings, two carriers | Every aircraft and every air defence has a counter that works, and no innocent player is attacked |
+| **22. Tech tree and near future** (planned) | Research, sub-orbital launchers, near-future ships, aircraft and weapons | Each of the five branches is worth starting with, and a launcher carries goods across the map in minutes |
 
 Trade comes second because it is the heart of the game and everything else is paid for by it.
 Graphics come before the new ships so that each is modelled once, and companies must have real money
@@ -852,7 +1145,7 @@ before there is anything to own shares in or argue about. In the second half, gr
 same reason. The interface follows, because it must have room for everything after it. Sound came last, so that
 each new weapon and ship got its sound once.
 
-## 19. Risks
+## 24. Risks
 
 | Risk | Answer |
 |---|---|
@@ -866,3 +1159,8 @@ each new weapon and ship got its sound once.
 | Sixty kinds of ship become a confusing list | Filters, comparison and a stated job for each ship; the interface is redone first |
 | New weapons upset the balance | Trials against every defence, as with missiles, before prices are set |
 | Politics feels random or unfair | Every change states its reason, and every harbour always stays open to the player |
+| A much larger map is slow or uses too much memory on iPad | Only the area being watched is drawn in full; land is made and let go as you travel; the graphics test gets a place in each nation |
+| Ocean crossings are boring | 60x time, lanes with other ships, weather, contracts on the way, and everything runs by itself |
+| The distance payout becomes a money machine | Extra only for goods the harbour does not make, distance by the shortest way, tests that search for free money |
+| Aircraft or rockets make ships pointless | Tiny loads and dear fuel; trials compare profit for the price before prices are set |
+| Too many pages and lists | Each new system gets one page on the fleet map and stays out of sight until it matters |
