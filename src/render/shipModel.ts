@@ -190,6 +190,9 @@ export function shapesOf(spec: ShipSpec): Shapes {
   return s;
 }
 
+/** The ship as drawn far away, without radar and turrets, and where its funnel ends and its radar turns. */
+export const shapeOf = (spec: ShipSpec): { shape: BufferGeometry; funnel: Place; radar?: Place } => ({ ...DESIGNS.get(spec)!, shape: shapesOf(spec).simple });
+
 export function buildShip(spec: ShipSpec): ShipModel {
   const s = shapesOf(spec);
   const design = DESIGNS.get(spec)!;

@@ -8,7 +8,7 @@ import { Forest, type Tree } from './forest';
 import { AIR } from './glsl';
 import { layWays } from './landUse';
 import { Flags, HarbourView } from './harbourView';
-import type { Lamp } from './lamps';
+import { flash, type Lamp } from './lamps';
 import { modelMaterial, newWear, outdoors } from './material';
 import { PAINTS } from './paints';
 import { WIND } from './weatherView';
@@ -18,6 +18,7 @@ import type { Smoke } from './yards';
 
 const BUOYS = 10;
 const LAMPLIGHT = new Color(1, 0.66, 0.34);
+const BEACON = new Color(1, 0.86, 0.62);
 /** A town is drawn in every detail within this distance of its quay. */
 const CLOSE = 2600;
 /** Triangles in one piece of a detailed town. Smaller pieces spread the work over more frames. */
@@ -70,12 +71,16 @@ export class LandView {
   }
 
   private get size(): number { return 100 * this.land.islands.length + this.land.ports.length; }
-  /** Lamps along every quay. */
-  get lamps(): Lamp[] { return this.towns.flatMap((t) => t.lamps); }
+  /** Lamps along every quay, and the lighthouse, which flashes. */
+  get lamps(): Lamp[] {
+    // No two lighthouses flash together.
+    for (const t of this.towns) Object.assign(t.lamps.at(-1)!, { power: 50 + 260 * flash(AIR.uClock.value + 2.6 * t.port.id) });
+    return this.towns.flatMap((t) => t.lamps);
+  }
   /** Chimneys of the town nearest to the viewer, in the world. */
   get chimneys(): readonly Smoke[] { return this.near?.town.smoke ?? []; }
   /** Things that do not show in the sea. */
-  get unmirrored(): Object3D[] { return [this.flags.mesh, ...(this.harbour.glare as unknown as Object3D[])]; }
+  get unmirrored(): Object3D[] { return [this.flags.mesh]; }
 
   private place(mesh: Mesh, frame: Matrix4): Mesh {
     mesh.applyMatrix4(frame);
@@ -101,7 +106,7 @@ export class LandView {
     for (const _ of layTown(b, port, plan, ground, smoke));
     const world = (x: number, y: number, z: number): Vector3 => new Vector3(x, y, z).applyMatrix4(frame);
     const lamps: Lamp[] = posts(plan.length).map((z) => ({ at: world(20, 19, z), colour: LAMPLIGHT, power: 130 }));
-    lamps.push({ at: world(LIGHT.x, LIGHT.y, LIGHT.z), colour: LAMPLIGHT, power: 110 });
+    lamps.push({ at: world(LIGHT.x, LIGHT.y, LIGHT.z), colour: BEACON, power: 110, haze: 3 });
     this.towns[port.id] = {
       port, plan, ground, frame, plants, lamps, simple: this.place(new Mesh(b.geometry(), this.material), frame),
       smoke: smoke.map((s) => ({ ...world(s.x, s.y, s.z), strength: s.strength })),

@@ -38,6 +38,7 @@ export const AIR = {
   uShore: { value: null as Texture | null },
   uLamps: { value: Array.from({ length: MAX_LAMPS }, () => new Vector4(0, -1e5, 0, 0)) },
   uLampColors: { value: Array.from({ length: MAX_LAMPS }, () => new Vector3()) },
+  uLampHaze: { value: new Array<number>(MAX_LAMPS).fill(1) },
   uLampCount: { value: 0 },
   uShadowMap: { value: null as Texture | null },
   uShadowMatrix: { value: new Matrix4() },

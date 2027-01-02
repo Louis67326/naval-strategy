@@ -10,7 +10,7 @@ import { Effects } from './effects';
 import { FoamMap } from './foam';
 import { AIR } from './glsl';
 import { phaseAt } from './daylight';
-import { Lamps, type Lamp } from './lamps';
+import { Searchlight, shineLamps, type Lamp } from './lamps';
 import { Mirror } from './mirror';
 import { cloudTexture } from './noise';
 import { Picture } from './picture';
@@ -77,7 +77,7 @@ export class View {
   readonly portraits: Portraits;
   private readonly mirror = new Mirror();
   private readonly picture: Picture;
-  private readonly lamps: Lamps;
+  private readonly searchlight = new Searchlight();
   private governor: Governor<Rung>;
   private effectsNow: Quality;
   /** Time of day from 0 to 1 if it does not follow the game's clock. */
@@ -116,7 +116,6 @@ export class View {
     this.effects3d.particles.wind = WIND;
     this.scene.add(this.ocean.mesh, this.sky.mesh);
 
-    this.lamps = new Lamps(this.scene);
     this.picture = new Picture(this.renderer);
 
     this.life = new ShipLife(this.scene);
@@ -256,17 +255,15 @@ export class View {
         : { at: new Vector3(at.x, at.y, at.z), colour: DECK_LIGHT, power: 70 });
     }
     for (const f of this.effects3d.flashes) lamps.push({ at: new Vector3(f.x, f.y + 3, f.z), colour: FIRELIGHT, power: f.power * Math.max(0, f.left / f.life) });
-    let beam: { from: Vector3; to: Vector3 } | null = null;
-    const target = aim?.kind === 'ship' && !this.guess(this.world.ship(aim.shipId)) ? this.groupOf(this.world.ship(aim.shipId)).position : null;
-    if (target && followed.spec.guns && !followed.submerged) {
-      const from = followed.toWorld(vec(8, followed.spec.freeboard + 14, 0));
-      const start = new Vector3(from.x, from.y, from.z);
-      if (start.distanceTo(target) < 4500) {
-        beam = { from: start, to: target.clone().setY(10) };
-        lamps.push({ at: start.clone().sub(target).setY(0).setLength(45).add(target).setY(22), colour: BEAM_LIGHT, power: 420 });
-      }
+    const target = aim?.kind === 'ship' && !followed.submerged && !this.guess(this.world.ship(aim.shipId)) ? this.groupOf(this.world.ship(aim.shipId)).position : null;
+    const near = target && target.distanceTo(this.groupOf(followed).position) < 4500 ? target : null;
+    const start = this.searchlight.fit(this.viewOf(followed).model.root, followed.spec, near && near.clone().setY(10));
+    if (start && near && !followed.lost) {
+      lamps.push({ at: start, colour: BEAM_LIGHT, power: 40 });
+      // What it lights up. The air there does not glow: the light comes from the ship.
+      lamps.push({ at: start.clone().sub(near).setY(0).setLength(45).add(near).setY(22), colour: BEAM_LIGHT, power: 420, haze: 0 });
     }
-    this.lamps.update(lamps, this.scoped ? this.focus : this.groupOf(followed).position, beam);
+    shineLamps(lamps, this.scoped ? this.focus : this.groupOf(followed).position);
   }
 
   /** Everything the graphics chip does for one frame. */
@@ -279,7 +276,7 @@ export class View {
       // Simple models will do for a reflection that the waves break up.
       for (const v of this.ships) this.showModel(v, false);
       this.land?.simplify(true);
-      this.mirror.render(renderer, scene, camera, [this.ocean.mesh, this.sky.mesh, this.effects3d.particles.mesh, this.weather.rain, this.lamps.beam, ...(this.land?.unmirrored ?? [])]);
+      this.mirror.render(renderer, scene, camera, [this.ocean.mesh, this.sky.mesh, this.effects3d.particles.mesh, this.weather.rain, ...(this.land?.unmirrored ?? [])]);
       this.land?.simplify(false);
       for (const v of this.ships) this.showModel(v, v.close);
     }
