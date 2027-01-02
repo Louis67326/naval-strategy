@@ -223,7 +223,7 @@ function start(): void {
     graphics: { get: () => setting, set: (s) => { setting = s; writeChoice('graphics', s); view.quality = s; } },
     frameRate: { get: () => showFps, set: (on) => { showFps = on; writeChoice('fps', on ? 'on' : 'off'); } },
     test: () => { save(); location.hash = '#test'; },
-    sound: { get: () => sound.on, set: (on) => sound.switch(on) },
+    sound: { get: () => sound.on, set: (on) => sound.switch(on), level: (g) => sound.level(g), setLevel: (g, l) => sound.setLevel(g, l) },
     day: { get: () => view.phase === null, set: (changing) => { view.phase = changing ? null : MIDDAY; writeChoice('day', changing ? 'changing' : 'fixed'); } },
     weather: world.weather && { get: () => world.weather!.changing, set: (changing) => { world.weather!.setChanging(changing); save(); } },
     sea: practice ? { names: SEA_STATES.map((s) => s.name), get: () => world.seaState, set: (i) => world.setSeaState(i) } : null,
@@ -365,9 +365,7 @@ function start(): void {
     }
     const events = world.drainEvents();
     events.forEach(report);
-    const ears = view.camera.position;
-    for (const e of events) sound.handle(e, ears, (id) => world.ships.some((s) => s.id === id && !s.foreign));
-    sound.update(world, controlled, 1 / (1 + Math.max(0, ears.distanceTo(new Vector3(controlled.position.x, 0, controlled.position.z)) - 150) / 300), paused);
+    sound.update({ world, ship: controlled, eye: view.camera.position, right: view.right, warp, quiet: paused, night: view.night }, events);
     if (controlled.destination !== null || onDuty(controlled)) controls.sync(controlled.throttleOrder, 0);
 
     const aim = world.aim(controlled.id);

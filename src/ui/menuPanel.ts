@@ -1,3 +1,4 @@
+import { GROUPS, LEVELS, type Group, type Level } from '../audio/mixer';
 import { SETTINGS, SETTING_NAMES, type Setting } from '../render/quality';
 import { byId, make, segments } from './dom';
 import { readChoice, writeChoice } from './storage';
@@ -18,7 +19,7 @@ export interface MenuActions {
   graphics: { get(): Setting; set(s: Setting): void };
   frameRate: { get(): boolean; set(on: boolean): void };
   test(): void;
-  sound: { get(): boolean; set(on: boolean): void };
+  sound: { get(): boolean; set(on: boolean): void; level(group: Group): Level; setLevel(group: Group, level: Level): void };
   day: { get(): boolean; set(changing: boolean): void };
   weather: { get(): boolean; set(changing: boolean): void } | null;
   sea: { names: readonly string[]; get(): number; set(i: number): void } | null;
@@ -54,6 +55,10 @@ export class MenuPanel {
       make('button', { text: 'Graphics test', on: a.test }),
       make('h3', { text: 'Sound' }),
       pick('Sound', on, a.sound.get(), (v) => a.sound.set(v)),
+      ...(a.sound.get() ? [
+        ...GROUPS.map(([group, name]) => pick(name, LEVELS.map((l, i) => [i as Level, l] as const), a.sound.level(group), (v) => a.sound.setLevel(group, v))),
+        make('p', {}, make('small', { text: 'Warnings are always heard while the sound is on.' })),
+      ] : []),
       make('h3', { text: 'Time and weather' }),
       pick('Time of day', [[true, 'Changing'], [false, 'Always day']] as const, a.day.get(), (v) => a.day.set(v)),
       ...(a.weather ? [pick('Weather', [[true, 'Changing'], [false, 'Always fine']] as const, a.weather.get(), (v) => a.weather!.set(v))] : []),

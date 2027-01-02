@@ -1,7 +1,7 @@
 import {
   BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshLambertMaterial, PlaneGeometry, Quaternion, Vector3, type Material,
 } from 'three';
-import { BERTHS, BREAKWATER, PIERS, PIER_HALF, berthSpot, fromSea } from '../sim/harbour';
+import { BERTHS, PIERS, PIER_HALF, berthSpot, fromSea } from '../sim/harbour';
 import type { Port } from '../sim/land';
 import { Rng, vec } from '../sim/math';
 import type { Ship } from '../sim/ship';
@@ -10,7 +10,6 @@ import * as N from '../sim/newMerchants';
 import type { World } from '../sim/world';
 import { CARS, car } from './buildings';
 import { Builder, GLASS } from './builder';
-import { lightCone } from './lamps';
 import { AIR } from './glsl';
 import { CONTAINER, LAMP, SOFT, modelMaterial, newWear, outdoors } from './material';
 import { CONTAINERS } from './shipParts';
@@ -117,17 +116,15 @@ export class Flags {
   }
 }
 
-/** Everything that moves in the harbour nearest to the viewer: cranes, ropes, cars, boats, gulls and the beam of the lighthouse. */
+/** Everything that moves in the harbour nearest to the viewer: cranes, ropes, cars, boats and gulls. */
 export class HarbourView {
   readonly group = new Group();
   private readonly material: Material = modelMaterial(newWear(0.2));
   private readonly parts: Record<'frame' | 'boom' | 'load' | 'wire' | 'rope' | 'car' | 'boat' | 'gull', InstancedMesh>;
-  private readonly beams = [lightCone(), lightCone()];
   private cranes: Crane[] = [];
   private paths: { points: Vector3[]; length: number[]; total: number }[] = [];
   private boats: { x: number; z: number; turn: number; size: number }[] = [];
   private port: Port | null = null;
-  private top = 30;
   /** Smaller harbours have smaller cranes. */
   private scale = 1;
 
@@ -154,12 +151,9 @@ export class HarbourView {
     colours(this.parts.load, CONTAINERS);
     colours(this.parts.car, CARS);
     colours(this.parts.boat, [0xf0eee6, 0x2f5f8f, 0xb3361f, 0x3f6a58, 0xe0b030]);
-    this.group.add(...this.beams);
     this.group.matrixAutoUpdate = false;
     this.group.visible = false;
   }
-  /** Light that is not mirrored in the sea. */
-  get glare(): readonly { visible: boolean }[] { return this.beams; }
 
   /** Moves house to another harbour. */
   settle(port: Port, plan: TownPlan, ground: Ground, frame: Matrix4): void {
@@ -188,7 +182,6 @@ export class HarbourView {
       const pier = PIERS[i % 4]!;
       return { x: 62 + 11 * (i >> 2) + rng.range(-1, 1), z: pier + side * (PIER_HALF + 3.2), turn: rng.range(-0.06, 0.06) + (rng.next() < 0.5 ? Math.PI : 0), size: rng.range(0.8, 1.25) };
     });
-    this.top = 3 + 1.5 + 24 + 1.6;
   }
 
   /** `dt` is real time, `time` the clock of the game. */
@@ -306,16 +299,6 @@ export class HarbourView {
     }
     parts.gull.visible = AIR.uNight.value < 0.7 && AIR.uWet.value < 0.5;
     for (const mesh of Object.values(parts)) mesh.instanceMatrix.needsUpdate = true;
-
-    const end = BREAKWATER.at(-1)!;
-    const turn = clock * 0.5;
-    this.beams.forEach((beam, i) => {
-      beam.visible = AIR.uNight.value > 0.05;
-      const a = turn + i * Math.PI;
-      beam.position.set(end.out, this.top, end.along);
-      beam.quaternion.setFromUnitVectors(up, new Vector3(Math.cos(a), 0.01, Math.sin(a)).normalize());
-      beam.scale.set(16, 420, 16);
-    });
   }
 }
 const worth = (ship: Ship): boolean => !S.armed(ship.spec) && !ship.spec.submarine && !ship.spec.work && !NO_CRANE.has(ship.spec);

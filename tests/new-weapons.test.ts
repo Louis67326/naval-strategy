@@ -225,7 +225,7 @@ describe('mines', () => {
     run(world, 60);
     expect(own.hitsTaken).toBe(0);
     expect(world.mines.list).toContain(mine);
-    const victim = stranger(world, S.COASTER, x, z - 700, Math.PI);
+    const victim = stranger(world, S.COASTER, x, z - 500, Math.PI); // near, since a merchant soon bears away from a warship
     const before = world.piracy!.wanted;
     run(world, 120, () => victim.hitsTaken > 0);
     expect(victim.hitsTaken).toBe(1);

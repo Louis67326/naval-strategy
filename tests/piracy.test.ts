@@ -16,7 +16,7 @@ function scene(courage: number, mine = 'patrol', escorted = false, seed = 2): { 
   world.focusId = 0;
   const prey = world.traffic!.merchants().find((s) => {
     const guard = world.ships.some((e) => e.duty?.kind === 'escort' && e.duty.target.id === s.id);
-    return guard === escorted && s.dockedAt === null && world.land!.shoreDistance(s.position.x, s.position.z) > 1500
+    return guard === escorted && s.foreign!.cargo.length > 0 && s.dockedAt === null && world.land!.shoreDistance(s.position.x, s.position.z) > 1500
       && world.land!.ports.every((p) => Math.hypot(p.centre.x - s.position.x, p.centre.z - s.position.z) > 2500);
   });
   // Not every world has one to begin with.

@@ -29,7 +29,7 @@ export class Captain {
     if (this.world.standOff(ship)) return;
     const { path } = ship.course;
     if (path.length > 1 && this.away(ship, path[0]!) < ship.spec.length * 1.5) path.shift();
-    const error = this.world.steerTowards(ship, path.length > 1 ? path[0]! : to, this.world.avoidance(ship));
+    const error = this.world.steerTowards(ship, path.length > 1 ? path[0]! : to);
     ship.throttleOrder = Math.abs(error) > 0.6 ? 0.4 : 1;
   }
 
@@ -48,7 +48,7 @@ export class Captain {
     const v = moving ?? { x: 0, z: 0 };
     // Aim at where the station will be, so the ship settles on a parallel course.
     const lead = moving ? 45 : 0;
-    const error = this.world.steerTowards(ship, { x: point.x + v.x * lead, z: point.z + v.z * lead }, this.world.avoidance(ship));
+    const error = this.world.steerTowards(ship, { x: point.x + v.x * lead, z: point.z + v.z * lead });
     const f = ship.forward;
     const behind = (point.x - ship.position.x) * f.x + (point.z - ship.position.z) * f.z;
     const wanted = moving ? Math.hypot(v.x, v.z) + 0.015 * behind : 0.012 * distance;
@@ -71,7 +71,7 @@ export class Captain {
       const clear = Math.min(500, this.world.land!.shoreDistance(ship.position.x + Math.sin(h) * 600, ship.position.z - Math.cos(h) * 600));
       if (clear > room) { room = clear; best = h; }
     }
-    this.world.steerTowards(ship, { x: ship.position.x + Math.sin(best) * 1000, z: ship.position.z - Math.cos(best) * 1000 }, this.world.avoidance(ship));
+    this.world.steerTowards(ship, { x: ship.position.x + Math.sin(best) * 1000, z: ship.position.z - Math.cos(best) * 1000 });
     ship.throttleOrder = foe.submerged ? 0.55 : 0.85; // slow enough to go on hearing it
   }
 
@@ -87,7 +87,7 @@ export class Captain {
     }
     ship.depthOrder = running ? 100 : PERISCOPE_DEPTH;
     const far = { x: 2 * ship.position.x - foe.position.x, z: 2 * ship.position.z - foe.position.z };
-    if (this.world.land!.shoreDistance(far.x, far.z) > 400) { ship.course = null; this.world.steerTowards(ship, far, this.world.avoidance(ship)); } else this.travel(ship, foe.position);
+    if (this.world.land!.shoreDistance(far.x, far.z) > 400) { ship.course = null; this.world.steerTowards(ship, far); } else this.travel(ship, foe.position);
     ship.throttleOrder = 0.4;
   }
 

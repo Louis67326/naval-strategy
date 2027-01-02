@@ -49,6 +49,7 @@ export class Picture {
         ${SHADOW_GLSL}
         ${where}
         uniform mat4 uEye;
+        uniform float uLampHaze[${MAX_LAMPS}];
         uniform int uSteps;
         varying vec2 vUv;
         void main() {
@@ -84,7 +85,7 @@ export class Picture {
             float along = dot(to, dir);
             float off = sqrt(max(dot(to, to) - along * along, 0.0) + 9.0);
             float seen = (atan((dist - along) / off) + atan(along / off)) / off;
-            light += uLampColors[i] * uLamps[i].w * seen * air * 1.7 * uNight;
+            light += uLampColors[i] * uLamps[i].w * uLampHaze[i] * seen * air * 1.7 * uNight;
           }
           gl_FragColor = vec4(light, dist);
         }`,
