@@ -41,6 +41,8 @@ const HOSE = 220;
 const ROPE = 55;
 /** How near a tug must come to throw a rope across. */
 const REACH = 200;
+/** A stopped ship farther than this from where it is to work goes closer. Less than any ship at work can reach. */
+const NEAR = 160;
 
 const ok = (message: string): Result => ({ ok: true, message });
 const fail = (message: string): Result => ({ ok: false, message });
@@ -275,7 +277,7 @@ export class Support {
       // Straight up to it, whichever way it points.
       const away = gap(ship.position, other.position) || 1;
       captain.keepStation(ship, { x: x + ((ship.position.x - x) / away) * (reach - 30), z: z + ((ship.position.z - z) / away) * (reach - 30) },
-        Math.hypot(other.velocity.x, other.velocity.z) > 2 ? other.velocity : null, dt);
+        Math.hypot(other.velocity.x, other.velocity.z) > 2 ? other.velocity : null, dt, NEAR);
       if (Math.hypot(other.velocity.x, other.velocity.z) < 1) this.turnFirst(ship, other.position);
       return true;
     }
@@ -294,7 +296,7 @@ export class Support {
     const moving = Math.hypot(other.velocity.x, other.velocity.z) > 1;
     const side = (ship.position.x - x) * -f.z + (ship.position.z - z) * f.x > 0 ? 1 : -1;
     const out = side * (0.5 * (ship.spec.beam + other.spec.beam) + (moving ? 90 : still));
-    this.world.captain.keepStation(ship, { x: x - f.z * out, z: z + f.x * out }, moving ? other.velocity : null, dt);
+    this.world.captain.keepStation(ship, { x: x - f.z * out, z: z + f.x * out }, moving ? other.velocity : null, dt, NEAR);
     if (!moving) this.turnFirst(ship, other.position);
   }
 
