@@ -31,13 +31,34 @@ function closestPoints(p: { a: Vec3; b: Vec3 }, q: { a: Vec3; b: Vec3 }): [Vec3,
 }
 
 /** Clear water between two hulls so many seconds from now, if both hold course and speed. Negative when they touch. */
-export function clearance(a: Ship, b: Ship, seconds = 0): { gap: number; towards: Vec3 } {
+export function clearance(a: Ship, b: Ship, seconds = 0): { gap: number; towards: Vec3; point: Vec3 } {
   const pa = spine(a);
   const pb = spine(b);
   const drift = scale(sub(b.velocity, a.velocity), seconds);
   const [ca, cb] = closestPoints(pa, { a: add(pb.a, drift), b: add(pb.b, drift) });
   const towards = sub(cb, ca);
-  return { gap: Math.hypot(towards.x, towards.z) - pa.radius - pb.radius, towards };
+  return { gap: Math.hypot(towards.x, towards.z) - pa.radius - pb.radius, towards, point: scale(add(ca, cb), 0.5) };
+}
+
+/**
+ * Two ships that steer themselves have come too close to miss each other by the rudder alone. Engines full astern, tugs and thrusters
+ * take off their speed towards each other, just hard enough that they stop short.
+ */
+export function fendOff(a: Ship, b: Ship, held: Ship | null, dt: number): void {
+  const { gap, towards, point } = clearance(a, b);
+  if (gap > 70 || gap < 0) return;
+  const size = Math.hypot(towards.x, towards.z) || 1;
+  const normal = vec(towards.x / size, 0, towards.z / size);
+  const closing = flatDot(sub(a.velocityAt(point), b.velocityAt(point)), normal);
+  if (closing <= 0) return;
+  const need = closing ** 2 / (2 * Math.max(0.5, gap - 5));
+  if (need < 0.03) return;
+  const change = Math.min(need * 1.1, 2) * dt;
+  // A ship can brake, but hardly move sideways, so the one that points at the other does most. Small ones find it easier.
+  const able = (s: Ship): number => { const f = s.forward; return (flatDot(f, normal) ** 2 + 0.05) / Math.cbrt(s.mass); };
+  const share = held === a ? 0 : held === b ? 1 : able(a) / (able(a) + able(b));
+  a.velocity = sub(a.velocity, scale(normal, change * share));
+  b.velocity = add(b.velocity, scale(normal, change * (1 - share)));
 }
 
 export interface Contact { point: Vec3; /** Speed of approach, m/s. */ closing: number }

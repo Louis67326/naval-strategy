@@ -349,7 +349,7 @@ export class Jobs {
       const goal = { x: ground.x + 450 * Math.cos(a), z: ground.z + 450 * Math.sin(a) };
       ship.course = null;
       if (this.world.standOff(ship)) return true;
-      this.world.steerTowards(ship, goal, this.world.avoidance(ship));
+      this.world.steerTowards(ship, goal);
       ship.throttleOrder = 2.6 / ship.spec.maxSpeed;
       return true;
     }

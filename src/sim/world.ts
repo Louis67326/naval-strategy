@@ -1,4 +1,5 @@
-import { clearance, collideShips } from './collision';
+import { collideShips, fendOff } from './collision';
+import { Lookout } from './lookout';
 import { Gun, flyShell, solveFiring, type Shell } from './gunnery';
 import { KNOT, Rng, add, approach, bearingOf, clamp, quatFromHeading, scale, sub, unrotate, vec, wrapAngle, type Vec3 } from './math';
 import { shipClass, SHIP_CLASSES, bulkIn, type ShipClass } from './catalog';
@@ -7,7 +8,7 @@ import { Contacts } from './sensors';
 import { Piracy, type PiracyState } from './piracy';
 import { Traffic, type Foreign, type TrafficState } from './traffic';
 import { Air, type AirState } from './air';
-import { Support, together, type SupportState } from './support';
+import { Support, type SupportState } from './support';
 import { MAX_UPGRADES, upgradePrice, upgradeText, upgradedClass, type UpgradeId } from './upgrades';
 import { Mines, type MinesState } from './mines';
 import { Ordnance, type MunitionKind, type OrdnanceState } from './ordnance';
@@ -134,6 +135,7 @@ export class World {
   readonly weather: Weather | null;
   readonly captain = new Captain(this);
   readonly pilots = new Pilots(this);
+  private readonly lookout = new Lookout(this);
   readonly ordnance = new Ordnance(this);
   readonly mines = new Mines(this);
   readonly air = new Air(this);
@@ -560,9 +562,11 @@ export class World {
       const piloted = this.pilots.has(ship);
       if (!piloted) this.assist(ship, dt);
       if (!(piloted && ship.dockedAt === null) && !this.backOff(ship, dt)) {
+        ship.wish = null;
+        ship.run = 1e6;
         this.steerToWaypoint(ship);
         if (!this.piracy?.steer(ship, dt) && !this.support?.steer(ship, dt)) this.fleet?.stepEscort(ship, dt);
-        this.keepClear(ship);
+        this.lookout.watch(ship, dt);
       }
       if (ship.spec.submarine) this.limitDepth(ship);
       ship.step(dt, detail ? this.waves : null, this.time);
@@ -645,6 +649,9 @@ export class World {
     if (held(a) && held(b)) return;
     // The player should never lose a ship to two autopilots: between them a touch is only a nudge.
     const automatic = this.onAutopilot(a) && this.onAutopilot(b);
+    // Whoever is in a pilot's hands goes only where the pilot takes it.
+    const led = (s: Ship): boolean => held(s) || s.pilot !== null;
+    if (automatic && !(led(a) && led(b))) fendOff(a, b, led(a) ? a : led(b) ? b : null, TICK);
     const contact = collideShips(a, b, held(a) ? a : held(b) ? b : null);
     if (!contact || automatic || contact.closing < HARMLESS_SPEED) return;
     for (const [ship, other] of [[a, b], [b, a]] as const) {
@@ -916,91 +923,13 @@ export class World {
   }
 
   /** Puts the rudder over for a point and returns the remaining heading error. */
-  steerTowards(ship: Ship, goal: Point, offset = 0): number {
-    const error = wrapAngle(bearingOf(goal.x - ship.position.x, goal.z - ship.position.z) + offset - ship.heading);
+  steerTowards(ship: Ship, goal: Point): number {
+    ship.wish = bearingOf(goal.x - ship.position.x, goal.z - ship.position.z);
+    const error = wrapAngle(ship.wish - ship.heading);
     // The rate term takes rudder off early; heavy ships overshoot without it. The very largest need more of both.
     const firm = ship.spec.length > 300 ? 3 : 1;
     ship.rudderOrder = clamp(firm * (1.5 * error + 30 * ship.angularVelocity.y), -1, 1);
     return error;
-  }
-
-  /**
-   * Course change, in radians, that keeps clear of other ships: to starboard by custom,
-   * to port only if land is in the way. The ship with the other ahead or to starboard gives
-   * way; the other holds its course unless things get close.
-   */
-  avoidance(ship: Ship): number {
-    let soonest = 240;
-    const inHarbour = this.land!.harbourAt(ship.position.x, ship.position.z) !== null;
-    for (const other of this.ships) {
-      if (other === ship || other.lost || other.carried) continue;
-      // Ships at the piers of a harbour are the pilots' business.
-      if (other.dockedAt !== null && ship.duty?.kind !== 'escort' && (inHarbour || other.dockedAt === ship.destination) && this.pilots.inside(other)) continue;
-      // Escorts keep clear of the ship they guard.
-      if (other.duty?.kind === 'escort' && other.duty.guarding === ship.id) continue;
-      if (together(ship, other)) continue;
-      // A raider means to come close.
-      if (ship.duty?.kind === 'raid' && ship.duty.targetId === other.id) continue;
-      const rx = other.position.x - ship.position.x;
-      const rz = other.position.z - ship.position.z;
-      if (Math.hypot(rx, rz) > 3500) continue;
-      const vx = other.velocity.x - ship.velocity.x;
-      const vz = other.velocity.z - ship.velocity.z;
-      const closing = vx * vx + vz * vz;
-      if (closing < 0.05) continue;
-      const when = -(rx * vx + rz * vz) / closing;
-      if (when < 0 || when > soonest) continue;
-      const miss = Math.hypot(rx + vx * when, rz + vz * when);
-      if (miss > 0.6 * (ship.spec.length + other.spec.length) + 60) continue;
-      const seenAt = wrapAngle(bearingOf(rx, rz) - ship.heading);
-      if (Math.abs(seenAt) > 1.96 || (seenAt < -0.2 && when > 50)) continue;
-      soonest = when;
-    }
-    if (soonest === 240) return 0;
-    for (const turn of [0.7, -0.7]) {
-      const h = ship.heading + turn;
-      const clear = (reach: number): boolean =>
-        this.land!.shoreDistance(ship.position.x + Math.sin(h) * reach, ship.position.z - Math.cos(h) * reach) > 250;
-      if (clear(Math.max(600, 3 * ship.spec.length))) return turn;
-    }
-    return 0;
-  }
-
-  /** The last moment to keep two hulls apart, whatever else the officers have in mind: one of the two slows down and turns away. */
-  private keepClear(ship: Ship): void {
-    if (!this.land || ship.lost || ship.dockedAt !== null || ship.submerged || !this.onAutopilot(ship)) return;
-    for (const other of this.ships) {
-      if (other === ship || other.lost || other.submerged || other.carried || other.tow?.by === ship.id || ship.tow?.by === other.id || together(ship, other)) continue;
-      if (ship.duty?.kind === 'raid' && ship.duty.targetId === other.id) continue;
-      const far = Math.hypot(other.position.x - ship.position.x, other.position.z - ship.position.z);
-      const closing = Math.hypot(other.velocity.x - ship.velocity.x, other.velocity.z - ship.velocity.z);
-      if (far > 0.5 * (ship.spec.length + other.spec.length) + 25 + 60 * closing) continue;
-      let when = -1;
-      for (let t = 0; t <= 60 && when < 0; t += 6) if (clearance(ship, other, t).gap < 25) when = t;
-      if (when < 0 || !this.givesWay(ship, other)) continue;
-      const { gap, towards } = clearance(ship, other);
-      const side = wrapAngle(bearingOf(towards.x, towards.z) - ship.heading);
-      const safe = Math.max(0, gap - 20) / 30;
-      const ahead = Math.abs(side) < 1.4;
-      if (ahead) ship.throttleOrder = ship.speed > safe + 0.3 ? -0.5 : Math.min(ship.throttleOrder, 0.12);
-      else if (gap < 200) ship.throttleOrder = Math.max(ship.throttleOrder, 0.7);
-      if (gap < 200) ship.rudderOrder = (side > 0 ? -1 : 1) * (ahead ? 1 : 0.5) * (ship.speed < 0 ? -1 : 1);
-      return;
-    }
-  }
-  /** Which of two ships has to act. Exactly one of them, unless the other cannot. */
-  private givesWay(ship: Ship, other: Ship): boolean {
-    if (other.dockedAt !== null || other.pilot || !this.onAutopilot(other)) return true;
-    const guard = (s: Ship): number => (s.duty?.kind === 'escort' ? 1 : 0);
-    // The one that has the other in front of it can do most about it.
-    const front = (s: Ship, o: Ship): number => {
-      const f = s.forward;
-      return ((o.position.x - s.position.x) * f.x + (o.position.z - s.position.z) * f.z) / s.spec.length;
-    };
-    const mine = front(ship, other);
-    const theirs = front(other, ship);
-    if (guard(ship) !== guard(other)) return guard(ship) > 0 || mine > theirs && clearance(ship, other).gap < 80;
-    return mine === theirs ? ship.id > other.id : mine > theirs;
   }
 
   /** One-way passage ending where the pilot comes aboard. */
@@ -1035,7 +964,8 @@ export class World {
     }
     if (this.standOff(ship)) return;
     const close = left < 3500 && there < 1500;
-    const error = this.steerTowards(ship, goal(), close && there < 600 ? 0 : this.avoidance(ship));
+    const error = this.steerTowards(ship, goal());
+    if (ship.waypointIndex >= points.length - 1 && last === gate) ship.run = there;
     // Pushed wide of a turning point while avoiding someone: go straight to the next if there is water.
     if (Math.abs(error) > 1 && ship.waypointIndex < points.length - 1 && this.tick % 60 < COARSE
       && distance(points[ship.waypointIndex]!) < 4 * ship.spec.length
@@ -1233,7 +1163,7 @@ export function createTradingGame(seed = 1, traffic = false): World {
 const SAVE_VERSION = 14;
 const SHIP_FIELDS = [
   'position', 'orientation', 'velocity', 'angularVelocity', 'throttleOrder', 'rudderOrder', 'throttle', 'rudder',
-  'hitsTaken', 'waypoints', 'waypointIndex', 'destination', 'dockedAt', 'tugTurn', 'aground', 'name',
+  'hitsTaken', 'waypoints', 'waypointIndex', 'destination', 'dockedAt', 'tugTurn', 'aground', 'name', 'helm',
 ] as const;
 
 /** Whole game as text. Shells in flight and gun targets are not kept. */

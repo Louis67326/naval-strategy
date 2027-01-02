@@ -312,6 +312,26 @@ export class Pilots {
   private local(port: Port, x: number, z: number, h: number): Pose { return { ...fromSea(port, x, z), turn: wrapAngle(h - bearingOf(port.seaward.x, port.seaward.z)) }; }
   private hullOf(port: Port, ship: Ship): Hull { return hullAt(this.local(port, ship.position.x, ship.position.z, ship.heading), ship.spec.length, ship.spec.beam); }
 
+  /** Where the pilot will have taken a ship at each of the next steps of so many seconds. */
+  foresee(ship: Ship, step: number, steps: number, track: { x: Float64Array; z: Float64Array; fx: Float64Array; fz: Float64Array }): void {
+    const pilot = ship.pilot!;
+    const port = this.world.land!.ports[pilot.port]!;
+    const total = pilot.legs?.reduce((a, l) => a + l[2], 0) ?? 0;
+    let gone = pilot.gone;
+    let speed = Math.abs(pilot.speed);
+    let p = { x: ship.position.x, z: ship.position.z, h: ship.heading };
+    for (let i = 0; i <= steps; i++) {
+      if (pilot.legs && !pilot.held && i) {
+        speed = Math.min(4, speed + PUSH * step);
+        gone += speed * step;
+        p = this.at(ship, pilot, port, Math.min(gone, total));
+        // Let go, it sails on.
+        if (pilot.out && gone > total) { p.x += Math.sin(p.h) * (gone - total); p.z -= Math.cos(p.h) * (gone - total); }
+      }
+      track.x[i] = p.x; track.z[i] = p.z; track.fx[i] = Math.sin(p.h); track.fz[i] = -Math.cos(p.h);
+    }
+  }
+
   /** What a ship will sweep over on the rest of its way. */
   private sweep(ship: Ship, pilot: Pilotage, port: Port): Hull[] {
     const total = pilot.legs!.reduce((a, l) => a + l[2], 0);
@@ -353,12 +373,16 @@ export class Pilots {
     const total = pilot.legs!.reduce((a, l) => a + l[2], 0);
     const reach = pilot.speed ** 2 / (2 * PUSH) + 45;
     const now = this.hullOf(port, ship);
-    const others = this.lying(ship, port, 20).filter((h) => !touching(now, h, 3));
+    const others = this.lying(ship, port, 20);
+    // Two that a pilot moves have ways that do not meet, unless one of them has waited too long to care.
+    for (const s of this.world.ships) if (s !== ship && s.pilot?.legs && !s.lost && s.pilot.port === port.id) others.push(this.hullOf(port, s));
     if (!others.length) return false;
-    for (let s = 15; s <= reach; s += 15) {
+    // Keep this much clear water, or from one that is closer already, no less than now.
+    const room = others.map((h) => Math.min(12, segmentDistance(now, h) - now.r - h.r - 0.5));
+    for (let s = 5; s <= reach; s += 10) {
       const p = this.at(ship, pilot, port, Math.min(total, pilot.gone + s));
       const hull = hullAt(this.local(port, p.x, p.z, p.h), ship.spec.length, ship.spec.beam);
-      if (others.some((h) => touching(hull, h, 4))) return true;
+      if (others.some((h, i) => touching(hull, h, room[i]!))) return true;
     }
     return false;
   }
@@ -396,10 +420,14 @@ export class Pilots {
     };
     if (!late) {
       const mine = this.sweep(ship, offer, port);
+      // A ship swings its stern out as it sets off.
+      if (mine.some((a, i) => i > 0 && i < 8 && others.some((b) => touching(a, b, 3)))) return;
       for (const s of this.world.ships) {
         if (s === ship || !s.pilot?.legs || s.pilot.port !== port.id) continue;
         const theirs = this.sweep(s, s.pilot, port);
-        if (mine.some((a) => theirs.some((b) => touching(a, b, APART - 4)))) return;
+        // Two on their way out are let go side by side, so they need more room out there.
+        const wide = pilot.out && s.pilot.out;
+        if (mine.some((a) => theirs.some((b) => touching(a, b, wide && Math.min(a.ao, a.bo) > 700 ? 90 : APART - 4)))) return;
       }
     }
     this.plans.delete(ship.id);
@@ -427,7 +455,9 @@ export class Pilots {
       start = { ...here, out: mouth, turn: 0 };
       if (others.some((h) => touching({ ...hullAt(here, length, beam), bo: mouth + length / 2 }, h, 2))) return null;
     }
-    const legs = this.search(port, start, length, beam, others, (p) => p.out >= exit && Math.abs(wrapAngle(p.turn - bound)) < 0.6,
+    // Let go only in open water: a ship on its own needs room ahead to get under way.
+    const open = (p: Pose): boolean => { const hull = hullAt({ ...p, out: p.out + 60 * Math.cos(p.turn), along: p.along + 60 * Math.sin(p.turn) }, length + 120, beam); return !others.some((h) => touching(hull, h, 45)); };
+    const legs = this.search(port, start, length, beam, others, (p) => p.out >= exit && Math.abs(wrapAngle(p.turn - bound)) < 0.6 && open(p),
       (p) => Math.max(0, exit - p.out) + 0.6 * pilotRadius(length) * Math.max(0, Math.abs(wrapAngle(p.turn - bound)) - 0.6));
     return legs && { legs: [...before, ...legs], start: { ...here, turn: before.length ? 0 : here.turn } };
   }

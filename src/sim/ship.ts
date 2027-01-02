@@ -2,6 +2,7 @@ import {
   GRAVITY, SEA_DENSITY, add, approach, bearingOf, clamp, cross, dot, integrateQuat,
   quatFromHeading, rotate, sub, unrotate, vec, type Quat, type Rng, type Vec3,
 } from './math';
+import type { Helm } from './lookout';
 import type { Duty } from './fleet';
 import type { Travellers } from './passengers';
 import type { Pilotage } from './pilot';
@@ -61,6 +62,11 @@ export class Ship {
   course: { path: { x: number; z: number }[]; planAt: number } | null = null;
   /** Being taken in or out of a harbour. */
   pilot: Pilotage | null = null;
+  /** What its officers mean to do, for other ships to know. */
+  helm: Helm | null = null;
+  /** Course it is being steered for in this step, and metres to where it will stop. */
+  wish: number | null = null;
+  run = 1e6;
   /** How hard tugs or thrusters help it to turn, -1 to port .. 1 to starboard. */
   tugTurn = 0;
   aground = false;

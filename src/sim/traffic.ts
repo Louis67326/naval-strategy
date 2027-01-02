@@ -72,11 +72,22 @@ export class Traffic {
       // Put it part of the way along its passage.
       const { rng } = this.world;
       const path = [{ x: ship.position.x, z: ship.position.z }, ...ship.waypoints];
-      const leg = Math.floor(rng.range(0.5, 0.99) * (path.length - 1));
-      const [a, b] = [path[leg]!, path[leg + 1]!];
-      const f = rng.range(0.1, 0.7);
-      this.world.place(ship, a.x + (b.x - a.x) * f, a.z + (b.z - a.z) * f, b);
-      ship.waypointIndex = leg;
+      const legs = path.slice(1).map((p, k) => Math.hypot(p.x - path[k]!.x, p.z - path[k]!.z));
+      const whole = legs.reduce((sum, l) => sum + l, 0);
+      let b = path[1]!;
+      for (let i = 0; i < 20; i++) {
+        let gone = rng.range(0.2, 0.85) * whole;
+        let leg = 0;
+        while (leg < legs.length - 1 && gone > legs[leg]!) gone -= legs[leg++]!;
+        const a = path[leg]!;
+        b = path[leg + 1]!;
+        const f = Math.min(0.95, gone / Math.max(1, legs[leg]!));
+        this.world.place(ship, a.x + (b.x - a.x) * f, a.z + (b.z - a.z) * f, b);
+        ship.waypointIndex = leg;
+        // Out at sea, and nobody else close by.
+        if (i < 15 && this.world.land!.ports.some((p) => Math.hypot(p.centre.x - ship.position.x, p.centre.z - ship.position.z) < 1500)) continue;
+        if (!this.world.ships.some((s) => s !== ship && s.dockedAt === null && Math.hypot(s.position.x - ship.position.x, s.position.z - ship.position.z) < 700)) break;
+      }
       for (const e of this.escortsOf(ship)) this.world.place(e, ship.position.x + 300, ship.position.z + 300, b);
     }
     companies.adopt();

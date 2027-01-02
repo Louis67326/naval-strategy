@@ -41,7 +41,7 @@ it('takes twelve ships into one harbour and out again without a touch, and none 
       ships.forEach((a, n) => ships.slice(n + 1).forEach((b) => { deepest = Math.max(deepest, overlap(a, b)); }));
     }
   };
-  sail(1700);
+  sail(1900);
   for (const s of ships) expect(world.pilots.moored(s), `${s.spec.name} is at its berth`).toBe(true);
   expect(new Set(ships.map((s) => s.berth)).size).toBe(ships.length);
   for (const s of ships) world.sendTo(s, s.id % 2 ? 1 : 3);
