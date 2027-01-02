@@ -48,6 +48,18 @@ export interface ShipSpec {
   shield?: { reach: number; kill: number; reload: number; salvo: number };
   /** Helicopters aboard. They drop the torpedoes this ship carries. */
   helicopters?: number;
+  /** Its aircraft are jets, which fire the missiles this ship carries. */
+  jets?: boolean;
+  /** Its helicopters can carry a boarding party. */
+  boarders?: boolean;
+  /** Burns missiles and drones out of the air, one at a time and in clear weather only. */
+  laser?: boolean;
+  /** Can blind radars and seekers. */
+  jammer?: boolean;
+  /** How large it looks to a radar compared with other ships of its size. */
+  stealth?: number;
+  /** Hears mines in time, and can lift them. */
+  mineSonar?: boolean;
   /** What a ship built to help others does. */
   work?: 'tow' | 'salvage' | 'supply';
   /** Watertight compartments along the length. */
@@ -72,8 +84,30 @@ export interface Stores {
   chaff: number;
   /** Noisy floats that draw torpedoes away. */
   noisemakers: number;
+  /** Very fast missiles for short ranges. */
+  supersonic: number;
+  /** Slow missiles that reach across the map. */
+  cruise: number;
+  /** Small unmanned aircraft, to look or to strike. */
+  drones: number;
+  /** Large guided torpedoes. */
+  heavy: number;
+  /** Small torpedoes that stop torpedoes. */
+  hardkill: number;
+  /** Patterns of depth charges, thrown by rocket. */
+  charges: number;
+  mines: number;
+  /** Floats that make a smoke screen. */
+  smoke: number;
 }
 export type StoreKind = keyof Stores;
+/** A full list of stores from the few that a ship does carry. */
+export const load = (some: Partial<Stores>): Stores => ({
+  missiles: 0, interceptors: 0, torpedoes: 0, chaff: 0, noisemakers: 0, supersonic: 0, cruise: 0, drones: 0, heavy: 0, hardkill: 0, charges: 0, mines: 0, smoke: 0, ...some,
+});
+/** What a ship attacks others with. */
+export const STRIKES = ['missiles', 'supersonic', 'cruise', 'drones', 'torpedoes', 'heavy', 'charges'] as const;
+export type Strike = (typeof STRIKES)[number];
 
 /** Any ship built to fight, with or without a gun. */
 export const armed = (spec: ShipSpec): boolean => spec.guns !== undefined || spec.stores !== undefined;
@@ -101,11 +135,17 @@ export interface GunSpec {
   maxElevation: number;
   /** Standard deviation of each shot, radians. */
   dispersion: number;
+  /** Does not open fire further off than this, metres. */
+  reach?: number;
+  /** Also shoots at drones and missiles by itself. */
+  flak?: boolean;
+  /** Driven by the ship's engine, and silent when that is badly damaged. */
+  rail?: boolean;
 }
 
-const DEG = Math.PI / 180;
+export const DEG = Math.PI / 180;
 
-const gun127 = (x: number, y: number, facing = 0): GunSpec => ({
+export const gun127 = (x: number, y: number, facing = 0): GunSpec => ({
   name: '127 mm gun', calibre: 127, barrels: 1, shellCost: 1500, facing,
   pivot: vec(x, y, 0), barrelLength: 7,
   muzzleSpeed: 800, drag: 7.5e-5, reload: 3,
@@ -113,7 +153,7 @@ const gun127 = (x: number, y: number, facing = 0): GunSpec => ({
   maxTraverse: 145 * DEG, minElevation: -12 * DEG, maxElevation: 60 * DEG,
   dispersion: 0.0008,
 });
-const gun76 = (x: number, y: number, facing = 0): GunSpec => ({
+export const gun76 = (x: number, y: number, facing = 0): GunSpec => ({
   name: '76 mm gun', calibre: 76, barrels: 1, shellCost: 500, facing,
   pivot: vec(x, y, 0), barrelLength: 4.7,
   muzzleSpeed: 900, drag: 1.3e-4, reload: 1,
@@ -143,7 +183,7 @@ export const WARSHIP: ShipSpec = {
     { min: vec(-45, 6.5, -6), max: vec(-14, 14, 6) },
   ],
   guns: [gun127(50, 9.3), gun76(-40, 15.5, Math.PI)],
-  stores: { missiles: 8, interceptors: 16, torpedoes: 6, chaff: 8, noisemakers: 6 }, sonar: 1.1, closeIn: true,
+  stores: load({ missiles: 8, interceptors: 16, torpedoes: 6, chaff: 8, noisemakers: 6 }), sonar: 1.1, closeIn: true,
   compartments: 12, repairTeams: 5, pumps: 5, crossFlood: 60, flammability: 1, engineRoom: -15,
 };
 
@@ -210,7 +250,7 @@ export const PATROL_SHIP: ShipSpec = {
   turnGain: 0.8, turnLag: 0.8,
   superstructure: [{ min: vec(-18, 4.7, -5), max: vec(14, 15, 5) }],
   guns: [gun76(24, 7.2)],
-  stores: { missiles: 0, interceptors: 0, torpedoes: 0, chaff: 4, noisemakers: 3 }, sonar: 0.5,
+  stores: load({ chaff: 4, noisemakers: 3 }), sonar: 0.5,
   compartments: 7, repairTeams: 3, pumps: 1.8, crossFlood: 50, flammability: 1, engineRoom: -12,
 };
 
@@ -226,7 +266,7 @@ export const FRIGATE: ShipSpec = {
     { min: vec(-36, 5.8, -6), max: vec(-8, 12, 6) },
   ],
   guns: [gun127(42, 8.6)],
-  stores: { missiles: 4, interceptors: 8, torpedoes: 4, chaff: 6, noisemakers: 5 }, sonar: 1, closeIn: true,
+  stores: load({ missiles: 4, interceptors: 8, torpedoes: 4, chaff: 6, noisemakers: 5 }), sonar: 1, closeIn: true,
   compartments: 10, repairTeams: 4, pumps: 3.5, crossFlood: 60, flammability: 1, engineRoom: -14,
 };
 
@@ -238,7 +278,7 @@ export const SUBMARINE: ShipSpec = {
   maxRudder: 35 * DEG, rudderRate: 8 * DEG,
   turnGain: 0.75, turnLag: 0.9,
   superstructure: [{ min: vec(2, 1.8, -1.5), max: vec(13, 7.5, 1.5) }],
-  stores: { missiles: 0, interceptors: 0, torpedoes: 10, chaff: 0, noisemakers: 6 }, sonar: 1.4, submarine: true,
+  stores: load({ torpedoes: 10, noisemakers: 6 }), sonar: 1.4, submarine: true,
   compartments: 8, repairTeams: 3, pumps: 2, crossFlood: 60, flammability: 0.8, engineRoom: -20,
 };
 
@@ -398,7 +438,7 @@ export const MISSILE_BOAT: ShipSpec = {
   turnGain: 0.7, turnLag: 0.8,
   superstructure: [{ min: vec(-4, 3.4, -3.3), max: vec(11, 10.5, 3.3) }],
   guns: [gun76(16.5, 5.3)],
-  stores: { missiles: 4, interceptors: 0, torpedoes: 0, chaff: 4, noisemakers: 0 },
+  stores: load({ missiles: 4, chaff: 4 }),
   compartments: 7, repairTeams: 2, pumps: 1, crossFlood: 40, flammability: 1.3, engineRoom: -12,
 };
 
@@ -414,7 +454,7 @@ export const CORVETTE: ShipSpec = {
     { min: vec(-22, 5, -4.5), max: vec(-6, 10, 4.5) },
   ],
   guns: [gun76(30, 7.4)],
-  stores: { missiles: 0, interceptors: 0, torpedoes: 8, chaff: 4, noisemakers: 8 }, sonar: 1.25,
+  stores: load({ torpedoes: 8, chaff: 4, noisemakers: 8 }), sonar: 1.25,
   compartments: 9, repairTeams: 3, pumps: 2.5, crossFlood: 50, flammability: 1, engineRoom: -14,
 };
 
@@ -430,7 +470,7 @@ export const CRUISER: ShipSpec = {
     { min: vec(-48, 7.5, -7.5), max: vec(-2, 17, 7.5) },
   ],
   guns: [gun127(66, 10.4), gun127(-61, 13, Math.PI)],
-  stores: { missiles: 16, interceptors: 48, torpedoes: 6, chaff: 12, noisemakers: 8 }, sonar: 1.1, closeIn: true, radar: 1.25,
+  stores: load({ missiles: 16, interceptors: 48, torpedoes: 6, chaff: 12, noisemakers: 8 }), sonar: 1.1, closeIn: true, radar: 1.25,
   shield: { reach: 9500, kill: 0.62, reload: 1.2, salvo: 2 },
   compartments: 12, repairTeams: 6, pumps: 7, crossFlood: 60, flammability: 1, engineRoom: -20,
 };
@@ -443,7 +483,7 @@ export const HELICOPTER_CARRIER: ShipSpec = {
   maxRudder: 35 * DEG, rudderRate: 7 * DEG,
   turnGain: 0.72, turnLag: 1,
   superstructure: [{ min: vec(-22, 13, 8), max: vec(26, 31, 15) }],
-  stores: { missiles: 0, interceptors: 12, torpedoes: 16, chaff: 8, noisemakers: 8 }, sonar: 0.8, closeIn: true, radar: 1.25, helicopters: 4,
+  stores: load({ interceptors: 12, torpedoes: 16, chaff: 8, noisemakers: 8 }), sonar: 0.8, closeIn: true, radar: 1.25, helicopters: 4,
   compartments: 11, repairTeams: 6, pumps: 7, crossFlood: 50, flammability: 1.3, engineRoom: -20,
 };
 
@@ -455,7 +495,7 @@ export const SMALL_SUBMARINE: ShipSpec = {
   maxRudder: 35 * DEG, rudderRate: 9 * DEG,
   turnGain: 0.78, turnLag: 0.9,
   superstructure: [{ min: vec(0, 1.5, -1.2), max: vec(8, 5.6, 1.2) }],
-  stores: { missiles: 0, interceptors: 0, torpedoes: 4, chaff: 0, noisemakers: 3 }, sonar: 1.15, submarine: true, quiet: 0.45,
+  stores: load({ torpedoes: 4, noisemakers: 3 }), sonar: 1.15, submarine: true, quiet: 0.45,
   compartments: 8, repairTeams: 2, pumps: 1.2, crossFlood: 60, flammability: 0.8, engineRoom: -12,
 };
 
@@ -471,7 +511,7 @@ export const BATTLESHIP: ShipSpec = {
     { min: vec(4, 21, -6), max: vec(24, 40, 6) },
   ],
   guns: [gun406(70, 12), gun406(45, 17.5), gun406(-58, 12, Math.PI)],
-  stores: { missiles: 0, interceptors: 0, torpedoes: 0, chaff: 8, noisemakers: 0 }, closeIn: true, armour: 0.8,
+  stores: load({ chaff: 8 }), closeIn: true, armour: 0.8,
   compartments: 12, repairTeams: 7, pumps: 9, crossFlood: 60, flammability: 0.7, engineRoom: -10,
 };
 

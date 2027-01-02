@@ -189,9 +189,9 @@ export class Damage {
   }
 
   /** A missile's warhead going off inside the side: fire, wreckage and a hole that reaches the waterline. */
-  missileHit(at: Vec3, rng: Rng): void {
+  missileHit(at: Vec3, rng: Rng, power = 1): void {
     const i = this.compartmentAt(at.x);
-    const k = this.through(0);
+    const k = this.through(0) * power;
     this.openHole(vec(at.x, clamp(at.y - 4, -1, this.spec.freeboard), at.z), 7 * k);
     this.wreck[i] = Math.min(1, this.wreck[i]! + 0.7 * k);
     this.ignite(i, 0.7 * k);
@@ -206,16 +206,16 @@ export class Damage {
   }
 
   /** A torpedo going off under the keel: three compartments open to the sea, and a shock through the ship. */
-  torpedoHit(x: number, rng: Rng): void {
+  torpedoHit(x: number, rng: Rng, power = 1): void {
     const i = this.compartmentAt(x);
     const after = x < this.centreX(i) ? -1 : 1;
     for (const [c, area] of [[i, 9], [i + after, 6], [i - after, 1.5]] as const) {
       if (c < 0 || c >= this.count) continue;
-      for (const side of [-1, 1]) this.openHole(vec(this.centreX(c), -this.spec.draft * 0.9, side * this.halfWidth[c]! * 0.5), area / 2);
-      this.wreck[c] = Math.min(1, this.wreck[c]! + 0.08 * area);
-      this.harmSystems(c, area / 9, 0.9, rng);
+      for (const side of [-1, 1]) this.openHole(vec(this.centreX(c), -this.spec.draft * 0.9, side * this.halfWidth[c]! * 0.5), (area * power) / 2);
+      this.wreck[c] = Math.min(1, this.wreck[c]! + 0.08 * area * power);
+      this.harmSystems(c, (area * power) / 9, 0.9, rng);
     }
-    for (const s of this.systems) if (rng.next() < 0.3) s.health = Math.max(0, s.health - 0.25);
+    for (const s of this.systems) if (rng.next() < 0.3 * power) s.health = Math.max(0, s.health - 0.25);
   }
 
   private ignite(i: number, strength: number): void {

@@ -65,6 +65,9 @@ export class Ship {
   aground = false;
   /** Seconds the autopilot will still go astern to get off the ground. */
   backing = 0;
+  /** Its jammer is on, and where that points: null for nowhere in particular. */
+  jamming = false;
+  jamBearing: number | null = null;
   /** What is left aboard of missiles, torpedoes and decoys. Null on ships that carry none. */
   stores: Stores | null;
   /** Submarines: metres to dive below surface trim. */

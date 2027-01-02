@@ -1,4 +1,5 @@
 import { Group, Mesh, type BufferGeometry, type MeshStandardMaterial } from 'three';
+import * as Q from '../sim/newWarships';
 import * as S from '../sim/shipSpec';
 import { armed, type ShipSpec } from '../sim/shipSpec';
 import { Builder } from './builder';
@@ -6,6 +7,7 @@ import { Hull, type HullStyle } from './hull';
 import { modelMaterial, newWear, type Wear } from './material';
 import * as M from './merchants';
 import { DARK, GREY, LIGHT, funnelOf, gunBarrels, turret, type Place } from './shipParts';
+import * as N from './newWarships';
 import * as W from './warships';
 
 export interface ShipModel {
@@ -51,6 +53,18 @@ const DESIGNS = new Map<ShipSpec, Design>([
   [S.HELICOPTER_CARRIER, { hull: { side: 0x808c93, deck: 0x50585e, flare: 0.1, sheer: 0 }, funnel: [-12, 29.6, 11.6], radar: [6, 40.2, 11.6], make: W.carrier }],
   [S.SMALL_SUBMARINE, { hull: null, funnel: [3.8, 5.7, 0], make: W.submarine }],
   [S.BATTLESHIP, { hull: { side: 0x6b7780, deck: 0x8d7350, flare: 0.3, sheer: 3.4 }, funnel: [-1, 29.6, 0], radar: [-25, 38.5, 0], make: W.battleship }],
+  [Q.GUNBOAT, { hull: { side: 0x8d999f, deck: 0x50585e, flare: 0.4, sheer: 1.3 }, funnel: [-4.6, 7.8, 0], radar: [-1.6, 13.3, 0], make: N.gunboat }],
+  [Q.TORPEDO_BOAT, { hull: { side: 0x5f6d75, deck: 0x454d53, flare: 0.4, sheer: 1.4 }, funnel: [-16, 4.6, 0], radar: [-2.4, 11.6, 0], make: N.torpedoBoat }],
+  [Q.ROCKET_SHIP, { hull: { side: 0x828e86, deck: 0x50585e, flare: 0.3, sheer: 1.8 }, funnel: [-34, 10, 0], radar: [-2, 21.6, 0], make: N.rocketShip }],
+  [Q.STEALTH_CORVETTE, { hull: { side: 0x6f7b84, deck: 0x59646c, flare: 0.1, sheer: 1.2 }, funnel: [-14, 13.4, 0], make: N.stealth }],
+  [Q.SUBMARINE_HUNTER, { hull: { side: 0x87939a, deck: 0x50585e, flare: 0.35, sheer: 2 }, funnel: [-6, 15.9, 0], radar: [7, 28.9, 0], make: N.hunter }],
+  [Q.MINELAYER, { hull: { side: 0x7c8a8c, deck: 0x50585e, flare: 0.3, sheer: 1.8 }, funnel: [-1, 15, 0], radar: [3, 23.9, 0], make: N.minelayer }],
+  [Q.MINEHUNTER, { hull: { side: 0xa9b2b2, deck: 0x6a5a48, flare: 0.3, sheer: 1.5 }, funnel: [-2, 10.4, 0], radar: [1.6, 16.5, 0], make: N.minehunter }],
+  [Q.AIR_DEFENCE, { hull: { side: 0x7f8b93, deck: 0x50585e, flare: 0.3, sheer: 2.2 }, funnel: [-14, 18.6, 0], radar: [-37.5, 15.4, 0], stalk: 3, make: N.airDefence }],
+  [Q.RAILGUN_CRUISER, { hull: { side: 0x6a767f, deck: 0x4b5359, flare: 0.25, sheer: 2.4 }, funnel: [-24, 22.6, 0], radar: [6, 34.9, 0], make: N.railgunCruiser }],
+  [Q.ARSENAL_SHIP, { hull: { side: 0x79858c, deck: 0x50585e, flare: 0.15, sheer: 2 }, funnel: [-72, 16, 0], radar: [-56, 28.9, 0], make: N.arsenalShip }],
+  [Q.MISSILE_SUBMARINE, { hull: null, funnel: [10, 11.3, 0], make: N.missileSubmarine }],
+  [Q.AIRCRAFT_CARRIER, { hull: { side: 0x7b868e, deck: 0x50585e, flare: 0.1, sheer: 0 }, funnel: [-20, 34, 15.5], radar: [-4, 51, 15.5], make: N.aircraftCarrier }],
   [S.COASTER, { hull: { side: 0x2f5d46, deck: 0x6e4a35, flare: 0.15, sheer: 1.6, bulwark: 0.66 }, funnel: funnelOf(3.5, -33, 8, 8.5), radar: [-32, 23, 0], make: M.coaster }],
   [S.CARGO_SHIP, { hull: { side: 0x1f4e6b, deck: 0x7a3b2e, flare: 0.12, sheer: 2, bulwark: 0.72, bulb: true }, funnel: funnelOf(6, -71, 15, 15.5), radar: [-70, 32.5, 0], cargo: 6, make: M.freighter }],
   [S.TANKER, { hull: { side: 0x3b2f38, deck: 0x7d3d31, flare: 0.08, sheer: 2, bulwark: 0.8, bulb: true }, funnel: funnelOf(5, -87, 15, 17), radar: [-86, 33, 0], make: M.tanker }],
@@ -91,7 +105,7 @@ function lights(b: Builder, spec: ShipSpec, [x, y, over]: Place): void {
   // The side lights stand in small open boxes at the edge of the deck.
   const z = fin ? fin.max.z - 0.1 : spec.beam / 2 - 0.35;
   const at = spec.length * (fin ? 0.11 : 0.12);
-  const deck = spec.freeboard + (fin ? 0.6 * (fin.max.y - spec.freeboard) : spec.helicopters ? 0.5 : 0);
+  const deck = spec.freeboard + (fin ? 0.6 * (fin.max.y - spec.freeboard) : (spec.helicopters ?? 0) > 1 ? 0.5 : 0);
   for (const side of [-1, 1]) {
     b.lamp(at, deck + 1.75, side * z, b.fine ? 0.2 : 0.35, side < 0 ? 0xff2a1a : 0x1aff5a);
     b.detail(() => b.box(at - 0.35, deck + 1.35, side * z, 0.1, 0.8, 0.9, DARK).box(at, deck + 1.35, side * (z - 0.4), 0.8, 0.8, 0.1, DARK).rod([at, deck, side * (z - 0.2)], [at, deck + 1.4, side * (z - 0.2)], 0.07, DARK, 4));
@@ -122,16 +136,16 @@ export function shapesOf(spec: ShipSpec): Shapes {
   };
   let radar: BufferGeometry | null = null;
   if (design.radar) {
-    const wide = armed(spec) ? 4.6 : 3.4;
+    const wide = armed(spec) ? (spec.length < 60 ? 3 : 4.6) : 3.4;
     radar = new Builder().box(0, 0.35, 0, 0.5, 0.55, wide, armed(spec) ? DARK : 0xe2e5e2).post(0, -0.4, 0, 0.8, 0.22, 0.22, DARK).geometry();
   }
   s = {
     fine: whole(true), simple: whole(false), radar, hatches,
     turrets: (spec.guns ?? []).map((gun) => {
       const mount = new Builder();
-      turret(mount, gun.calibre);
+      turret(mount, gun);
       const barrel = new Builder();
-      gunBarrels(barrel, gun.calibre, gun.barrelLength, gun.barrels);
+      gunBarrels(barrel, gun);
       return { mount: mount.geometry(), barrel: barrel.geometry() };
     }),
   };

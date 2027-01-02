@@ -173,6 +173,7 @@ export class Sound {
     const dull = Math.max(0.15, 1 - distance / 6000);
     if (event.type === 'fired') {
       const heavy = event.calibre > 200;
+      if (event.calibre < 50) { this.burst({ filter: 'bandpass', from: 1900 * dull, to: 500, seconds: 0.13, loud: 0.45 }, loud, wait); return; }
       this.burst({ filter: 'lowpass', from: (heavy ? 1500 : 2600) * dull, to: heavy ? 50 : 120, seconds: heavy ? 1.9 : 0.55, loud: heavy ? 1.1 : 0.8 }, loud, wait);
       this.tone('sine', heavy ? 62 : 110, heavy ? 22 : 38, heavy ? 1.2 : 0.4, 0.7 * loud, wait);
     } else if (event.type === 'explosion' || event.type === 'hit') {
@@ -181,10 +182,12 @@ export class Sound {
       this.tone('sine', 75, 26, 1.2 * big, 0.9 * big * loud, wait);
     } else if (event.type === 'splash') {
       this.burst({ filter: 'bandpass', from: 1400 * dull, to: 350, seconds: 0.9, loud: 0.3 }, loud, wait);
-    } else if (event.type === 'landfall' || event.type === 'burst') {
+    } else if (event.type === 'landfall' || event.type === 'burst' || event.type === 'depthcharge') {
       this.burst({ filter: 'lowpass', from: 900 * dull, to: 90, seconds: 0.6, loud: 0.45 }, loud, wait);
     } else if (event.type === 'launched') {
-      this.burst({ filter: 'bandpass', from: event.kind === 'torpedo' ? 300 : 700, to: event.kind === 'torpedo' ? 120 : 2200, seconds: 1.5, loud: 0.5 }, loud, wait);
+      const wet = event.kind === 'torpedo' || event.kind === 'heavy' || event.kind === 'hardkill';
+      const small = event.kind === 'drone' || event.kind === 'scout' || event.kind === 'charge';
+      this.burst({ filter: 'bandpass', from: wet ? 300 : 700, to: wet ? 120 : small ? 400 : 2200, seconds: small ? 0.6 : 1.5, loud: small ? 0.3 : 0.5 }, loud, wait);
     } else if (event.type === 'decoy') {
       this.burst({ filter: 'bandpass', from: 2500, to: 900, seconds: 0.35, loud: 0.3 }, loud, wait);
     }

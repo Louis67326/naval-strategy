@@ -4,6 +4,10 @@ import {
   HELICOPTER_CARRIER, MISSILE_BOAT, PATROL_SHIP, REEFER, SALVAGE_SHIP, SMALL_SUBMARINE, SUBMARINE, SUPERTANKER, SUPPLY_SHIP, TANKER, TUG,
   WARSHIP, type ShipSpec,
 } from './shipSpec';
+import {
+  AIRCRAFT_CARRIER, AIR_DEFENCE, ARSENAL_SHIP, GUNBOAT, MINEHUNTER, MINELAYER, MISSILE_SUBMARINE, RAILGUN_CRUISER, ROCKET_SHIP, STEALTH_CORVETTE,
+  SUBMARINE_HUNTER, TORPEDO_BOAT,
+} from './newWarships';
 
 export type Group = 'cargo' | 'support' | 'war';
 export interface ShipClass {
@@ -49,16 +53,28 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
   other('support', 'salvage', SALVAGE_SHIP, 900_000, 240, 250, 'Brings up part of the cargo from wrecks. What it finds is yours to sell.', 6000),
   other('support', 'supply', SUPPLY_SHIP, 2_000_000, 360, 700, 'Stays with a warship and refuels, rearms and repairs it at sea.'),
 
-  other('war', 'patrol', PATROL_SHIP, 300_000, 240, 350, 'The cheapest warship: a fast-firing 76 mm gun and a few decoys.'),
+  other('war', 'gunboat', GUNBOAT, 150_000, 120, 180, 'The cheapest warship. Two autocannons that riddle small ships and drones, but only from close by.'),
+  other('war', 'patrol', PATROL_SHIP, 300_000, 240, 350, 'The cheapest ship with a real gun, a fast-firing 76 mm, and a few decoys.'),
+  other('war', 'minehunter', MINEHUNTER, 600_000, 240, 200, 'Hears mines in time and lifts them. The council pays for every old mine it clears.'),
+  other('war', 'torpedoboat', TORPEDO_BOAT, 700_000, 240, 350, 'Four heavy torpedoes at 40 knots: the quickest way to hit something large.'),
+  other('war', 'rocketship', ROCKET_SHIP, 800_000, 300, 500, 'Sixteen rockets at a time. They seldom hit, but few crews hold out under them.'),
   other('war', 'missileboat', MISSILE_BOAT, 900_000, 240, 400, 'Four missiles on the fastest hull afloat. One hit can sink it.'),
-  other('war', 'corvette', CORVETTE, 1_000_000, 300, 550, 'Hunts submarines: the best sonar on any ship, 8 torpedoes and a 76 mm gun.'),
+  other('war', 'corvette', CORVETTE, 1_000_000, 300, 550, 'Hunts submarines: good sonar at a low price, 8 torpedoes and a 76 mm gun.'),
+  other('war', 'minelayer', MINELAYER, 1_100_000, 300, 500, 'Lays 30 mines to close a stretch of sea. They never harm your own ships.'),
   other('war', 'smallsub', SMALL_SUBMARINE, 1_500_000, 360, 300, 'Almost silent, but slow and with only 4 torpedoes.'),
   other('war', 'frigate', FRIGATE, 1_800_000, 420, 900, 'A bit of everything: a gun, 4 missiles, 4 torpedoes, sonar and missile defence.'),
+  other('war', 'stealth', STEALTH_CORVETTE, 2_400_000, 420, 700, 'Radar sees it late. Eight supersonic missiles that few ships can stop, a jammer and smoke.'),
+  other('war', 'hunter', SUBMARINE_HUNTER, 2_800_000, 480, 900, 'The best sonar afloat, rocket depth charges, and a helicopter that can also take surrendered ships.'),
   other('war', 'submarine', SUBMARINE, 3_000_000, 540, 700, 'Hides under water and carries 10 torpedoes. Quiet when slow. No gun.'),
   other('war', 'destroyer', WARSHIP, 4_000_000, 600, 1500, 'Two guns, 8 missiles and 6 torpedoes. Strong against everything.'),
+  other('war', 'airdefence', AIR_DEFENCE, 5_000_000, 600, 1500, 'A laser and 36 interceptors guard every ship near it against missiles and drones.'),
+  other('war', 'missilesub', MISSILE_SUBMARINE, 6_500_000, 720, 1300, 'Fires 12 cruise missiles from under water, then slips away. Needs others to find its targets.'),
   other('war', 'cruiser', CRUISER, 8_000_000, 720, 2000, 'The best defence against missiles. Protects every ship near it, and carries 16 missiles of its own.'),
+  other('war', 'railcruiser', RAILGUN_CRUISER, 9_000_000, 720, 2000, 'A railgun that goes through armour from 13 km, and drones to look for targets.'),
+  other('war', 'arsenal', ARSENAL_SHIP, 11_000_000, 720, 1900, '40 cruise missiles that reach 18 km, and hardly anything to defend itself with.'),
   other('war', 'carrier', HELICOPTER_CARRIER, 12_000_000, 780, 2400, 'Four helicopters find ships and submarines far away and drop torpedoes on them. No gun.'),
   other('war', 'battleship', BATTLESHIP, 15_000_000, 900, 3200, 'Nine heavy guns and thick armour. Helpless against submarines: it cannot hear them.'),
+  other('war', 'aircraftcarrier', AIRCRAFT_CARRIER, 30_000_000, 1200, 5000, 'Six jets find and strike ships anywhere near, each with a missile. Keep others round it.'),
 ];
 
 export function shipClass(id: string): ShipClass {

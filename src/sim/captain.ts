@@ -11,7 +11,7 @@ const REPLAN = 45;
 const GUN_RANGE = 4500;
 const HEAVY_RANGE = 9000;
 /** How far off a ship opens fire with its guns. */
-export const gunReach = (ship: Ship): number => ((ship.spec.guns?.[0]?.calibre ?? 0) > 200 ? HEAVY_RANGE : GUN_RANGE);
+export const gunReach = (ship: Ship): number => ship.spec.guns?.[0]?.reach ?? ((ship.spec.guns?.[0]?.calibre ?? 0) > 200 ? HEAVY_RANGE : GUN_RANGE);
 
 /** Ship handling shared by everyone's officers: passages, keeping station and gun actions. */
 export class Captain {
@@ -78,7 +78,7 @@ export class Captain {
   /** Submarine tactics: creep up under water, fire, then slip away deep while the torpedoes run. */
   stalk(ship: Ship, foe: Ship): void {
     const range = this.away(ship, foe.position);
-    const running = this.world.ordnance.items.some((m) => m.kind === 'torpedo' && m.ownerId === ship.id);
+    const running = this.world.ordnance.items.some((m) => (m.kind === 'torpedo' || m.kind === 'cruise') && m.ownerId === ship.id);
     if (!running && range > 1800) {
       ship.depthOrder = PERISCOPE_DEPTH;
       this.travel(ship, foe.position);
@@ -96,14 +96,21 @@ export class Captain {
     if (!foe || !ship.stores) return;
     const { ordnance } = this.world;
     const range = this.away(ship, foe.position);
-    const running = (kind: string): number => ordnance.items.filter((m) => m.kind === kind && m.ownerId === ship.id).length;
-    if (missiles && range > 2000 && running('missile') < 2 && !ordnance.problem(ship, 'missiles', foe) && detects(this.world, ship, foe)) ordnance.launch(ship.id, 'missiles', foe.id);
+    const running = (...kinds: string[]): number => ordnance.items.filter((m) => kinds.includes(m.kind) && m.ownerId === ship.id).length;
+    if (missiles && range > 2000 && running('missile', 'supersonic', 'cruise') < 2) {
+      const kind = (['supersonic', 'missiles', 'cruise'] as const).find((k) => ship.stores![k] && !ordnance.byAir(ship, k) && !ordnance.problem(ship, k, foe));
+      if (kind && detects(this.world, ship, foe)) ordnance.launch(ship.id, kind, foe.id);
+    }
+    if (foe.submerged && running('charge') < 2 && !ordnance.problem(ship, 'charges', foe) && detects(this.world, ship, foe)) ordnance.launch(ship.id, 'charges', foe.id);
     if (ship.spec.helicopters) {
-      if (this.world.air.from(ship).filter((h) => h.targetId === foe.id).length + running('torpedo') < 2 && !ordnance.problem(ship, 'torpedoes', foe)) ordnance.launch(ship.id, 'torpedoes', foe.id);
+      const load = ship.spec.jets ? 'missiles' : 'torpedoes';
+      if (this.world.air.from(ship).filter((h) => h.targetId === foe.id).length + running('torpedo') < 2 && !ordnance.problem(ship, load, foe)) ordnance.launch(ship.id, load, foe.id);
       return;
     }
     // Lay off long shots: a ship that turns and runs can outlast a torpedo.
-    if (range < 2800 && running('torpedo') < 2 && !ordnance.problem(ship, 'torpedoes', foe) && detects(this.world, ship, foe)) ordnance.launch(ship.id, 'torpedoes', foe.id);
+    for (const [kind, far] of [['heavy', 4500], ['torpedoes', 2800]] as const) {
+      if (range < far && running('torpedo', 'heavy') < 2 && !ordnance.problem(ship, kind, foe) && detects(this.world, ship, foe)) ordnance.launch(ship.id, kind, foe.id);
+    }
   }
 
   /** Can this ship fire on another now? Nobody shoots into a harbour. */

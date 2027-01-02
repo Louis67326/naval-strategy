@@ -1,5 +1,7 @@
 import { bearingOf } from '../sim/math';
+import { COMING } from '../sim/ordnance';
 import type { Ship } from '../sim/ship';
+import type { Strike } from '../sim/shipSpec';
 import type { Result } from '../sim/trade';
 import type { World } from '../sim/world';
 import { byId, make } from './dom';
@@ -10,8 +12,11 @@ const DEPTHS: [number, string][] = [[0, 'Surface'], [15, '15 m'], [40, '40 m'], 
 
 /** Buttons for missiles, torpedoes, decoys and sonar, and the depth orders of a submarine. */
 export class ArmsPanel {
-  private readonly missile = this.weapon('missiles', 'Missile');
-  private readonly torpedo = this.weapon('torpedoes', 'Torpedo');
+  private readonly weapons = ([['mines', 'Lay mine'], ['charges', 'Depth charge'], ['torpedoes', 'Torpedo'], ['heavy', 'Heavy torpedo'], ['drones', 'Drone'],
+    ['cruise', 'Cruise missile'], ['supersonic', 'Fast missile'], ['missiles', 'Missile']] as const).map(([kind, name]) => this.weapon(kind, name));
+  private readonly board: HTMLButtonElement;
+  private readonly smoke: HTMLButtonElement;
+  private readonly jammer: HTMLButtonElement;
   private readonly search: HTMLButtonElement;
   private readonly decoy: HTMLButtonElement;
   private readonly sonar: HTMLButtonElement;
@@ -28,18 +33,29 @@ export class ArmsPanel {
       this.say(this.world.air.search(this.ship!.id, aim?.kind === 'point' ? aim : contact ?? null).message);
     });
     this.sonar = this.button(() => this.world.setPinging(this.ship!.id, !this.ship!.pinging));
+    this.board = this.button(() => this.say(this.world.air.board(this.ship!.id, this.aimed()?.id ?? -1).message));
+    this.smoke = this.button(() => this.tell(this.world.ordnance.smoke(this.ship!.id)));
+    this.jammer = this.button(() => this.world.ordnance.setJamming(this.ship!.id, !this.ship!.jamming));
     this.depths = DEPTHS.map(([depth, text]) => make('button', { text, on: () => { this.world.setDepth(this.ship!.id, depth); this.refresh(this.ship!); } }));
     this.depthBox = make('div', { class: 'depths' }, ...this.depths);
-    byId('arms').append(this.depthBox, this.search, this.sonar, this.decoy, this.torpedo.button, this.missile.button);
+    byId('arms').append(this.depthBox, this.search, this.sonar, this.jammer, this.smoke, this.decoy, this.board, ...this.weapons.map((w) => w.button));
   }
 
+  /** The ship that is aimed at. */
+  private aimed(): Ship | null {
+    const aim = this.world.aim(this.ship!.id);
+    return aim?.kind === 'ship' ? this.world.ships.find((s) => s.id === aim.shipId) ?? null : null;
+  }
   private tell(result: Result): void { if (!result.ok) this.say(result.message); }
   private button(act: () => void): HTMLButtonElement {
     return make('button', { on: () => { if (!this.ship) return; act(); this.refresh(this.ship); } }, make('b'), make('small'));
   }
-  private weapon(kind: 'missiles' | 'torpedoes', name: string): { kind: typeof kind; name: string; button: HTMLButtonElement } {
+  private weapon(kind: Strike | 'mines', name: string): { kind: typeof kind; name: string; button: HTMLButtonElement } {
     const button = this.button(() => {
       const aim = this.world.aim(this.ship!.id);
+      if (kind === 'mines') { this.say(this.world.mines.lay(this.ship!.id).message); return; }
+      // Without a ship to strike, a drone goes to have a look.
+      if (kind === 'drones' && aim?.kind !== 'ship') { this.say(this.world.ordnance.scout(this.ship!.id, aim).message); return; }
       this.tell(this.world.ordnance.launch(this.ship!.id, kind, aim?.kind === 'ship' ? aim.shipId : -1));
     });
     return { kind, name, button };
@@ -58,26 +74,48 @@ export class ArmsPanel {
     byId('arms').hidden = !stores || ship.lost || ship.dockedAt !== null;
     document.body.classList.toggle('gunless', !spec.guns);
     if (!stores) return;
+    const { ordnance, mines } = this.world;
     const aim = this.world.aim(ship.id);
-    const target = aim?.kind === 'ship' ? this.world.ships.find((s) => s.id === aim.shipId) ?? null : null;
-    for (const { kind, name, button } of [this.missile, this.torpedo]) {
-      button.hidden = !spec.stores![kind] || !engaged;
+    const target = this.aimed();
+    for (const { kind, name, button } of this.weapons) {
+      button.hidden = !spec.stores![kind] || !engaged && kind !== 'mines' && kind !== 'drones';
       if (button.hidden) continue;
-      const problem = target?.foreign?.surrendered ? 'It has surrendered' : this.world.ordnance.problem(ship, kind, target);
+      if (kind === 'mines' || kind === 'drones' && !target) {
+        const problem = kind === 'mines' ? mines.problem(ship) : !stores.drones ? 'No drones left' : ordnance.ready(ship, 'drones') ? null : 'Reloading';
+        button.classList.remove('ready');
+        button.classList.toggle('off', !!problem);
+        this.label(button, `${kind === 'mines' ? name : 'Scout drone'}  ${stores[kind]}`, problem ?? (kind === 'mines' ? 'Ready' : aim ? 'Look there' : 'Look round here'));
+        continue;
+      }
+      const problem = target?.foreign?.surrendered ? 'It has surrendered' : ordnance.problem(ship, kind, target);
       button.classList.toggle('ready', !problem);
       button.classList.toggle('off', !!problem);
-      const byAir = kind === 'torpedoes' && spec.helicopters;
-      this.label(button, `${byAir ? 'Air torpedo' : name}  ${stores[kind]}`, problem ?? 'Ready');
+      const byAir = ordnance.byAir(ship, kind);
+      this.label(button, `${byAir ? (spec.jets ? 'Jet strike' : 'Air torpedo') : name}  ${stores[kind]}`, problem ?? 'Ready');
     }
     const threats = this.world.ordnance.threats(ship);
     this.decoy.hidden = !engaged;
     this.decoy.classList.toggle('alarm', threats.length > 0);
     this.label(this.decoy, 'Decoys', spec.stores!.chaff && !spec.stores!.noisemakers ? `Foil ${stores.chaff}` : spec.stores!.chaff ? `Foil ${stores.chaff}, noise ${stores.noisemakers}` : `Noise ${stores.noisemakers}`);
+    this.smoke.hidden = !spec.stores!.smoke || !engaged;
+    const ready = stores.smoke > 0 && ordnance.ready(ship, 'smoke');
+    this.smoke.classList.toggle('off', !ready);
+    this.label(this.smoke, `Smoke  ${stores.smoke}`, ordnance.inSmoke(ship.position) ? 'Hidden in smoke' : ready ? 'Ready' : stores.smoke ? 'Reloading' : 'None left');
+    this.jammer.hidden = !spec.jammer;
+    this.jammer.classList.toggle('on', ship.jamming);
+    this.label(this.jammer, 'Jammer', ship.jamming ? 'Blinding radars' : 'Off');
+    this.board.hidden = !spec.boarders || !target?.foreign?.surrendered;
+    if (!this.board.hidden) {
+      const problem = this.world.air.boardProblem(ship, target);
+      this.board.classList.toggle('ready', !problem);
+      this.board.classList.toggle('off', !!problem);
+      this.label(this.board, 'Board by air', problem ?? 'Ready');
+    }
     this.search.hidden = !spec.helicopters;
     if (spec.helicopters) {
       const problem = this.world.air.problem(ship);
       this.search.classList.toggle('off', problem !== null);
-      this.label(this.search, `Helicopters  ${this.world.air.ready(ship)}`, problem ?? (aim ? 'Search there' : 'Search round here'));
+      this.label(this.search, `${spec.jets ? 'Jets' : spec.helicopters > 1 ? 'Helicopters' : 'Helicopter'}  ${this.world.air.ready(ship)}`, problem ?? (aim ? 'Search there' : 'Search round here'));
     }
     this.sonar.hidden = !spec.sonar;
     this.sonar.classList.toggle('on', ship.pinging);
@@ -108,5 +146,5 @@ export function threatText(world: World, ship: Ship): string {
   const dz = m.position.z - ship.position.z;
   const from = POINTS[Math.round(bearingOf(dx, dz) / (Math.PI / 4)) % 8]!;
   const more = near.length > 1 ? ` and ${near.length - 1} more` : '';
-  return `${m.kind === 'missile' ? 'Missile' : 'Torpedo'}${more}, ${(Math.hypot(dx, dz) / 1000).toFixed(1)} km to the ${from}`;
+  return `${COMING[m.kind]}${more}, ${(Math.hypot(dx, dz) / 1000).toFixed(1)} km to the ${from}`;
 }

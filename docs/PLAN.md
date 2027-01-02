@@ -494,7 +494,7 @@ another pointless. A test compares every pair.
   ship. They raise the selling price of the ship too.
 - Companies and the navy use the new ships as well. The navy still has to pay for its own.
 - The shipyard gets a picture and a comparison for each ship, sorted into cargo, support and war.
-- Aircraft, mines and passenger ships follow in milestones 15 and 16.
+- Jets and mines came with milestone 15; passenger ships follow in milestone 16.
 
 Built after the graphics overhaul, so that every new ship is modelled only once.
 
@@ -668,51 +668,57 @@ The rules and functions stay. This is about finding them faster and seeing more 
 | Repair or rearm in harbour | 2 |
 | Change a setting | 2 |
 
-## 14. New weapons and their ships (planned, milestone 15)
+## 14. New weapons and their ships (built in milestone 15)
 
-Every weapon is best at something and can be countered. The prices, ranges and numbers are settled by trials
-when it is built.
+Every weapon is best at something and can be countered. Trials in `tests/new-weapons.test.ts` fire each one at a
+ship with and without the defence named here.
 
 | Weapon | Good for | Countered by |
 |---|---|---|
-| Autocannon | Fast small ships and drones, close in | Staying out of range |
-| Rocket battery | A hail of rockets over a wide area, frightens crews into surrender | Moving fast: it is inaccurate |
-| Supersonic missile | Too fast for most interceptors | Foil, lasers, its short range |
-| Cruise missile | Reaches much further than other missiles | Slow: every defence has time |
-| Railgun | Very fast shells at long range that go through armour | Long recharge, and damage to the engine stops it |
-| Laser | Cheap defence against drones and missiles | Rain, fog and smoke; one target at a time |
-| Guided heavy torpedo | Large ships | Noise decoys and torpedo interceptors |
-| Depth charges and rocket depth charges | Submarines close by | Diving below the boundary, moving away quietly |
-| Mines | Closing off a stretch of sea | Minehunters; slow ships hear them in time |
-| Scout and attack drones | Looking and striking beyond the horizon | Autocannons, lasers, jamming |
-| Jammer and smoke screen | Hiding from radar and breaking a missile's lock | Coming closer, other ships' radar |
-| Boarding helicopter | Taking a surrendered ship from a distance | Escorts and close-in guns |
+| Autocannon, 2.6 km | Riddles small ships. Shoots at drones and missiles by itself | Staying out of range; large ships hardly notice it |
+| Rocket battery, 7 km | Eight rockets at a time over a wide area, which frighten crews into surrender | Moving fast: it is inaccurate |
+| Supersonic missile, 6.5 km | Interceptors stop only three in ten of what they reach | Foil dropped early, lasers, its short range |
+| Cruise missile, 18 km | Reaches twice as far as other missiles, over land too | Slow: every defence has time |
+| Railgun, 13 km | Goes through armour that other shells bounce off | 14 seconds between shots, and damage to the engine stops it |
+| Laser, 4 km | Burns drones and missiles without using any ammunition | One target at a time; a fifth as strong in rain, fog and storm; smoke stops it |
+| Heavy torpedo, 8 km | Opens twice as large a hole as an ordinary one | Noise decoys, and small torpedoes that stop torpedoes |
+| Depth charges, 2.4 km | Submarines close by | Diving below the boundary at 60 m, where their depth is a guess; turning away fast |
+| Mines | Closing off a stretch of sea | Minehunters always hear them; ships slower than 9 knots usually do |
+| Drones, 14 km | Without a target they look for ships for ten minutes; with one they strike | Autocannons, lasers, jamming. Foil does nothing |
+| Jammer, smoke floats | Halve the distance at which radar sees the ship, and can shake off a missile | Coming close. A jammer points only at the nearest warship |
+| Boarding helicopter, 8 km | Takes a surrendered ship from a distance | Angry warships shoot it down; the next is ready after 20 minutes |
+
+Officers use all of these by themselves, on your ships and on others.
 
 **Twelve new warships to use them**
 
-| Ship | Carries | What it is for |
-|---|---|---|
-| Gunboat | Autocannon | The first warship you can afford |
-| Torpedo boat | Heavy torpedoes | Fastest way to hit something large |
-| Rocket ship | Rocket battery | Scaring merchants and breaking up convoys |
-| Stealth corvette | Supersonic missiles, jammer | Seen late by radar |
-| Submarine hunter | Rocket depth charges, sonar, helicopter | Finding and sinking submarines |
-| Minelayer | Mines | Blocking a passage |
-| Minehunter | Mine sonar, autocannon | Clearing mines safely |
-| Air defence destroyer | Laser, interceptors | Guarding a convoy against missiles and drones |
-| Railgun cruiser | Railgun | Armoured targets at long range |
-| Arsenal ship | Cruise missiles | The largest salvo, hardly any defence of its own |
-| Missile submarine | Cruise missiles under water | Striking and vanishing |
-| Aircraft carrier | Attack and scout aircraft | Ruling a large area, at a very high price |
+| Ship | Speed | Price ($) | Carries | What it is for |
+|---|---|---|---|---|
+| Gunboat | 30 kn | 150,000 | 2 autocannons | The first warship you can afford |
+| Minehunter | 17 kn | 600,000 | Mine sonar, autocannon | Clearing mines safely |
+| Torpedo boat | 40 kn | 700,000 | 4 heavy torpedoes | Fastest way to hit something large |
+| Rocket ship | 27 kn | 800,000 | 2 rocket batteries | Scaring merchants and breaking up convoys |
+| Minelayer | 22 kn | 1,100,000 | 30 mines, smoke | Blocking a passage |
+| Stealth corvette | 34 kn | 2,400,000 | 8 supersonic missiles, jammer, smoke | Seen late by radar |
+| Submarine hunter | 29 kn | 2,800,000 | Depth charges, the best sonar, helicopter | Finding and sinking submarines |
+| Air defence destroyer | 31 kn | 5,000,000 | Laser, 36 interceptors | Guarding a convoy against missiles and drones |
+| Missile submarine | 23 kn | 6,500,000 | 12 cruise missiles | Striking and vanishing |
+| Railgun cruiser | 31 kn | 9,000,000 | Railgun, drones | Armoured targets at long range |
+| Arsenal ship | 23 kn | 11,000,000 | 40 cruise missiles | The largest salvo, hardly any defence of its own |
+| Aircraft carrier | 31 kn | 30,000,000 | 6 jets with 24 missiles | Ruling a large area, at a very high price |
+
+**Work for a minehunter.** When you own one, the council marks a field of five old mines on the map every half
+hour and pays $30,000 for each that is cleared. Old mines are duds and hurt nobody.
 
 **The old rules stay.** Nobody attacks a player who has done nothing wrong. Companies and the navy never lay
-mines, so you can only meet your own, and your own ships avoid them. Mines cannot be laid in or near a harbour,
-and every harbour stays open to you. A company ship hit by your mine counts as your crime. The navy may use the
-new weapons, but only those it has bought and paid for. Ammunition is free for you if you own a munitions works.
+mines, so the only live ones are yours, and they never harm your own ships. Mines cannot be laid within 1.8 km of
+a harbour, and every harbour stays open to you. A ship hit by your mine counts as your crime. The navy may
+buy submarine hunters, air defence destroyers and minehunters once it has paid for its older kinds, and it clears your
+mines only if it owns a minehunter. Ammunition is free for you if you own a munitions works.
 
 ## 15. Many more ships (planned, milestone 16)
 
-About 24 more, which with the 12 warships brings the game from 24 kinds to about 60. Each still has a job at
+About 24 more, which brings the game from 36 kinds to about 60. Each still has a job at
 which nothing else is better, and the test that compares every pair stays.
 
 | Group | New ships |
@@ -770,7 +776,7 @@ It comes last, so that each new weapon and ship gets its sound once.
 | Interface | The best trip earns about what it promises; ships are filtered and compared rightly; important messages stay until seen and lead to what they name; weapons stay away until needed. Checked in a browser at seven sizes and three text sizes: every button is at least 44 pt, nothing overlaps or is cut off |
 | Busy harbours | Twelve ships in and out of one harbour, and two hours of traffic, with no hull touching another; no ship turns on the spot; no two ships share a name |
 | Piracy, level of danger | Only the escorts of the ship attacked react; one victim adds at most one wanted level, a robbery less than half |
-| New weapons (planned) | Each has a counter that works; mines never harm anyone but by the player's doing; the navy uses only what it paid for; no attack on an innocent player |
+| New weapons | Each has a counter that works; mines never harm anyone but by the player's doing; the navy uses only what it paid for; no attack on an innocent player |
 | Many more ships (planned) | The same tests as for the ships of milestone 10, for all of them; passengers and new goods are no endless money |
 | Sound (planned) | Every weapon and hit has its sound; no more voices at once than an iPad can play, also in sped-up time |
 | Harbours | Every harbour completely fills every ship that fits it, with every good, ten times in a row; filling up with local goods raises the price by 30% at most |
@@ -795,7 +801,7 @@ Tests run on every push. Only a passing build is published.
 | **12. Politics** (built) | Relations, agreements, disputes, council votes, contracts, news | A vote or a deal changes your profit, and no dispute leads to an attack on you or a closed harbour |
 | **13. Graphics, second round** (built; speed on a real iPad still to be confirmed) | Funnel smoke put right first, then a button to buy new ships from anywhere. After that finer ships, islands, buildings and harbours | Smoke looks right at every time speed, a new ship can be bought in three taps with all your ships at sea, a harbour and an island look good from close by, and Automatic still holds 60 fps on your iPad |
 | **14. Cleaner interface** (built) | One look everywhere, calmer view at sea, full-screen fleet map, better shipyard and trading, message list | Common tasks take three taps at most, in both orientations, and a new player still earns a profit within five minutes |
-| **15. New weapons** | 12 new weapons and 12 warships that use them | Every weapon is best at something, and every one has a counter that works |
+| **15. New weapons** (built) | 12 new weapons and 12 warships that use them | Every weapon is best at something, and every one has a counter that works |
 | **16. Many more ships** | About 24 cargo, passenger, fishing and support ships, new goods, passengers, liveries | Every one of about 60 ships is the best choice for some job |
 | **17. New sound** | All sounds made anew, combat above all; direction, distance and echo; separate volumes | With your eyes closed you can tell what was fired, how far away, and from which side |
 

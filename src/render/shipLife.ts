@@ -42,7 +42,8 @@ export class Sign {
     // On a submarine the name stands on the fin.
     const fin = ship.spec.submarine ? ship.spec.superstructure[0]! : null;
     if (fin) wear.uSignAt.value.set((fin.min.x + fin.max.x) / 2 - 0.08 * (fin.max.x - fin.min.x), fin.min.y + 0.3 * (fin.max.y - fin.min.y), (fin.max.x - fin.min.x) * 0.85, 3);
-    else wear.uSignAt.value.set(length / 2, freeboard, beam / 2, armed(ship.spec) ? 2 : 1);
+    // The flight deck of a large carrier hangs out over its sides, so the name stands lower there.
+    else wear.uSignAt.value.set(length / 2, freeboard * (ship.spec.jets ? 0.66 : 1), beam / 2, armed(ship.spec) ? 2 : 1);
   }
   dispose(): void { this.texture?.dispose(); this.wear.uSign.value = this.none; }
 }

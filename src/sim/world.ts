@@ -9,6 +9,7 @@ import { Traffic, type Foreign, type TrafficState } from './traffic';
 import { Air, type AirState } from './air';
 import { Support, together, type SupportState } from './support';
 import { MAX_UPGRADES, upgradePrice, upgradeText, upgradedClass, type UpgradeId } from './upgrades';
+import { Mines, type MinesState } from './mines';
 import { Ordnance, type MunitionKind, type OrdnanceState } from './ordnance';
 import { Fleet, type Duty, type FleetState } from './fleet';
 import { Companies, type CompaniesState } from './companies';
@@ -25,7 +26,7 @@ import { Ship } from './ship';
 import type { Priority, ShellKind, DamageState } from './damage';
 import { GOODS } from './market';
 import { Trade, moneyText, type Result, type TradeState } from './trade';
-import { CARGO_SHIP, WARSHIP, armed, insideShip, type ShipSpec, type Stores } from './shipSpec';
+import { CARGO_SHIP, WARSHIP, armed, insideShip, load, type ShipSpec, type Stores } from './shipSpec';
 import { WaveField } from './waves';
 
 export const TICK = 1 / 60;
@@ -57,7 +58,9 @@ export type SimEvent =
   | { type: 'hit'; shipId: number; position: Vec3 }
   | { type: 'landfall'; position: Vec3 }
   | { type: 'launched'; kind: MunitionKind; position: Vec3 }
-  | { type: 'decoy'; kind: 'chaff' | 'noise'; position: Vec3 }
+  | { type: 'decoy'; kind: 'chaff' | 'noise' | 'smoke'; position: Vec3 }
+  | { type: 'beam'; position: Vec3; to: Vec3 }
+  | { type: 'depthcharge'; position: Vec3 }
   | { type: 'burst'; position: Vec3 }
   | { type: 'tracer'; position: Vec3; to: Vec3 }
   | { type: 'incoming'; kind: MunitionKind; shipId: number }
@@ -88,6 +91,9 @@ export interface Armament {
   error: Point;
 }
 
+/** Strength of each warhead against that of an ordinary missile, and of those that go off under water against a torpedo. */
+const WARHEAD: Partial<Record<MunitionKind, number>> = { missile: 1, supersonic: 1, cruise: 1.25, drone: 0.4 };
+const UNDER_WATER: Partial<Record<MunitionKind, number>> = { heavy: 1.9, charge: 0.7, mine: 1.1 };
 /** Slower bumps than this leave no mark. */
 const HARMLESS_SPEED = 1.5;
 /** Armour-piercing shells carry on this far under water. */
@@ -128,6 +134,7 @@ export class World {
   readonly captain = new Captain(this);
   readonly pilots = new Pilots(this);
   readonly ordnance = new Ordnance(this);
+  readonly mines = new Mines(this);
   readonly air = new Air(this);
   readonly support: Support | null;
   /** Use simple physics for the watched ship too, for time running very fast. */
@@ -546,6 +553,7 @@ export class World {
     for (const ship of this.ships) this.stepGun(ship);
     this.shells = this.shells.filter((shell) => this.stepShell(shell));
     this.ordnance.step(TICK);
+    if (this.tick % COARSE === 0) this.mines.step(TICK * COARSE);
     this.air.step(TICK);
     this.stepTrade();
     this.clearWrecks();
@@ -1041,7 +1049,8 @@ export class World {
       target = vec(aim.x, 0, aim.z);
     }
     target = add(target, vec(arm.error.x, 0, arm.error.z));
-    for (const gun of arm.guns) gun.solution = solveFiring(gun.spec, gun.muzzle(ship), ship.velocity, target, velocity);
+    const range = Math.hypot(target.x - ship.position.x, target.z - ship.position.z);
+    for (const gun of arm.guns) gun.solution = range > (gun.spec.reach ?? Infinity) ? null : solveFiring(gun.spec, gun.muzzle(ship), ship.velocity, target, velocity);
   }
 
   private stepGun(ship: Ship): void {
@@ -1082,13 +1091,15 @@ export class World {
   }
 
   /** A missile or torpedo has reached a ship. */
-  strikeWith(m: { kind: MunitionKind; ownerId: number }, ship: Ship, at: Vec3): void {
+  strikeWith(m: { kind: MunitionKind; ownerId: number }, ship: Ship, at: Vec3, share = 1): void {
     ship.hitsTaken++;
     const point = ship.toDesign(at);
-    if (m.kind === 'torpedo') ship.damage.torpedoHit(point.x, this.rng); else ship.damage.missileHit(point, this.rng);
+    if (WARHEAD[m.kind] === undefined) ship.damage.torpedoHit(point.x, this.rng, (UNDER_WATER[m.kind] ?? 1) * share);
+    else ship.damage.missileHit(point, this.rng, WARHEAD[m.kind]);
     this.events.push({ type: 'explosion', kind: m.kind, shipId: ship.id, position: at });
+    if (m.kind === 'mine') { if (ship.foreign) this.piracy?.onMine(m.ownerId, ship); return; }
     const shooter = this.ships.find((s) => s.id === m.ownerId);
-    if (shooter && !shooter.foreign && ship.foreign) this.piracy?.onHit(shooter, ship, 4);
+    if (shooter && !shooter.foreign && ship.foreign) this.piracy?.onHit(shooter, ship, m.kind === 'drone' ? 2 : 4);
   }
 
   /** Returns false once the shell has landed. */
@@ -1175,7 +1186,7 @@ export function createTradingGame(seed = 1, traffic = false): World {
 
 // ---- Saving -----------------------------------------------------------------
 
-const SAVE_VERSION = 12;
+const SAVE_VERSION = 13;
 const SHIP_FIELDS = [
   'position', 'orientation', 'velocity', 'angularVelocity', 'throttleOrder', 'rudderOrder', 'throttle', 'rudder',
   'hitsTaken', 'waypoints', 'waypointIndex', 'destination', 'dockedAt', 'tugTurn', 'aground', 'name',
@@ -1198,12 +1209,13 @@ export function saveGame(world: World): string {
     traffic: world.traffic!.save(),
     piracy: world.piracy!.save(),
     ordnance: world.ordnance.save(),
+    mines: world.mines.save(),
     air: world.air.save(),
     support: world.support!.save(),
     ships: world.ships.filter((ship) => !ship.lost).map((ship) => ({
       id: ship.id, classId: world.classOf(ship).id, damage: ship.damage.save(), duty: ship.duty, berth: ship.berth, pilot: ship.pilot,
       foreign: ship.foreign, course: ship.course, upgrades: ship.upgrades, paint: ship.paint, tow: ship.tow, tendedBy: ship.tendedBy,
-      backing: ship.backing, stores: ship.stores, depthOrder: ship.depthOrder, pinging: ship.pinging,
+      backing: ship.backing, stores: ship.stores, depthOrder: ship.depthOrder, pinging: ship.pinging, ...(ship.spec.jammer ? { jamming: ship.jamming, jamBearing: ship.jamBearing } : {}),
       ...Object.fromEntries(SHIP_FIELDS.map((f) => [f, ship[f]])),
     })),
   });
@@ -1212,20 +1224,21 @@ export function saveGame(world: World): string {
 /** Rebuilds a saved game. Throws if the text is not a save this version understands. */
 export function loadGame(text: string): World {
   const data = JSON.parse(text) as ReturnType<World['saveCore']> & {
-    version: number; trade: TradeState; land?: LandState; estate?: EstateState; navy?: NavyState; companies?: CompaniesState; politics?: PoliticsState; weather?: WeatherState; fleet?: FleetState; traffic?: TrafficState; piracy?: PiracyState; ordnance?: OrdnanceState;
+    version: number; trade: TradeState; land?: LandState; estate?: EstateState; navy?: NavyState; companies?: CompaniesState; politics?: PoliticsState; weather?: WeatherState; fleet?: FleetState; traffic?: TrafficState; piracy?: PiracyState; ordnance?: OrdnanceState; mines?: MinesState;
     air?: AirState; support?: SupportState;
     ships: ({ id: number; classId: string; damage?: DamageState; duty?: Duty | null; berth?: number | null; pilot?: Ship['pilot'];
       foreign?: Foreign | null; course?: Ship['course'];
       upgrades?: UpgradeId[]; paint?: number | null; tow?: Ship['tow']; tendedBy?: number | null;
-      backing?: number; stores?: Stores | null; depthOrder?: number; pinging?: boolean } & Record<string, unknown>)[];
+      backing?: number; stores?: Stores | null; depthOrder?: number; pinging?: boolean; jamming?: boolean; jamBearing?: number | null } & Record<string, unknown>)[];
   };
   // Version 1 had no damage, version 2 no routes or escorts, and version 3 no other
   // people's ships, version 4 no missiles or submarines, and version 5 no property, navy accounts
   // or weather; otherwise they are the same.
   // Until version 8 the other companies were only names, and until version 9 there were no politics.
+  // Version 13 brought new weapons and mines.
   // Until version 11 ships in harbour lay in open water, not at piers.
   // Version 7 had eight kinds of ship and seven goods, and harbours that held less: until then stocks start afresh.
-  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, SAVE_VERSION].includes(data?.version)) throw new Error('This save is from a different version of the game');
+  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, SAVE_VERSION].includes(data?.version)) throw new Error('This save is from a different version of the game');
   if (!Array.isArray(data.ships) || data.ships.length === 0 || !Number.isFinite(data.trade?.money)) {
     throw new Error('This save is damaged');
   }
@@ -1245,9 +1258,11 @@ export function loadGame(text: string): World {
     ship.berth = saved.berth ?? null;
     ship.pilot = saved.pilot ?? null;
     ship.backing = saved.backing ?? 0;
-    if (saved.stores) ship.stores = saved.stores;
+    if (saved.stores) ship.stores = load(saved.stores);
     ship.depthOrder = saved.depthOrder ?? 0;
     ship.pinging = saved.pinging ?? false;
+    ship.jamming = saved.jamming ?? false;
+    ship.jamBearing = saved.jamBearing ?? null;
     ship.foreign = saved.foreign ?? null;
     ship.course = saved.course ?? null;
     if (saved.damage) ship.damage.restore(saved.damage);
@@ -1271,6 +1286,7 @@ export function loadGame(text: string): World {
     if (duty?.kind === 'route' && !world.fleet!.route(duty.routeId)?.stops[duty.stop]) throw new Error('This save is damaged');
   }
   if (data.ordnance) world.ordnance.restore(data.ordnance);
+  if (data.mines) world.mines.restore(data.mines);
   world.loadCore(data);
   if (data.politics) world.politics!.restore(data.politics); else world.politics!.begin();
   if (data.companies) world.companies!.restore(data.companies);

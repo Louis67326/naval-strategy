@@ -4,7 +4,7 @@ import type { DamageState } from './damage';
 import type { Point } from './navigation';
 import { STORE_PRICE } from './ordnance';
 import type { Ship } from './ship';
-import type { ShipSpec, StoreKind, Stores } from './shipSpec';
+import { STRIKES, load, type ShipSpec, type StoreKind, type Stores } from './shipSpec';
 import type { World } from './world';
 
 /** A navy ship lying in port, with only what has been paid for aboard. */
@@ -33,7 +33,7 @@ const FIRE_TIME = 240;
 const TURNAROUND = 180;
 /** What the navy would like to have, in the order it buys. */
 const ESTABLISHMENT: [classId: string, count: number][] = 
-  [['patrol', 2], ['corvette', 1], ['frigate', 3], ['submarine', 1], ['missileboat', 1], ['destroyer', 2], ['cruiser', 1]];
+  [['patrol', 2], ['corvette', 1], ['frigate', 3], ['submarine', 1], ['missileboat', 1], ['destroyer', 2], ['cruiser', 1], ['hunter', 1], ['minehunter', 1], ['airdefence', 1]];
 /** What it has bought by the time the game begins, and where it lies. */
 const FOUNDED: [classId: string, portId: number][] = [['patrol', 7], ['patrol', 3], ['frigate', 0], ['frigate', 5], ['destroyer', 0], ['submarine', 7]];
 
@@ -51,7 +51,7 @@ export class Navy {
   }
 
   save(): NavyState { return JSON.parse(JSON.stringify({ money: this.money, hulls: this.hulls, orders: this.orders })) as NavyState; }
-  restore(s: NavyState): void { this.money = s.money; this.hulls = s.hulls; this.orders = s.orders; }
+  restore(s: NavyState): void { this.money = s.money; this.hulls = s.hulls.map((h) => ({ ...h, stores: h.stores && load(h.stores) })); this.orders = s.orders; }
   /** Games from before the navy kept accounts: ships already out are part of its first fleet. */
   adopt(): void {
     for (const ship of this.atSea) {
@@ -85,7 +85,7 @@ export class Navy {
   }
 
   /** A ship of this class, or failing that a smaller one, that is ready for sea. The one nearest to the trouble goes. */
-  dispatch(classId: string, trouble: Point): Ship | null {
+  dispatch(classId: string, trouble: Point, exact = false): Ship | null {
     const { world } = this;
     const price = shipClass(classId).price;
     const away = (h: Hull): number => {
@@ -93,8 +93,8 @@ export class Navy {
       return Math.hypot(centre.x - trouble.x, centre.z - trouble.z);
     };
     const value = (h: Hull): number => shipClass(h.classId).price;
-    const fit = this.hulls.filter((h) => h.readyAt <= world.time && h.repairs === 0 && value(h) <= price && away(h) > 1200
-      && (h.shells > 0 || (h.stores?.torpedoes ?? 0) > 0));
+    const fit = this.hulls.filter((h) => h.readyAt <= world.time && h.repairs === 0 && (exact || h.classId === 'minehunter' ? h.classId === classId : value(h) <= price) && away(h) > 1200
+      && (h.shells > 0 || STRIKES.some((k) => (h.stores?.[k] ?? 0) > 0)));
     const hull = fit.sort((a, b) => value(b) - value(a) || away(a) - away(b))[0];
     if (!hull) return null;
     this.hulls.splice(this.hulls.indexOf(hull), 1);
@@ -120,7 +120,7 @@ export class Navy {
 
   /** Nothing left to fight with. */
   spent(ship: Ship): boolean {
-    return ship.foreign!.shells === 0 && !ship.stores?.missiles && !ship.stores?.torpedoes;
+    return ship.foreign!.shells === 0 && !this.world.ordnance.armed(ship);
   }
   /** Fuel is paid for as it is burnt. */
   burn(cost: number): void { this.money = Math.max(0, this.money - cost); }

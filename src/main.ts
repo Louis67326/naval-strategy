@@ -1,5 +1,6 @@
 import './style.css';
 import { Vector3 } from 'three';
+import { COMING, swims } from './sim/ordnance';
 import type { Ship } from './sim/ship';
 import { CARGO_SHIP, SUBMARINE } from './sim/shipSpec';
 import {
@@ -270,9 +271,9 @@ function start(): void {
     if (event.type === 'incoming') {
       if (!own(event.shipId) || practice && event.shipId !== controlled.id) return;
       warp = 1;
-      const what = event.kind === 'missile' ? 'Missile' : 'Torpedo';
+      const what = COMING[event.kind] ?? 'Missile';
       if (event.shipId !== controlled.id) tell(`${what} heading for ${world.ship(event.shipId).name}.`, { important: true, at: { ship: event.shipId } });
-      else tell(event.kind === 'missile' ? 'Missile coming! Tap Decoys when it is close.' : 'Torpedo coming! Turn away, go fast and tap Decoys.', { quiet: true });
+      else tell(event.kind === 'charge' ? 'Depth charges coming! Turn away and go deeper.' : swims(event.kind) ? `${what} coming! Turn away, go fast and tap Decoys.` : event.kind === 'drone' ? 'Attack drone coming! Guns and jammers stop it. Foil does not.' : `${what} coming! Tap Decoys when it is close.`, { quiet: true });
       return;
     }
     if (event.type === 'explosion') {
@@ -280,7 +281,7 @@ function start(): void {
       if (!hit) return;
       const known = !hit.foreign || (world.contacts!.list.get(hit.id)?.identified ?? false);
       if (own(hit.id) || Math.hypot(hit.position.x - controlled.position.x, hit.position.z - controlled.position.z) < 10_000) {
-        tell(`${known ? hit.name : 'The target'} was hit by a ${event.kind}.`, { important: own(hit.id) && hit !== controlled, quiet: true, at: known ? { ship: hit.id } : undefined });
+        tell(`${known ? hit.name : 'The target'} was hit by a ${(COMING[event.kind] ?? event.kind).toLowerCase()}.`, { important: own(hit.id) && hit !== controlled, quiet: true, at: known ? { ship: hit.id } : undefined });
       }
       return;
     }

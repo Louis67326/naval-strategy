@@ -155,7 +155,7 @@ export class Gun {
 
   step(dt: number, ship: Ship, hasTarget: boolean): void {
     this.cooldown = Math.max(0, this.cooldown - dt);
-    if (ship.lost || ship.damage.output(this.systemId) === 0) { this.status = 'damaged'; return; }
+    if (ship.lost || ship.damage.output(this.systemId) === 0 || this.spec.rail && ship.damage.output('engine') < 0.5) { this.status = 'damaged'; return; }
     let traverse = 0;
     let elevation = 0;
     let blocked = false;

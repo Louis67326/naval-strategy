@@ -1,6 +1,7 @@
 import { SHIP_CLASSES, type Group, type ShipClass } from '../sim/catalog';
 import { GOODS } from '../sim/market';
 import { KNOT } from '../sim/math';
+import { STORE_NAME } from '../sim/ordnance';
 import type { ShipSpec } from '../sim/shipSpec';
 import { moneyText } from '../sim/trade';
 import type { World } from '../sim/world';
@@ -20,13 +21,15 @@ export const PRICES: readonly [Wish['price'], string][] = [[null, 'Any price'], 
 
 const toughness = (c: ShipClass): number => Math.sqrt((c.spec.length * c.spec.beam * c.spec.draft) / (1 - 0.6 * (c.spec.armour ?? 0)));
 const gunnery = (c: ShipClass): number => Math.sqrt((c.spec.guns ?? []).reduce((a, g) => a + (g.barrels * (g.calibre / 127) ** 2) / g.reload, 0));
+const missiles = (c: ShipClass): number => { const s = c.spec.stores; return s ? s.missiles + s.supersonic + s.cruise + 0.3 * s.drones : 0; };
+const torpedoes = (c: ShipClass): number => { const s = c.spec.stores; return s ? s.torpedoes + 2 * s.heavy + 0.3 * s.charges : 0; };
 /** What is worth comparing between ships of one group. */
 export const MEASURES: Record<Group, [string, (c: ShipClass) => number][]> = {
   cargo: [['Hold', (c) => c.capacity], ['Speed', (c) => c.spec.maxSpeed], ['Tonnes for the price', (c) => c.capacity / c.price], ['Tonnes for the fuel', (c) => c.capacity / c.fuel]],
   support: [['Speed', (c) => c.spec.maxSpeed], ['Toughness', toughness]],
   war: [
     ['Speed', (c) => c.spec.maxSpeed], ['Toughness', toughness], ['Guns', gunnery],
-    ['Missiles', (c) => c.spec.stores?.missiles ?? 0], ['Torpedoes', (c) => c.spec.stores?.torpedoes ?? 0],
+    ['Missiles', missiles], ['Torpedoes', torpedoes],
     ['Missile defence', (c) => c.spec.stores?.interceptors ?? 0], ['Sonar', (c) => c.spec.sonar ?? 0]],
 };
 export const most = (group: Group, of: (c: ShipClass) => number): number => Math.max(...SHIP_CLASSES.filter((c) => c.group === group).map(of));
@@ -76,10 +79,11 @@ export function compare(world: World, a: ShipClass, b: ShipClass): Row[] {
   const top = Math.max(toughness(a), toughness(b));
   add('Toughness', toughness, (n) => `${Math.round((100 * n) / top)}%`);
   add('Guns', gunnery, (_, c) => { const g = c.spec.guns; return g?.length ? `${g.reduce((s, x) => s + x.barrels, 0)} × ${Math.max(...g.map((x) => x.calibre))} mm` : 'None'; });
-  add('Missiles', (c) => c.spec.stores?.missiles ?? 0, count);
-  add('Torpedoes', (c) => c.spec.stores?.torpedoes ?? 0, count);
+  for (const k of ['missiles', 'supersonic', 'cruise', 'drones', 'torpedoes', 'heavy', 'charges', 'mines'] as const) add(STORE_NAME[k], (c) => c.spec.stores?.[k] ?? 0, count);
   add('Missile defence', (c) => c.spec.stores?.interceptors ?? 0, count);
   add('Sonar', (c) => c.spec.sonar ?? 0, (n) => (n ? `${Math.round(n * 100)}%` : 'None'));
-  add('Helicopters', (c) => c.spec.helicopters ?? 0, count);
+  add('Aircraft', (c) => c.spec.helicopters ?? 0, (n, c) => (n ? `${n} ${c.spec.jets ? 'jets' : n > 1 ? 'helicopters' : 'helicopter'}` : 'None'));
+  const fittings = (c: ShipClass): string[] => [c.spec.laser && 'Laser', c.spec.jammer && 'Jammer', c.spec.stealth && 'Hard to see', c.spec.mineSonar && 'Mine sonar'].filter((x): x is string => !!x);
+  add('Special', (c) => fittings(c).length, (_, c) => fittings(c).join(', ') || 'None', null);
   return rows;
 }

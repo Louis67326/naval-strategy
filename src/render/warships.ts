@@ -248,10 +248,10 @@ export function carrier(b: Builder, spec: ShipSpec, hull: Hull): void {
     b.box(-28, top, -6, 15, 0.04, 9, 0x353a3e);
     for (const [x, z, sx, sz] of [[-28, -10.5, 15, 0.15], [-28, -1.5, 15, 0.15], [-35.5, -6, 0.15, 9], [-20.5, -6, 0.15, 9]] as const) b.box(x, top + 0.03, z, sx, 0.05, sz, 0xd6b13c);
   });
-  // Openings of the hangar and galleries under the deck
+  // Openings of the hangar and galleries under the deck, clear of the name
   for (const side of [-1, 1]) {
-    for (let i = 0; i < 6; i++) b.box(-70 + i * 24, d - 6.5, side * (Math.min(16, halfBreadth(spec, -70 + i * 24)) + 0.05), 9, 3.6, 0.3, 0x23282b);
-    for (const x of [-58, 14]) b.detail(() => launch(b, x, d - 5.6, side * 16.9));
+    for (const x of [-87, 2, 26]) b.box(x, d - 6.5, side * (Math.min(16, halfBreadth(spec, x)) + 0.05), 9, 3.6, 0.3, 0x23282b);
+    for (const x of [14, 38]) b.detail(() => launch(b, x, d - 5.6, side * 16.9));
   }
   // The tower
   const z = 11.6;

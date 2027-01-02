@@ -1,5 +1,5 @@
 import type { Land } from './land';
-import { clamp } from './math';
+import { bearingOf, clamp, wrapAngle } from './math';
 import { noise } from './ordnance';
 import type { Ship } from './ship';
 import { armed } from './shipSpec';
@@ -29,6 +29,9 @@ const PERISCOPE_VIEW = 4500;
 export const PERISCOPE_DEPTH = 15;
 const READ_NAME = 4000;
 const MEMORY = 240;
+/** What jamming and smoke leave of a radar's reach. Inside the second distance the echo is too strong to hide. */
+const JAMMED = { share: 0.45, through: 3000 };
+const SMOKED = { share: 0.45, through: 2200 };
 /** Rough seas hide ships in the clutter. */
 const CLUTTER = [1, 0.9, 0.75];
 /** Warm water above, cold below: sound bends away from the boundary between them. */
@@ -54,12 +57,19 @@ export function inSight(land: Land, a: { x: number; z: number }, b: { x: number;
 /** How one ship knows of another. `error` is the share of the range by which the position may be out. */
 export interface Sense { how: 'seen' | 'ping' | 'heard'; error: number }
 
-function radarReach(world: World, watcher: Ship, target: Ship): number {
+export function radarReach(world: World, watcher: Ship, target: Ship): number {
   if (target.submerged || watcher.depth > PERISCOPE_DEPTH + 3) return 0;
-  const size = clamp(Math.sqrt(target.spec.length / 150), 0.7, 1.2) * (target.spec.submarine ? 0.7 : 1);
+  const size = clamp(Math.sqrt(target.spec.length / 150), 0.7, 1.2) * (target.spec.submarine ? 0.7 : 1) * (target.spec.stealth ?? 1);
   if (watcher.submerged) return PERISCOPE_VIEW * (watcher.spec.radar ?? 1) * size * (world.weather?.sight ?? 1) * CLUTTER[world.seaState]!;
   const set = armed(watcher.spec) && !watcher.spec.submarine ? WARSHIP_RADAR * (0.4 + 0.6 * watcher.damage.output('sensors')) : CARGO_RADAR;
-  return set * (watcher.spec.radar ?? 1) * size * CLUTTER[world.seaState]!;
+  let reach = set * (watcher.spec.radar ?? 1) * size * CLUTTER[world.seaState]!;
+  const hide = ({ share, through }: typeof JAMMED): void => { reach = Math.max(reach * share, Math.min(reach, through * (target.spec.stealth ?? 1))); };
+  if (target.jamming) {
+    const to = bearingOf(watcher.position.x - target.position.x, watcher.position.z - target.position.z);
+    if (target.jamBearing === null || Math.abs(wrapAngle(to - target.jamBearing)) < 0.8) hide(JAMMED);
+  }
+  if (world.ordnance.inSmoke(target.position)) hide(SMOKED);
+  return reach;
 }
 
 /** Everyone is bound by the same rules: a ship knows only what these let it notice. */
@@ -110,6 +120,7 @@ export class Contacts {
       }
       const fromAir = world.air.sees(ship);
       if (fromAir !== null) best = Math.min(best, fromAir);
+      if (world.ordnance.sees(ship)) best = 0;
       if (best === Infinity) { this.tracked.delete(ship.id); continue; }
       const held = (this.tracked.get(ship.id) ?? 0) + 1;
       this.tracked.set(ship.id, held);

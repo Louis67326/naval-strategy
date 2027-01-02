@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Mesh, Raycaster, Vector3 } from 'three';
 import { MODELLED, shapesOf } from '../src/render/shipModel';
+import { footing } from '../src/render/shipParts';
 import { SIDE } from '../src/render/material';
 import { SHIP_CLASSES } from '../src/sim/catalog';
 
@@ -41,7 +42,7 @@ describe.each(MODELLED.map((s) => [s.name, s] as const))('%s model', (_, spec) =
   it('has every gun standing on something', () => {
     for (const g of [shapes.fine, shapes.simple]) for (const gun of spec.guns ?? []) {
       const from = new Vector3(gun.pivot.x, gun.pivot.y, gun.pivot.z);
-      const foot = gun.calibre > 200 ? 9.5 : (2.8 * gun.calibre) / 127;
+      const foot = footing(gun);
       const [below] = new Raycaster(from, new Vector3(0, -1, 0)).intersectObject(new Mesh(g));
       expect(below?.distance).toBeLessThan(foot + 0.05);
     }

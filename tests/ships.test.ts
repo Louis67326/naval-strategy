@@ -5,7 +5,7 @@ import { GOODS, goodIndex, type GoodId } from '../src/sim/market';
 import { KNOT } from '../src/sim/math';
 import { noise } from '../src/sim/ordnance';
 import { Ship } from '../src/sim/ship';
-import { armed } from '../src/sim/shipSpec';
+import { type StoreKind } from '../src/sim/shipSpec';
 import { UPGRADES, upgradeText, upgradedClass } from '../src/sim/upgrades';
 import { createTradingGame, loadGame, saveGame } from '../src/sim/world';
 
@@ -13,7 +13,7 @@ const carries = (c: ShipClass, id: GoodId): number => (c.group !== 'cargo' || c.
 const knots = (c: ShipClass): number => c.spec.maxSpeed / KNOT;
 const ports = new Land().ports;
 const fits = (c: ShipClass): number => ports.filter((p) => p.maxLength >= c.spec.length).length;
-const stores = (c: ShipClass, k: 'missiles' | 'interceptors' | 'torpedoes'): number => c.spec.stores?.[k] ?? 0;
+const stores = (c: ShipClass, k: StoreKind): number => c.spec.stores?.[k] ?? 0;
 const quiet = (c: ShipClass): number => { const s = new Ship(1, c.spec, 0, 0, 0); s.velocity = { x: 0, y: 0, z: -4 }; return 1 / noise(s); };
 const firepower = (c: ShipClass): number => (c.spec.guns ?? []).reduce((a, g) => a + (g.barrels * (g.calibre / 127) ** 2) / g.reload, 0);
 
@@ -33,7 +33,19 @@ const JOBS: Record<string, (c: ShipClass) => number> = {
   tug: (c) => Number(c.spec.work === 'tow'),
   salvage: (c) => Number(c.spec.work === 'salvage'),
   supply: (c) => Number(c.spec.work === 'supply'),
-  patrol: (c) => (armed(c.spec) ? 1 / c.price : 0),
+  gunboat: (c) => (c.spec.guns?.length ? 1 / c.price : 0),
+  patrol: (c) => (c.spec.guns?.some((g) => (g.reach ?? 1e5) > 5000) ? 1 / c.price : 0),
+  minehunter: (c) => Number(!!c.spec.mineSonar),
+  torpedoboat: (c) => (stores(c, 'heavy') * knots(c)) / c.price,
+  rocketship: (c) => (c.spec.guns ?? []).reduce((a, g) => a + g.barrels, 0),
+  minelayer: (c) => stores(c, 'mines'),
+  stealth: (c) => stores(c, 'supersonic') / (c.spec.stealth ?? 1),
+  hunter: (c) => (c.spec.sonar ?? 0) * stores(c, 'charges') * Number(!!c.spec.boarders),
+  airdefence: (c) => Number(!!c.spec.laser) * stores(c, 'interceptors'),
+  railcruiser: (c) => Math.max(0, ...(c.spec.guns ?? []).map((g) => g.reach ?? 0)),
+  arsenal: (c) => stores(c, 'cruise'),
+  missilesub: (c) => (c.spec.submarine ? stores(c, 'cruise') : 0),
+  aircraftcarrier: (c) => (c.spec.jets ? c.spec.helicopters! : 0),
   missileboat: (c) => stores(c, 'missiles') * knots(c) / c.price,
   corvette: (c) => (c.spec.submarine ? 0 : ((c.spec.sonar ?? 0) * stores(c, 'torpedoes')) / c.price),
   smallsub: (c) => (c.spec.submarine ? quiet(c) / c.price : 0),
@@ -41,13 +53,13 @@ const JOBS: Record<string, (c: ShipClass) => number> = {
   submarine: (c) => (c.spec.submarine ? stores(c, 'torpedoes') * knots(c) : 0),
   destroyer: (c) => (c.price < 5e6 ? firepower(c) + stores(c, 'missiles') + stores(c, 'interceptors') : 0),
   cruiser: (c) => stores(c, 'interceptors') * (c.spec.shield?.reach ?? 6500),
-  carrier: (c) => c.spec.helicopters ?? 0,
+  carrier: (c) => (c.spec.jets ? 0 : c.spec.helicopters ?? 0),
   battleship: (c) => firepower(c) * (1 + (c.spec.armour ?? 0)),
 };
 
 describe('every ship', () => {
   it('is the best choice for some job', () => {
-    expect(SHIP_CLASSES).toHaveLength(24);
+    expect(SHIP_CLASSES).toHaveLength(36);
     for (const c of SHIP_CLASSES) {
       const job = JOBS[c.id]!;
       const rivals = SHIP_CLASSES.filter((o) => o !== c && job(o) >= job(c)).map((o) => o.id);

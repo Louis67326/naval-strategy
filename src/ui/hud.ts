@@ -1,5 +1,6 @@
 import { KNOT } from '../sim/math';
 import type { GunStatus } from '../sim/gunnery';
+import { COMING } from '../sim/ordnance';
 import { MAX_WANTED } from '../sim/piracy';
 import type { Ship } from '../sim/ship';
 import { moneyText } from '../sim/trade';
@@ -272,7 +273,7 @@ export class ThreatMarks {
       if (!at) return;
       el.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -100%)`;
       const km = Math.hypot(m!.position.x - ship.position.x, m!.position.z - ship.position.z) / 1000;
-      el.textContent = `${m!.kind === 'missile' ? 'Missile' : 'Torpedo'}  ${km.toFixed(1)} km`;
+      el.textContent = `${COMING[m!.kind]}  ${km.toFixed(1)} km`;
     });
   }
 }

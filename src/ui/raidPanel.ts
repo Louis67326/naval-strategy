@@ -17,7 +17,7 @@ export function describeShip(world: World, target: Ship): { title: string; facts
   const f = target.foreign!;
   const known = world.contacts!.list.get(target.id)?.identified ?? false;
   const contact = world.contacts!.list.get(target.id);
-  if (!known && contact?.submerged) return { title: 'Submarine', facts: ['Under water. Only torpedoes can reach it.'] };
+  if (!known && contact?.submerged) return { title: 'Submarine', facts: ['Under water. Only torpedoes and depth charges can reach it.'] };
   if (!known) return { title: 'Unknown ship', facts: ['Get within 4 km to read its name.'] };
   const facts = [`${f.company}  ·  ${target.spec.name}`];
   if (f.role === 'merchant') {
